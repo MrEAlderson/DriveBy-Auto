@@ -1,0 +1,224 @@
+package de.marcely.testauto.messaging
+
+import android.app.ActivityManager
+import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.Typeface
+import android.os.Bundle
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.isVisible
+import com.google.android.material.button.MaterialButton
+import de.marcely.testauto.ArtLoader
+import de.marcely.testauto.CarRail
+import de.marcely.testauto.MediaApp
+import de.marcely.testauto.R
+import de.marcely.testauto.SquareImageView
+
+/**
+ * Android Auto screen for a messenger without a car app of its own (Telegram, Signal, Messages…):
+ * its current conversations from MessagingStyle notifications, read aloud on open, with voice
+ * reply and mark-as-read — the same way Android Auto handles such apps.
+ */
+class MessagingActivity : AppCompatActivity() {
+
+    private lateinit var app: MediaApp
+    private lateinit var rail: CarRail
+    private lateinit var conversations: CarConversations
+    private lateinit var host: FrameLayout
+    private lateinit var banner: TextView
+    private var appIcon: Bitmap? = null
+    private val d by lazy { resources.displayMetrics.density }
+    private fun px(v: Int) = (v * d).toInt()
+
+    private val listener = MessageCenter.Listener { render() }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        de.marcely.testauto.CarRail.Settings.applyTheme(this)
+        super.onCreate(savedInstanceState)
+        val resolved = MediaApp.fromIntent(this, intent)
+        if (resolved == null || !resolved.messaging) {
+            Toast.makeText(this, R.string.shortcut_app_missing, Toast.LENGTH_LONG).show()
+            finishAndRemoveTask()
+            return
+        }
+        app = resolved
+        setContentView(R.layout.activity_car_app)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root)) { v, insets ->
+            val i = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            v.setPadding(i.left, i.top, i.right, maxOf(i.bottom, ime.bottom))
+            insets
+        }
+        hideSystemBars()
+        appIcon = ArtLoader.appIcon(this, app.packageName, px(72))
+        @Suppress("DEPRECATION")
+        setTaskDescription(ActivityManager.TaskDescription(getString(R.string.shortcut_label, app.label), appIcon))
+        findViewById<View>(R.id.status_box).isVisible = false
+        host = findViewById(R.id.template_host)
+        banner = findViewById(R.id.banner)
+        rail = CarRail(this, findViewById(R.id.root), app.packageName, onMic = null, recentSlot = null)
+        conversations = CarConversations(this, findViewById(R.id.overlay_host)) { toast(it) }
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                when {
+                    rail.isLauncherShowing -> rail.hideLauncher()
+                    conversations.handleBack() -> {}
+                    else -> moveTaskToBack(true)
+                }
+            }
+        })
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (!::app.isInitialized) return
+        rail.refresh()
+        MessageCenter.addListener(listener)
+        conversations.startWatching(exclude = app.packageName)
+        render()
+    }
+
+    override fun onStop() {
+        if (::app.isInitialized) {
+            MessageCenter.removeListener(listener)
+            conversations.stopWatching()
+            conversations.stopSpeech()
+        }
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        if (::conversations.isInitialized) conversations.destroy()
+        super.onDestroy()
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::rail.isInitialized) rail.applyOrientation()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBars()
+    }
+
+    private fun hideSystemBars() = WindowInsetsControllerCompat(window, window.decorView).run {
+        systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        hide(WindowInsetsCompat.Type.systemBars())
+    }
+
+    private fun render() {
+        host.removeAllViews()
+        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(px(8), 0, px(8), 0)
+            addView(FrameLayout(context).apply {
+                addView(SquareImageView(context).apply { circle = true; setImageBitmap(appIcon) }, FrameLayout.LayoutParams(px(36), px(36), Gravity.CENTER))
+                setOnClickListener { rail.showLauncher(mediaOnly = false) }
+            }, LinearLayout.LayoutParams(px(56), px(56)))
+            addView(TextView(context).apply {
+                text = app.label
+                textSize = 22f
+                setTextColor(WHITE)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = px(12) })
+        }
+        page.addView(bar, LinearLayout.LayoutParams(-1, px(64)))
+
+        val convs = MessageCenter.forPackage(app.packageName)
+        when {
+            !MessageCenter.connected -> page.addView(message(getString(R.string.msg_need_access), getString(R.string.grant_access)) {
+                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            }, LinearLayout.LayoutParams(-1, 0, 1f))
+            convs.isEmpty() -> page.addView(message(getString(R.string.msg_none, app.label), null, null), LinearLayout.LayoutParams(-1, 0, 1f))
+            else -> {
+                val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(16), 0, px(16), px(16)) }
+                convs.forEach { list.addView(row(it)) }
+                page.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
+            }
+        }
+        host.addView(page, FrameLayout.LayoutParams(-1, -1))
+    }
+
+    private fun row(c: MessageCenter.Conversation): View = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = px(80)
+        setPadding(px(12), px(8), px(12), px(8))
+        background = getDrawable(R.drawable.bg_list_row)
+        setOnClickListener { conversations.open(c.toCar(this@MessagingActivity)) }
+        addView(SquareImageView(context).apply {
+            circle = true
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setBackgroundColor(getColor(R.color.car_surface2))
+            val icon = try { c.icon?.loadDrawable(context) } catch (_: Exception) { null }
+            setImageDrawable(icon ?: getDrawable(R.drawable.ic_person)?.mutate()?.apply { setTint(WHITE) })
+        }, LinearLayout.LayoutParams(px(56), px(56)).apply { marginEnd = px(20) })
+        val texts = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        texts.addView(TextView(context).apply { text = c.title; textSize = 19f; setTextColor(WHITE); typeface = Typeface.DEFAULT_BOLD; maxLines = 1 })
+        c.messages.lastOrNull()?.let { m ->
+            texts.addView(TextView(context).apply {
+                text = if (c.isGroup && m.sender != null) "${m.sender}: ${m.text}" else m.text
+                textSize = 15f; setTextColor(WHITE); maxLines = 2
+            })
+        }
+        addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
+        addView(TextView(context).apply {
+            text = c.messages.size.toString()
+            textSize = 14f
+            setTextColor(0xFF202124.toInt())
+            background = getDrawable(R.drawable.bg_badge_count)
+            gravity = Gravity.CENTER
+            minWidth = px(28)
+            setPadding(px(8), px(2), px(8), px(2))
+        }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(12) })
+    }
+
+    private fun message(text: String, action: String?, onClick: (() -> Unit)?) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        setPadding(px(32), px(16), px(32), px(32))
+        addView(TextView(context).apply { this.text = text; textSize = 20f; setTextColor(WHITE); gravity = Gravity.CENTER })
+        if (action != null && onClick != null) addView(MaterialButton(context).apply {
+            this.text = action
+            isAllCaps = false; letterSpacing = 0f; textSize = 18f; cornerRadius = 9999
+            insetTop = 0; insetBottom = 0; minHeight = px(56)
+            setPadding(px(28), 0, px(28), 0)
+            backgroundTintList = ColorStateList.valueOf(getColor(R.color.car_accent))
+            setTextColor(0xFF202124.toInt())
+            setOnClickListener { onClick() }
+        }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(20) })
+    }
+
+    private fun toast(text: String) {
+        banner.text = text
+        banner.isVisible = true
+        banner.alpha = 0f
+        banner.animate().alpha(1f).setDuration(200).start()
+        banner.postDelayed({ banner.animate().alpha(0f).setDuration(200).withEndAction { banner.isVisible = false } }, 2500)
+    }
+
+    companion object {
+        private const val WHITE = 0xFFFFFFFF.toInt()
+    }
+}

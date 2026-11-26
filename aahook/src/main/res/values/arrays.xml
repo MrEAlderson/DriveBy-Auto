@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Only a hint for the Vector manager. TestAuto adds every Android Auto app it opens to the
+         scope itself at runtime (ModuleScope.ensure), so no per-app entries are needed here. -->
+    <string-array name="xposed_scope">
+        <item>de.marcely.testauto</item>
+        <item>com.google.android.apps.maps</item>
+    </string-array>
+</resources>

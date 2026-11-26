@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <declare-styleable name="SquareImageView">
+        <attr name="cornerRadius" format="dimension" />
+        <attr name="circle" format="boolean" />
+    </declare-styleable>
+    <!-- Background of the app area: Android Auto's grey panel, or pure black in the OLED theme. -->
+    <attr name="carPanelColor" format="color" />
+</resources>

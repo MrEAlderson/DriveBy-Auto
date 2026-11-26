@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android Auto chrome around the projected app: the system rail, then the app's display area. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/car_bg"
+    android:orientation="horizontal">
+
+    <include layout="@layout/view_car_rail" />
+
+    <FrameLayout
+        android:id="@+id/projection_area"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1">
+
+        <include layout="@layout/view_launcher" />
+    </FrameLayout>
+</LinearLayout>

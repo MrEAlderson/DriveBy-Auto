@@ -1,0 +1,151 @@
+@file:SuppressLint("RestrictedApi")
+
+package de.marcely.testauto.carapp
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.drawable.Drawable
+import android.os.Handler
+import android.os.Looper
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.ImageSpan
+import android.widget.ImageView
+import androidx.car.app.model.CarColor
+import androidx.car.app.model.CarIcon
+import androidx.car.app.model.CarIconSpan
+import androidx.car.app.model.CarText
+import androidx.car.app.model.DateTimeWithZone
+import androidx.car.app.model.Distance
+import androidx.car.app.model.DistanceSpan
+import androidx.car.app.model.DurationSpan
+import androidx.car.app.model.ForegroundCarColorSpan
+import androidx.core.graphics.drawable.IconCompat
+import de.marcely.testauto.R
+import java.text.DateFormat
+import java.util.Date
+import java.util.TimeZone
+import java.util.concurrent.Executors
+
+/** Android Auto's dark-theme rendering of Car App Library colors, texts and icons. */
+object CarModel {
+
+    private const val WHITE = 0xFFFFFFFF.toInt()
+    private val pool = Executors.newFixedThreadPool(2) { r -> Thread(r, "car-icon").apply { isDaemon = true } }
+    private val main = Handler(Looper.getMainLooper())
+
+    fun color(c: CarColor?, fallback: Int = WHITE): Int = when (c?.type) {
+        null -> fallback
+        CarColor.TYPE_CUSTOM -> c.colorDark
+        CarColor.TYPE_PRIMARY -> 0xFF8AB4F8.toInt()
+        CarColor.TYPE_SECONDARY -> 0xFFC58AF9.toInt()
+        CarColor.TYPE_RED -> 0xFFF28B82.toInt()
+        CarColor.TYPE_GREEN -> 0xFF81C995.toInt()
+        CarColor.TYPE_BLUE -> 0xFF8AB4F8.toInt()
+        CarColor.TYPE_YELLOW -> 0xFFFDD663.toInt()
+        else -> fallback
+    }
+
+    /** Text with the car spans resolved: distances, durations, inline icons and colors. */
+    fun text(ctx: Context, t: CarText?): CharSequence? {
+        if (t == null || t.isEmpty) return null
+        val raw = t.toString()
+        val spans = t.spans
+        if (spans.isEmpty()) return raw
+        val sb = SpannableStringBuilder(raw)
+        // Replace from the end so earlier offsets stay valid.
+        for (w in spans.sortedByDescending { it.start }) {
+            val start = w.start.coerceIn(0, sb.length)
+            val end = w.end.coerceIn(start, sb.length)
+            when (val span = w.carSpan) {
+                is DistanceSpan -> sb.replace(start, end, distance(span.distance))
+                is DurationSpan -> sb.replace(start, end, duration(span.durationSeconds))
+                is ForegroundCarColorSpan -> sb.setSpan(ForegroundColorSpan(color(span.color)), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                is CarIconSpan -> {
+                    val d = standardOrLoaded(ctx, span.icon)
+                    if (d != null && end > start) {
+                        val px = (ctx.resources.displayMetrics.density * 18).toInt()
+                        d.setBounds(0, 0, px, px)
+                        sb.setSpan(ImageSpan(d, ImageSpan.ALIGN_BASELINE), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                }
+            }
+        }
+        return sb
+    }
+
+    fun distance(d: Distance?): String {
+        if (d == null) return ""
+        val v = d.displayDistance
+        val oneDecimal = d.displayUnit == Distance.UNIT_KILOMETERS_P1 || d.displayUnit == Distance.UNIT_MILES_P1
+        val num = if (oneDecimal) "%.1f".format(v) else "%.0f".format(v)
+        val unit = when (d.displayUnit) {
+            Distance.UNIT_METERS -> "m"
+            Distance.UNIT_KILOMETERS, Distance.UNIT_KILOMETERS_P1 -> "km"
+            Distance.UNIT_MILES, Distance.UNIT_MILES_P1 -> "mi"
+            Distance.UNIT_FEET -> "ft"
+            Distance.UNIT_YARDS -> "yd"
+            else -> ""
+        }
+        return "$num $unit"
+    }
+
+    fun duration(seconds: Long): String {
+        val m = (seconds + 30) / 60
+        return if (m >= 60) "${m / 60} h ${m % 60} min" else "$m min"
+    }
+
+    fun time(ctx: Context, t: DateTimeWithZone?): String {
+        if (t == null) return ""
+        val f = android.text.format.DateFormat.getTimeFormat(ctx) as DateFormat
+        f.timeZone = java.util.SimpleTimeZone(t.zoneOffsetSeconds * 1000, t.zoneShortName ?: "")
+        return f.format(Date(t.timeSinceEpochMillis))
+    }
+
+    /**
+     * Loads a car icon into [view]. Standard icons render immediately; app icons are decoded off
+     * the main thread (they can be content URIs served by the app).
+     */
+    fun icon(view: ImageView, icon: CarIcon?, appIcon: Bitmap?, defaultTint: Int? = null) {
+        view.tag = icon
+        if (icon == null) { view.setImageDrawable(null); return }
+        if (icon.type == CarIcon.TYPE_APP_ICON) { view.setImageBitmap(appIcon); view.imageTintList = null; return }
+        val std = standard(view.context, icon.type)
+        if (std != null) {
+            view.setImageDrawable(std.mutate().apply { setTint(color(icon.tint, defaultTint ?: WHITE)) })
+            return
+        }
+        view.setImageDrawable(null)
+        val ctx = view.context.applicationContext
+        pool.execute {
+            val d = load(ctx, icon.icon)
+            main.post {
+                if (view.tag !== icon) return@post
+                val tint = icon.tint?.let { color(it) } ?: defaultTint
+                view.setImageDrawable(d?.let { if (tint != null) it.mutate().apply { setTint(tint) } else it })
+            }
+        }
+    }
+
+    private fun standardOrLoaded(ctx: Context, icon: CarIcon): Drawable? =
+        standard(ctx, icon.type)?.mutate()?.apply { setTint(color(icon.tint)) }
+            ?: load(ctx, icon.icon)?.let { d -> icon.tint?.let { d.mutate().apply { setTint(color(it)) } } ?: d }
+
+    private fun standard(ctx: Context, type: Int): Drawable? = when (type) {
+        CarIcon.TYPE_BACK -> ctx.getDrawable(R.drawable.ic_back)
+        CarIcon.TYPE_ALERT -> ctx.getDrawable(R.drawable.ic_alert)
+        CarIcon.TYPE_ERROR -> ctx.getDrawable(R.drawable.ic_error)
+        CarIcon.TYPE_PAN -> ctx.getDrawable(R.drawable.ic_pan)
+        CarIcon.TYPE_COMPOSE_MESSAGE -> ctx.getDrawable(R.drawable.ic_compose)
+        CarIcon.TYPE_MEDIA_PLAYBACK -> ctx.getDrawable(R.drawable.ic_music_note)
+        else -> null
+    }
+
+    private fun load(ctx: Context, icon: IconCompat?): Drawable? = try {
+        icon?.loadDrawable(ctx)
+    } catch (_: Throwable) {
+        null
+    }
+}

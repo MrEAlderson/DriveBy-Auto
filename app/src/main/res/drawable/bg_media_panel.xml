@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android Auto draws each app on a rounded grey panel beside the black rail. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="?attr/carPanelColor" />
+    <corners android:radius="@dimen/panel_radius" />
+</shape>

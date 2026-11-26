@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android Auto media app bar tab: icon (in a pill when selected) above its label; tabs share the width. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="0dp"
+    android:layout_height="match_parent"
+    android:layout_weight="1"
+    android:gravity="center"
+    android:orientation="vertical">
+
+    <FrameLayout
+        android:id="@+id/tab_pill"
+        android:layout_width="64dp"
+        android:layout_height="36dp"
+        android:background="@drawable/bg_tab_icon"
+        android:duplicateParentState="true">
+
+        <ImageView
+            android:id="@+id/tab_icon"
+            android:layout_width="@dimen/app_bar_tab_icon"
+            android:layout_height="@dimen/app_bar_tab_icon"
+            android:layout_gravity="center"
+            android:importantForAccessibility="no"
+            android:scaleType="fitCenter"
+            app:tint="@color/car_text" />
+    </FrameLayout>
+
+    <TextView
+        android:id="@+id/tab_label"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:maxLines="1"
+        android:textColor="@color/car_text"
+        android:textSize="@dimen/app_bar_tab_text" />
+</LinearLayout>

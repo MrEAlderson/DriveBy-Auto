@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- CARSTUB_* values and the package name are replaced on the device. -->
+    <application
+        android:allowBackup="false"
+        android:icon="@drawable/stub_icon"
+        android:label="CARSTUB_LABEL"
+        tools:ignore="HardcodedText,MissingApplicationIcon">
+
+        <meta-data
+            android:name="de.marcely.carstub.TARGET"
+            android:value="CARSTUB_TARGET" />
+
+        <activity
+            android:name="de.marcely.carstub.LaunchActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

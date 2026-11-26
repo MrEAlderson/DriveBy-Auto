@@ -1,0 +1,190 @@
+package de.marcely.testauto
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Bundle
+import android.provider.Settings
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.ImageView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SwitchCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+
+/**
+ * Lists every Android Auto-capable app; each can be opened, pinned as a launcher shortcut, or
+ * installed as a real stand-alone app. Also holds the car-screen settings and the Android Auto
+ * installer (only Google Maps needs the real Android Auto).
+ */
+class MainActivity : AppCompatActivity() {
+
+    private var apps: List<MediaApp> = emptyList()
+    private val adapter = AppAdapter()
+    private lateinit var accessCard: View
+    private lateinit var aaCard: View
+    private lateinit var aaBody: TextView
+    private lateinit var emptyText: TextView
+    private lateinit var switcherApps: View
+
+    private val pickApk = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val uri = r.data?.data ?: return@registerForActivityResult
+        AndroidAutoInstaller.installWithConfirmation(this, uri)
+    }
+
+    private val packageReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = refresh()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main_root)) { v, insets ->
+            val i = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            v.setPadding(i.left, 0, i.right, i.bottom)
+            insets
+        }
+        accessCard = findViewById(R.id.access_card)
+        aaCard = findViewById(R.id.aa_card)
+        aaBody = findViewById(R.id.aa_body)
+        emptyText = findViewById(R.id.empty_text)
+        switcherApps = findViewById(R.id.btn_switcher_apps)
+
+        val s = CarRail.Settings
+        setting(R.id.set_rail, R.string.setting_rail_title, R.string.setting_rail_body, s.showRail(this)) { s.setShowRail(this, it) }
+        setting(R.id.set_popups, R.string.setting_popups_title, R.string.setting_popups_body, s.messagePopups(this)) { s.setMessagePopups(this, it) }
+        setting(R.id.set_switcher, R.string.setting_switcher_title, R.string.setting_switcher_body, s.appSwitcher(this)) {
+            s.setAppSwitcher(this, it)
+            switcherApps.isVisible = it
+        }
+        setting(R.id.set_templated, R.string.setting_templated_title, R.string.setting_templated_body, s.templatedMedia(this)) {
+            s.setTemplatedMedia(this, it)
+            refresh()
+        }
+        setting(R.id.set_oled, R.string.setting_oled_title, R.string.setting_oled_body, s.oled(this)) { s.setOled(this, it) }
+        switcherApps.isVisible = s.appSwitcher(this)
+        switcherApps.setOnClickListener { chooseSwitcherApps() }
+
+        findViewById<Button>(R.id.btn_aa_store).setOnClickListener { AndroidAutoInstaller.openStore(this) }
+        findViewById<Button>(R.id.btn_aa_apk).setOnClickListener { pickApk.launch(AndroidAutoInstaller.pickIntent()) }
+        findViewById<Button>(R.id.btn_access).setOnClickListener {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+        findViewById<RecyclerView>(R.id.app_list).apply {
+            layoutManager = LinearLayoutManager(this@MainActivity)
+            adapter = this@MainActivity.adapter
+        }
+    }
+
+    private fun setting(id: Int, title: Int, body: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
+        val row = findViewById<View>(id)
+        row.findViewById<TextView>(R.id.setting_title).setText(title)
+        row.findViewById<TextView>(R.id.setting_body).setText(body)
+        val sw = row.findViewById<SwitchCompat>(R.id.setting_switch)
+        sw.isChecked = checked
+        sw.setOnCheckedChangeListener { _, on -> onChange(on) }
+        row.setOnClickListener { sw.toggle() }
+    }
+
+    /** Multi-select of the apps the in-car switcher lists. */
+    private fun chooseSwitcherApps() {
+        val all = MediaApp.discover(this)
+        val current = CarRail.Settings.switcherApps(this)
+        val checked = BooleanArray(all.size) { current == null || all[it].shortcutId in current }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.setting_switcher_dialog)
+            .setMultiChoiceItems(all.map { it.label }.toTypedArray(), checked) { _, i, on -> checked[i] = on }
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val ids = all.filterIndexed { i, _ -> checked[i] }.map { it.shortcutId }.toSet()
+                CarRail.Settings.setSwitcherApps(this, if (ids.size == all.size) null else ids)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        registerReceiver(packageReceiver, IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addDataScheme("package")
+        })
+        refresh()
+    }
+
+    override fun onStop() {
+        unregisterReceiver(packageReceiver)
+        super.onStop()
+    }
+
+    private fun refresh() {
+        apps = MediaApp.discover(this)
+        Shortcuts.sync(this, apps)
+        adapter.notifyDataSetChanged()
+        emptyText.isVisible = apps.isEmpty()
+        val granted = NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
+        accessCard.isVisible = !granted
+        aaCard.isVisible = apps.any { it.projection } && !AndroidAutoInstaller.isInstalled(this)
+        aaBody.setText(if (AndroidAutoInstaller.isStubInstalled(this)) R.string.aa_stub_installed else R.string.aa_install_body)
+    }
+
+    private inner class AppAdapter : RecyclerView.Adapter<AppAdapter.Holder>() {
+        inner class Holder(v: View) : RecyclerView.ViewHolder(v) {
+            val icon: ImageView = v.findViewById(R.id.app_icon)
+            val label: TextView = v.findViewById(R.id.app_label)
+            val pkg: TextView = v.findViewById(R.id.app_package)
+            val open: Button = v.findViewById(R.id.btn_open)
+            val pin: Button = v.findViewById(R.id.btn_pin)
+            val install: Button = v.findViewById(R.id.btn_install)
+        }
+
+        override fun getItemCount() = apps.size
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
+            Holder(LayoutInflater.from(parent.context).inflate(R.layout.item_app, parent, false))
+
+        override fun onBindViewHolder(h: Holder, position: Int) {
+            val app = apps[position]
+            val ctx = h.itemView.context
+            h.icon.setImageBitmap(Shortcuts.badgedIcon(ctx, app))
+            h.label.text = app.label
+            h.pkg.text = when {
+                app.projection -> ctx.getString(R.string.proj_subtitle)
+                app.messaging -> ctx.getString(R.string.car_app_subtitle, ctx.getString(R.string.messaging))
+                app.isCarApp -> ctx.getString(R.string.car_app_subtitle,
+                    app.carAppCategory!!.substringAfterLast('.').lowercase().replaceFirstChar { it.uppercase() })
+                app.isNav -> ctx.getString(R.string.nav_subtitle)
+                else -> app.packageName
+            }
+            val pinned = Shortcuts.isPinned(ctx, app)
+            h.pin.setText(if (pinned) R.string.update_home else R.string.add_home)
+            h.open.setOnClickListener { startActivity(Shortcuts.launchIntent(ctx, app)) }
+            h.pin.setOnClickListener {
+                if (!Shortcuts.requestPin(ctx, app)) {
+                    Toast.makeText(ctx, R.string.pin_unsupported, Toast.LENGTH_LONG).show()
+                }
+                notifyItemChanged(h.bindingAdapterPosition)
+            }
+            // A real, separately installed launcher app for this car screen (next to the original).
+            val installed = CarAppPackages.isInstalled(ctx, app)
+            h.install.setText(if (installed) R.string.uninstall_app else R.string.install_app)
+            h.install.setOnClickListener {
+                if (installed) CarAppPackages.uninstall(this@MainActivity, app)
+                else CarAppPackages.install(this@MainActivity, app)
+            }
+        }
+    }
+}

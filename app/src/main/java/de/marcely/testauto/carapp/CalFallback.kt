@@ -1,0 +1,34 @@
+package de.marcely.testauto.carapp
+
+import android.content.Context
+import androidx.core.content.pm.PackageInfoCompat
+import de.marcely.testauto.MediaApp
+
+/**
+ * Media apps whose own templated car screen failed to start here (e.g. YouTube Music builds that
+ * declare a car service they don't ship, or an app our host module can't reach). Remembered per
+ * app version, so an update gets another try; until then they open in the classic media view.
+ */
+object CalFallback {
+    private const val PREFS = "cal_fallback"
+
+    fun isBroken(ctx: Context, app: MediaApp): Boolean {
+        val version = version(ctx, app.packageName) ?: return false
+        return prefs(ctx).getLong(key(app), -1) == version
+    }
+
+    fun markBroken(ctx: Context, app: MediaApp) {
+        val version = version(ctx, app.packageName) ?: return
+        prefs(ctx).edit().putLong(key(app), version).apply()
+    }
+
+    private fun key(app: MediaApp) = "${app.packageName}/${app.serviceClass}"
+
+    private fun version(ctx: Context, pkg: String): Long? = try {
+        PackageInfoCompat.getLongVersionCode(ctx.packageManager.getPackageInfo(pkg, 0))
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+}

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="?attr/selectableItemBackground"
+    android:gravity="center_horizontal"
+    android:orientation="vertical"
+    android:paddingVertical="12dp">
+
+    <de.marcely.testauto.SquareImageView
+        android:id="@+id/launcher_icon"
+        android:layout_width="@dimen/launcher_icon"
+        android:layout_height="@dimen/launcher_icon"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop"
+        app:circle="true" />
+
+    <TextView
+        android:id="@+id/launcher_label"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:maxLines="1"
+        android:paddingHorizontal="4dp"
+        android:textColor="@color/car_text"
+        android:textSize="16sp" />
+</LinearLayout>

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Large displays (tablets, big car screens): Android Auto scales its touch targets up. -->
+<resources>
+    <dimen name="rail_width">96dp</dimen>
+    <dimen name="rail_app">64dp</dimen>
+    <dimen name="toolbar_height">76dp</dimen>
+    <dimen name="app_bar_height">92dp</dimen>
+    <dimen name="tab_icon">28dp</dimen>
+    <dimen name="app_bar_tab_icon">32dp</dimen>
+    <dimen name="app_bar_tab_text">19sp</dimen>
+    <dimen name="fab_size">76dp</dimen>
+    <dimen name="page_column">64dp</dimen>
+    <dimen name="list_art">64dp</dimen>
+    <dimen name="grid_cell_min">201dp</dimen>
+    <dimen name="np_slot">76dp</dimen>
+    <dimen name="np_play">76dp</dimen>
+    <dimen name="np_play_width">148dp</dimen>
+    <dimen name="custom_action">76dp</dimen>
+    <dimen name="touch">64dp</dimen>
+    <dimen name="launcher_icon">76dp</dimen>
+    <!-- Keep the landscape playback sizes on large portrait screens (values-port shrinks them). -->
+    <dimen name="np_title_text">32sp</dimen>
+    <dimen name="np_subtitle_text">27sp</dimen>
+    <dimen name="np_time_text">25sp</dimen>
+    <dimen name="np_side">33dp</dimen>
+    <dimen name="np_bar_height">96dp</dimen>
+</resources>

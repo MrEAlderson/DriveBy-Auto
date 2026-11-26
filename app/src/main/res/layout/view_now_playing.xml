@@ -1,0 +1,261 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Android Auto 18 playback view (measured on AA 18.1 / YT Music): blurred-art backdrop; top bar with
+    back arrow, app icon and an outlined Queue pill; art at the top end; title, artist and a wavy
+    progress bar with "pos / length" bottom start; a pill play button, skip buttons, and the app's
+    custom actions along the bottom.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/now_playing"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="?attr/carPanelColor"
+    android:clickable="true"
+    android:focusable="true"
+    android:visibility="gone">
+
+    <ImageView
+        android:id="@+id/np_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop" />
+
+    <View
+        android:id="@+id/np_scrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/np_scrim" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:id="@+id/np_top_bar"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/np_bar_height"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="12dp"
+            android:paddingEnd="16dp">
+
+            <ImageButton
+                android:id="@+id/np_browse"
+                style="@style/CarIconButton"
+                android:contentDescription="@string/back"
+                android:src="@drawable/ic_back" />
+
+            <!-- Media source icon; tapping opens the source switcher. -->
+            <FrameLayout
+                android:id="@+id/np_source"
+                android:layout_width="@dimen/touch"
+                android:layout_height="@dimen/touch"
+                android:layout_marginStart="24dp"
+                android:background="@drawable/bg_round_button">
+
+                <de.marcely.testauto.SquareImageView
+                    android:id="@+id/np_app_icon"
+                    android:layout_width="@dimen/np_app_icon"
+                    android:layout_height="@dimen/np_app_icon"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:scaleType="centerCrop"
+                    app:circle="true" />
+            </FrameLayout>
+
+            <Space
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+
+            <LinearLayout
+                android:id="@+id/np_queue"
+                android:layout_width="wrap_content"
+                android:layout_height="@dimen/np_queue_height"
+                android:background="@drawable/bg_outline_pill"
+                android:contentDescription="@string/queue"
+                android:gravity="center"
+                android:orientation="horizontal"
+                android:paddingStart="22dp"
+                android:paddingEnd="26dp"
+                android:visibility="gone">
+
+                <ImageView
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_queue"
+                    app:tint="@color/car_text" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="@string/queue"
+                    android:textColor="@color/car_text"
+                    android:textSize="@dimen/np_queue_text" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <FrameLayout
+            android:id="@+id/np_body"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <de.marcely.testauto.SquareImageView
+                android:id="@+id/np_art"
+                android:layout_width="@dimen/np_art"
+                android:layout_height="@dimen/np_art"
+                android:layout_gravity="top|end"
+                android:layout_marginTop="14dp"
+                android:layout_marginEnd="@dimen/np_art_margin_end"
+                android:importantForAccessibility="no"
+                android:scaleType="centerCrop"
+                app:cornerRadius="@dimen/np_art_radius" />
+
+            <LinearLayout
+                android:id="@+id/np_column"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="bottom"
+                android:orientation="vertical"
+                android:paddingStart="@dimen/np_side"
+                android:paddingEnd="@dimen/np_art_margin_end"
+                android:paddingBottom="@dimen/np_bottom">
+
+                <LinearLayout
+                    android:id="@+id/np_info"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/np_title"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="2"
+                        android:textColor="@color/car_text"
+                        android:textSize="@dimen/np_title_text" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/np_explicit"
+                            android:layout_width="22dp"
+                            android:layout_height="22dp"
+                            android:layout_marginEnd="10dp"
+                            android:background="@drawable/bg_badge"
+                            android:fontFamily="sans-serif-medium"
+                            android:gravity="center"
+                            android:includeFontPadding="false"
+                            android:text="@string/explicit_badge"
+                            android:textColor="@color/car_bg"
+                            android:textSize="14sp"
+                            android:visibility="gone" />
+
+                        <TextView
+                            android:id="@+id/np_subtitle"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:textColor="@color/car_text2"
+                            android:textSize="@dimen/np_subtitle_text" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/np_album"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:textColor="@color/car_text3"
+                        android:textSize="18sp"
+                        android:visibility="gone" />
+
+                    <LinearLayout
+                        android:id="@+id/np_seek_row"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <SeekBar
+                            android:id="@+id/np_seek"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_weight="1"
+                            android:maxHeight="24dp"
+                            android:minHeight="24dp"
+                            android:paddingHorizontal="0dp"
+                            android:splitTrack="false"
+                            android:thumb="@android:color/transparent" />
+
+                        <LinearLayout
+                            android:id="@+id/np_times"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp">
+
+                            <TextView
+                                android:id="@+id/np_pos"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:textColor="@color/car_text"
+                                android:textSize="@dimen/np_time_text" />
+
+                            <TextView
+                                android:id="@+id/np_dur"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:textColor="@color/car_text"
+                                android:textSize="@dimen/np_time_text" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Portrait only: the app's custom actions, spread evenly above the transport row. -->
+                <LinearLayout
+                    android:id="@+id/np_actions"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/np_controls_gap"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:visibility="gone" />
+
+                <LinearLayout
+                    android:id="@+id/np_overflow"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="end"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_banner"
+                    android:gravity="center"
+                    android:orientation="horizontal"
+                    android:visibility="gone" />
+
+                <!-- [play pill] [prev] [next] ........ [custom actions] -->
+                <LinearLayout
+                    android:id="@+id/np_controls"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/np_controls_gap"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal" />
+            </LinearLayout>
+        </FrameLayout>
+    </LinearLayout>
+</FrameLayout>

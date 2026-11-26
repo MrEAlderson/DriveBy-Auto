@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android Auto screen for a Car App Library app: rail, then the app's surface and templates. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/car_bg"
+    android:orientation="horizontal">
+
+    <include layout="@layout/view_car_rail" />
+
+    <FrameLayout
+        android:id="@+id/app_area"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1">
+
+        <!-- Map apps draw here (navigation / map templates). -->
+        <SurfaceView
+            android:id="@+id/surface"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone" />
+
+        <FrameLayout
+            android:id="@+id/template_host"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <FrameLayout
+            android:id="@+id/overlay_host"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <LinearLayout
+            android:id="@+id/status_box"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/car_bg"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="32dp">
+
+            <de.marcely.testauto.SquareImageView
+                xmlns:app="http://schemas.android.com/apk/res-auto"
+                android:id="@+id/status_icon"
+                android:layout_width="72dp"
+                android:layout_height="72dp"
+                android:scaleType="centerCrop"
+                app:circle="true" />
+
+            <ProgressBar
+                android:id="@+id/status_progress"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginTop="24dp"
+                android:indeterminateTint="@color/car_text" />
+
+            <TextView
+                android:id="@+id/status_text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:gravity="center"
+                android:maxWidth="600dp"
+                android:textColor="@color/car_text"
+                android:textSize="20sp" />
+
+            <LinearLayout
+                android:id="@+id/status_actions"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:orientation="horizontal" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/banner"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="24dp"
+            android:background="@drawable/bg_banner"
+            android:maxWidth="560dp"
+            android:paddingHorizontal="24dp"
+            android:paddingVertical="14dp"
+            android:textColor="@color/car_text"
+            android:textSize="18sp"
+            android:visibility="gone" />
+
+        <include layout="@layout/view_launcher" />
+    </FrameLayout>
+</LinearLayout>

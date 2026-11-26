@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Artwork from media apps is often served over HTTPS. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Installing the Android Auto app from an APK the user picks (only if Google-signed). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Uninstalling the car apps this app generated ("Install as app"). -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+
+    <!--
+        Maps enforces this on the host that binds its projection service. We can't hold it (it's a
+        signature permission); the :aahook module grants the in-process check to our uid. Declared
+        so the intent is explicit and any "requests it" code path sees it.
+    -->
+    <uses-permission
+        android:name="android.permission.CAPTURE_VIDEO_OUTPUT"
+        tools:ignore="ProtectedPermissions" />
+
+    <!-- Package visibility: media-library apps, Google Maps (projection), plus launchers. -->
+    <queries>
+        <package android:name="com.google.android.apps.maps" />
+        <intent>
+            <action android:name="android.media.browse.MediaBrowserService" />
+        </intent>
+        <intent>
+            <action android:name="androidx.car.app.CarAppService" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <package android:name="com.google.android.projection.gearhead" />
+        <package android:name="com.android.vending" />
+        <package android:name="com.aurora.store" />
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
+    <application
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.TestAuto">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!--
+            One activity serves every media app. documentLaunchMode gives each app (distinct intent
+            data) its own task in recents, so the shortcuts behave like separate apps.
+        -->
+        <activity
+            android:name=".CarActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
+            android:documentLaunchMode="intoExisting"
+            android:excludeFromRecents="false"
+            android:exported="false"
+            android:launchMode="standard"
+            android:resizeableActivity="true"
+            android:screenOrientation="fullUser"
+            android:theme="@style/Theme.TestAuto.Car"
+            android:windowSoftInputMode="adjustNothing" />
+
+        <!-- Hosts Car App Library apps (messaging, navigation, POI, IoT, weather, settings…). -->
+        <activity
+            android:name=".carapp.CarAppActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
+            android:documentLaunchMode="intoExisting"
+            android:exported="false"
+            android:launchMode="standard"
+            android:screenOrientation="fullUser"
+            android:theme="@style/Theme.TestAuto.Car"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Messengers supported through their notifications (MessagingStyle). -->
+        <activity
+            android:name=".messaging.MessagingActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
+            android:documentLaunchMode="intoExisting"
+            android:exported="false"
+            android:launchMode="standard"
+            android:screenOrientation="fullUser"
+            android:theme="@style/Theme.TestAuto.Car"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Hosts Google Maps' real Android Auto projected screen; follows the screen (landscape or portrait car display). -->
+        <activity
+            android:name=".projection.CarProjectionActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
+            android:documentLaunchMode="intoExisting"
+            android:exported="false"
+            android:launchMode="standard"
+            android:screenOrientation="fullUser"
+            android:theme="@style/Theme.TestAuto.Car" />
+
+        <!-- Opened by the separately installed car apps (see CarAppPackages). -->
+        <activity
+            android:name=".CarLaunchActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="de.marcely.testauto.OPEN_CAR" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="testauto" android:host="car" />
+            </intent-filter>
+        </activity>
+
+        <receiver
+            android:name=".AndroidAutoInstaller$ResultReceiver"
+            android:exported="false" />
+
+        <service
+            android:name=".SessionAccessService"
+            android:exported="false"
+            android:label="@string/access_service_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+    </application>
+
+</manifest>

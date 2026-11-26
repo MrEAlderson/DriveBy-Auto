@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Narrow portrait displays (phones, portrait car screens). values-sw600dp still wins on large
+    portrait screens, which have room for the landscape sizes.
+-->
+<resources>
+    <!-- Four tabs share ~400dp: shorter labels instead of ellipsized ones. -->
+    <dimen name="app_bar_tab_text">16sp</dimen>
+    <dimen name="app_bar_height">76dp</dimen>
+    <!-- Two grid columns that use the full width instead of leaving a gutter. -->
+    <dimen name="grid_cell_min">150dp</dimen>
+    <dimen name="np_title_text">28sp</dimen>
+    <dimen name="np_subtitle_text">22sp</dimen>
+    <dimen name="np_time_text">20sp</dimen>
+    <dimen name="np_side">24dp</dimen>
+    <dimen name="np_bar_height">80dp</dimen>
+</resources>

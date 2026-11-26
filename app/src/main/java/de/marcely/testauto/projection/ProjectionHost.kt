@@ -1,0 +1,274 @@
+package de.marcely.testauto.projection
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.Binder
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import android.os.Parcel
+import android.util.Log
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.Surface
+
+/**
+ * Hosts Google Maps' car UI, which renders through the private `ICarProjection` protocol.
+ *
+ * We bind Maps' exported projection service, hand it a [Surface] to draw into, and drive the
+ * projection lifecycle over Binder. Maps creates its own window on that surface, so its pixels land
+ * wherever the surface is shown (a SurfaceView in [CarProjectionActivity]).
+ *
+ * Maps enforces a `CAPTURE_VIDEO_OUTPUT` signature-permission check on the binding host inside its
+ * own process, so on a stock phone `onSetup` is rejected. Getting past it needs root: the :aahook
+ * module grants exactly that check to our uid inside Maps. The protocol here is identical either way.
+ */
+class ProjectionHost(
+    context: Context,
+    private val component: ComponentName,
+    private val listener: Listener,
+) {
+    interface Listener {
+        fun onStatus(text: String)
+        fun onError(message: String)
+    }
+
+    private val context = context.applicationContext
+    private val worker = HandlerThread("projection-host").apply { start() }
+    private val handler = Handler(worker.looper)
+
+    private var connection: ServiceConnection? = null
+    private var service: IBinder? = null
+    private var surface: Surface? = null
+    private var width = 0
+    private var height = 0
+    private var densityDpi = 0
+
+    // ---- host-side Binder stubs Maps calls back into ----
+
+    /** ICarProjectionCallback: Maps signals readiness/connection state; we just acknowledge. */
+    private val callback = object : Binder() {
+        override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+            reply?.writeNoException()
+            return true
+        }
+    }
+
+    /** ICarDisplay: returns the car UI capabilities the legacy UI reads. */
+    private val carDisplay = object : Binder() {
+        override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+            reply?.writeNoException()
+            if (code == CarProjection.TX_DISPLAY_GET_CAR_UI_INFO) {
+                reply?.writeInt(1)
+                reply?.let { CarProjection.writeCarUiInfo(it) }
+            }
+            return true
+        }
+    }
+
+    /** ICarDisplayManager: hands back the single [carDisplay]. */
+    private val carDisplayManager = object : Binder() {
+        override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+            reply?.writeNoException()
+            if (code == CarProjection.TX_DISPLAY_MANAGER_GET_DISPLAY) reply?.writeStrongBinder(carDisplay)
+            return true
+        }
+    }
+
+    /** ICar: Maps reads CarInfo/CarUiInfo and the display manager before it draws. */
+    private val car = object : Binder() {
+        override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+            when (code) {
+                CarProjection.TX_CAR_GET_CAR_INFO -> {
+                    reply?.writeNoException(); reply?.writeInt(1); reply?.let { CarProjection.writeCarInfo(it) }
+                }
+                CarProjection.TX_CAR_GET_CAR_UI_INFO -> {
+                    reply?.writeNoException(); reply?.writeInt(1); reply?.let { CarProjection.writeCarUiInfo(it) }
+                }
+                CarProjection.TX_CAR_GET_DISPLAY_MANAGER -> {
+                    reply?.writeNoException(); reply?.writeStrongBinder(carDisplayManager)
+                }
+                else -> reply?.writeNoException()
+            }
+            return true
+        }
+    }
+
+    // ---- lifecycle ----
+
+    fun start(surface: Surface, width: Int, height: Int, densityDpi: Int) {
+        this.surface = surface
+        this.width = width
+        this.height = height
+        this.densityDpi = densityDpi
+        val conn = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+                service = binder
+                handler.post { onConnected(binder) }
+            }
+            override fun onServiceDisconnected(name: ComponentName) {
+                service = null
+                status("projection service disconnected")
+            }
+        }
+        connection = conn
+        val intent = Intent().setComponent(component)
+        val bound = try {
+            context.bindService(intent, conn, Context.BIND_AUTO_CREATE)
+        } catch (t: Throwable) {
+            error("bind threw: ${t.message ?: t.javaClass.simpleName}")
+            false
+        }
+        if (!bound) {
+            connection = null
+            error("could not bind ${component.flattenToShortString()}")
+        }
+    }
+
+    private fun onConnected(binder: IBinder) {
+        status("bound Maps projection service")
+        if (!onSetup(binder)) return
+        val surface = surface ?: return
+        if (!transactProjectionStart(binder, surface)) return
+        resume()
+        status("projection started")
+    }
+
+    /** onSetup (tx 1): registers our callback and ICar binders. Rejected without the permission. */
+    private fun onSetup(binder: IBinder): Boolean = transact("onSetup", binder, CarProjection.TX_ON_SETUP) { data ->
+        data.writeInterfaceToken(CarProjection.PROJECTION)
+        data.writeStrongBinder(callback)
+        data.writeStrongBinder(car)
+    }
+
+    private fun transactProjectionStart(binder: IBinder, surface: Surface): Boolean =
+        transact("onProjectionStart", binder, CarProjection.TX_ON_PROJECTION_START) { data ->
+            CarProjection.writeProjectionStart(data, surface, width, height, densityDpi)
+        }
+
+    /** onProjectionResume (tx 4): Maps stays stopped after onProjectionStart until this. */
+    fun resume() {
+        val binder = service ?: return
+        handler.post {
+            transact("onProjectionResume", binder, CarProjection.TX_ON_PROJECTION_RESUME) { data ->
+                data.writeInterfaceToken(CarProjection.PROJECTION)
+                data.writeInt(CarProjection.DISPLAY_ID)
+            }
+        }
+    }
+
+    fun pause() {
+        val binder = service ?: return
+        handler.post {
+            transact("onProjectionPause", binder, CarProjection.TX_ON_PROJECTION_PAUSE) { data ->
+                data.writeInterfaceToken(CarProjection.PROJECTION)
+                data.writeInt(CarProjection.DISPLAY_ID)
+            }
+        }
+    }
+
+    // ---- input forwarding ----
+
+    fun sendMotion(event: MotionEvent) {
+        val binder = service ?: return
+        val copy = toCarEvent(event)
+        handler.post {
+            transact("onMotionEvent", binder, CarProjection.TX_ON_MOTION_EVENT, oneWay = true) { data ->
+                data.writeInterfaceToken(CarProjection.PROJECTION)
+                data.writeInt(CarProjection.DISPLAY_ID)
+                data.writeInt(1)
+                copy.writeToParcel(data, 0)
+            }
+            copy.recycle()
+        }
+    }
+
+    /**
+     * Rebuilds [event] as a clean car-display touch: surface-local coordinates, identity transform,
+     * plain touchscreen source, no device id. A real touchscreen event carries the phone display's
+     * rotation/offset transform (and raw device coordinates) through the parcel; Maps applies those
+     * on its unrotated car display, so real taps landed in the wrong place while `adb input` (which
+     * has an identity transform) worked.
+     */
+    private fun toCarEvent(event: MotionEvent): MotionEvent {
+        val n = event.pointerCount
+        val props = Array(n) { MotionEvent.PointerProperties().also { p -> event.getPointerProperties(it, p) } }
+        val coords = Array(n) { MotionEvent.PointerCoords().also { c -> event.getPointerCoords(it, c) } }
+        props.forEach { it.toolType = MotionEvent.TOOL_TYPE_FINGER }
+        return MotionEvent.obtain(
+            event.downTime, event.eventTime, event.action, n, props, coords,
+            event.metaState, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0,
+        )
+    }
+
+    fun sendKey(event: KeyEvent) {
+        val binder = service ?: return
+        handler.post {
+            transact("onKeyEvent", binder, CarProjection.TX_ON_KEY_EVENT, oneWay = true) { data ->
+                data.writeInterfaceToken(CarProjection.PROJECTION)
+                data.writeInt(CarProjection.DISPLAY_ID)
+                data.writeInt(1)
+                event.writeToParcel(data, 0)
+            }
+        }
+    }
+
+    fun stop() {
+        val binder = service
+        if (binder != null) {
+            handler.post {
+                transact("onProjectionStop", binder, CarProjection.TX_ON_PROJECTION_STOP, oneWay = true) { data ->
+                    data.writeInterfaceToken(CarProjection.PROJECTION)
+                    data.writeInt(CarProjection.DISPLAY_ID)
+                }
+            }
+        }
+        connection?.let { runCatching { context.unbindService(it) } }
+        connection = null
+        service = null
+        surface = null
+        worker.quitSafely()
+    }
+
+    private inline fun transact(
+        name: String,
+        binder: IBinder,
+        code: Int,
+        oneWay: Boolean = false,
+        write: (Parcel) -> Unit,
+    ): Boolean {
+        val data = Parcel.obtain()
+        val reply = if (oneWay) null else Parcel.obtain()
+        return try {
+            write(data)
+            binder.transact(code, data, reply, if (oneWay) IBinder.FLAG_ONEWAY else 0)
+            reply?.readException()
+            Log.i(TAG, "$name ok")
+            true
+        } catch (t: Throwable) {
+            Log.e(TAG, "$name failed", t)
+            error("$name failed: ${t.message ?: t.javaClass.simpleName}")
+            false
+        } finally {
+            data.recycle()
+            reply?.recycle()
+        }
+    }
+
+    private fun status(text: String) {
+        Log.i(TAG, text)
+        listener.onStatus(text)
+    }
+
+    private fun error(message: String) {
+        Log.w(TAG, message)
+        listener.onError(message)
+    }
+
+    private companion object {
+        const val TAG = "ProjectionHost"
+    }
+}

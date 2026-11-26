@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android Auto's system rail: clock, app launcher, the last navigation + media app, Assistant mic. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/rail"
+    android:layout_width="@dimen/rail_width"
+    android:layout_height="match_parent"
+    android:background="@color/car_rail"
+    android:gravity="center_horizontal"
+    android:orientation="vertical"
+    android:paddingVertical="12dp">
+
+    <TextClock
+        android:id="@+id/rail_clock"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFamily="sans-serif-medium"
+        android:format12Hour="h:mm"
+        android:format24Hour="H:mm"
+        android:textColor="@color/car_text"
+        android:textSize="18sp" />
+
+    <Space
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+    <ImageButton
+        android:id="@+id/rail_launcher"
+        style="@style/CarRailButton"
+        android:contentDescription="@string/apps"
+        android:src="@drawable/ic_apps" />
+
+    <LinearLayout
+        android:id="@+id/rail_apps"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="center_horizontal"
+        android:orientation="vertical" />
+
+    <Space
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+    <ImageButton
+        android:id="@+id/rail_mic"
+        style="@style/CarRailButton"
+        android:contentDescription="@string/voice"
+        android:src="@drawable/ic_mic" />
+</LinearLayout>

@@ -1,0 +1,413 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Android Auto media screen: system rail on the left, then the media app area which holds the
+    browse view, the playback view (on top when open), the launcher, and the full-screen error.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/car_bg"
+    android:orientation="horizontal">
+
+    <include layout="@layout/view_car_rail" />
+
+    <FrameLayout
+        android:id="@+id/media_area"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_marginVertical="2dp"
+        android:layout_marginEnd="2dp"
+        android:layout_weight="1"
+        android:background="@drawable/bg_media_panel">
+
+        <LinearLayout
+            android:id="@+id/browse"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical">
+
+            <!-- App bar: app icon or back, tabs (evenly spread) or title, now-playing indicator. -->
+            <LinearLayout
+                android:id="@+id/toolbar"
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/app_bar_height"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="12dp">
+
+                <ImageButton
+                    android:id="@+id/btn_back"
+                    style="@style/CarIconButton"
+                    android:contentDescription="@string/back"
+                    android:src="@drawable/ic_back"
+                    android:visibility="gone" />
+
+                <FrameLayout
+                    android:id="@+id/btn_app"
+                    android:layout_width="@dimen/touch"
+                    android:layout_height="@dimen/touch"
+                    android:background="@drawable/bg_round_button"
+                    android:contentDescription="@string/switch_source">
+
+                    <de.marcely.testauto.SquareImageView
+                        xmlns:app="http://schemas.android.com/apk/res-auto"
+                        android:id="@+id/app_icon"
+                        android:layout_width="@dimen/app_header_icon"
+                        android:layout_height="@dimen/app_header_icon"
+                        android:layout_gravity="center"
+                        android:importantForAccessibility="no"
+                        android:scaleType="centerCrop"
+                        app:circle="true" />
+                </FrameLayout>
+
+                <TextView
+                    android:id="@+id/header_title"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="12dp"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:maxLines="1"
+                    android:textColor="@color/car_text"
+                    android:textSize="22sp" />
+
+                <LinearLayout
+                    android:id="@+id/tabs"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="16dp"
+                    android:layout_weight="1"
+                    android:orientation="horizontal"
+                    android:paddingVertical="6dp"
+                    android:visibility="gone" />
+
+                <!-- Android Auto search bar: grey pill, search icon, query, dictation mic. -->
+                <LinearLayout
+                    android:id="@+id/search_bar"
+                    android:layout_width="0dp"
+                    android:layout_height="@dimen/search_bar_height"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_search_bar"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="20dp"
+                    android:paddingEnd="8dp"
+                    android:visibility="gone">
+
+                    <ImageView
+                        android:layout_width="30dp"
+                        android:layout_height="30dp"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_search"
+                        app:tint="@color/car_text" />
+
+                    <EditText
+                        android:id="@+id/search_field"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginStart="18dp"
+                        android:layout_weight="1"
+                        android:background="@null"
+                        android:hint="@string/search_hint"
+                        android:imeOptions="actionSearch|flagNoExtractUi"
+                        android:importantForAutofill="no"
+                        android:inputType="text"
+                        android:maxLines="1"
+                        android:textColor="@color/car_text"
+                        android:textColorHint="@color/car_text2"
+                        android:textSize="24sp" />
+
+                    <ImageButton
+                        android:id="@+id/btn_search_mic"
+                        android:layout_width="52dp"
+                        android:layout_height="52dp"
+                        android:background="@drawable/bg_round_button"
+                        android:contentDescription="@string/search_voice"
+                        android:padding="11dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_mic"
+                        app:tint="@color/car_text" />
+                </LinearLayout>
+
+            </LinearLayout>
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:orientation="horizontal">
+
+                    <!-- Android Auto's paging column: page up, A-Z jump, page down (no scrollbar). Shown by
+                         updatePaging only for long pages on wide screens, never while loading. -->
+                    <LinearLayout
+                        android:id="@+id/page_column"
+                        android:layout_width="@dimen/page_column"
+                        android:layout_height="match_parent"
+                        android:layout_marginStart="8dp"
+                        android:gravity="center_horizontal"
+                        android:orientation="vertical"
+                        android:paddingVertical="8dp"
+                        android:visibility="gone">
+
+                        <ImageButton
+                            android:id="@+id/btn_page_up"
+                            style="@style/CarIconButton"
+                            android:contentDescription="@string/page_up"
+                            android:src="@drawable/ic_expand_less"
+                            app:tint="@color/car_text2" />
+
+                        <Space
+                            android:layout_width="0dp"
+                            android:layout_height="0dp"
+                            android:layout_weight="1" />
+
+                        <TextView
+                            android:id="@+id/btn_alpha_jump"
+                            android:layout_width="40dp"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_alpha_jump"
+                            android:contentDescription="@string/alpha_jump"
+                            android:gravity="center"
+                            android:lineSpacingMultiplier="1.1"
+                            android:paddingVertical="14dp"
+                            android:text="@string/alpha_jump_label"
+                            android:textColor="@color/car_text"
+                            android:textSize="19sp" />
+
+                        <Space
+                            android:layout_width="0dp"
+                            android:layout_height="0dp"
+                            android:layout_weight="1" />
+
+                        <ImageButton
+                            android:id="@+id/btn_page_down"
+                            style="@style/CarIconButton"
+                            android:contentDescription="@string/page_down"
+                            android:src="@drawable/ic_expand_more"
+                            app:tint="@color/car_text2" />
+                    </LinearLayout>
+
+                    <androidx.recyclerview.widget.RecyclerView
+                        android:id="@+id/content"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:clipToPadding="false"
+                        android:overScrollMode="never"
+                        android:scrollbarStyle="outsideOverlay"
+                        android:scrollbarThumbVertical="@drawable/scrollbar_thumb"
+                        android:scrollbars="vertical"
+                        android:paddingStart="16dp"
+                        android:paddingEnd="24dp"
+                        android:paddingBottom="180dp" />
+                </LinearLayout>
+
+                <!--
+                    Android Auto's floating buttons, bottom end: search (blue square; a grey circle
+                    once something plays) above the now-playing button in the app's accent colour.
+                -->
+                <LinearLayout
+                    android:id="@+id/fabs"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="bottom|end"
+                    android:layout_marginEnd="15dp"
+                    android:layout_marginBottom="17dp"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical">
+
+                    <!-- Narrow (portrait) screens: the A-Z jump moves here instead of the paging column. -->
+                    <TextView
+                        android:id="@+id/btn_alpha_fab"
+                        android:layout_width="@dimen/fab_size"
+                        android:layout_height="@dimen/fab_size"
+                        android:layout_marginBottom="17dp"
+                        android:background="@drawable/bg_fab_secondary"
+                        android:contentDescription="@string/alpha_jump"
+                        android:elevation="6dp"
+                        android:fontFamily="sans-serif-medium"
+                        android:gravity="center"
+                        android:text="@string/alpha_jump_short"
+                        android:textColor="@color/car_fab_icon"
+                        android:textSize="18sp"
+                        android:visibility="gone" />
+
+                    <ImageButton
+                        android:id="@+id/btn_search"
+                        android:layout_width="@dimen/fab_size"
+                        android:layout_height="@dimen/fab_size"
+                        android:background="@drawable/bg_fab_secondary"
+                        android:contentDescription="@string/search_hint"
+                        android:elevation="6dp"
+                        android:padding="15dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_search_fab"
+                        android:visibility="gone"
+                        app:tint="@color/car_fab_icon" />
+
+                    <FrameLayout
+                        android:id="@+id/btn_now_playing"
+                        android:layout_width="@dimen/fab_size"
+                        android:layout_height="@dimen/fab_size"
+                        android:layout_marginTop="17dp"
+                        android:background="@drawable/bg_fab_now_playing"
+                        android:contentDescription="@string/now_playing"
+                        android:elevation="6dp"
+                        android:visibility="gone">
+
+                        <de.marcely.testauto.EqualizerView
+                            android:id="@+id/now_playing_eq"
+                            android:layout_width="20dp"
+                            android:layout_height="14dp"
+                            android:layout_gravity="center" />
+                    </FrameLayout>
+                </LinearLayout>
+
+                <!-- Android Auto's "Jump to letter" page: 123, A-Z, # keys in 7 columns. -->
+                <FrameLayout
+                    android:id="@+id/alpha_overlay"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="?attr/carPanelColor"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:visibility="gone">
+
+                    <GridLayout
+                        android:id="@+id/alpha_grid"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="top|start"
+                        android:layout_marginStart="88dp"
+                        android:layout_marginTop="12dp"
+                        android:columnCount="7" />
+                </FrameLayout>
+
+                <ProgressBar
+                    android:id="@+id/loading"
+                    android:layout_width="56dp"
+                    android:layout_height="56dp"
+                    android:layout_gravity="center"
+                    android:indeterminateTint="@color/car_text" />
+
+                <LinearLayout
+                    android:id="@+id/message_box"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="24dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/message_text"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:maxWidth="560dp"
+                        android:textColor="@color/car_text"
+                        android:textSize="20sp" />
+
+                    <Button
+                        android:id="@+id/message_action"
+                        style="@style/CarPillButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="20dp" />
+
+                    <Button
+                        android:id="@+id/message_action2"
+                        style="@style/CarPillButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp" />
+                </LinearLayout>
+            </FrameLayout>
+
+            <!--
+                Portrait without the sidebar: the tabs move here, within thumb reach, as a bottom
+                navigation bar (CarActivity.placeTabs).
+            -->
+            <LinearLayout
+                android:id="@+id/bottom_tabs"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="@color/car_divider" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <include layout="@layout/view_now_playing" />
+
+        <!-- Fatal playback error (STATE_ERROR): Android Auto replaces the app area with it. -->
+        <LinearLayout
+            android:id="@+id/error_panel"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="?attr/carPanelColor"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="32dp"
+            android:visibility="gone">
+
+            <de.marcely.testauto.SquareImageView
+                xmlns:app="http://schemas.android.com/apk/res-auto"
+                android:id="@+id/error_icon"
+                android:layout_width="64dp"
+                android:layout_height="64dp"
+                android:importantForAccessibility="no"
+                android:scaleType="centerCrop"
+                app:circle="true" />
+
+            <TextView
+                android:id="@+id/error_text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:gravity="center"
+                android:maxWidth="560dp"
+                android:textColor="@color/car_text"
+                android:textSize="22sp" />
+
+            <Button
+                android:id="@+id/error_action"
+                style="@style/CarPillButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp" />
+        </LinearLayout>
+
+        <!-- Non-fatal error: a transient banner, like Android Auto's toast. -->
+        <TextView
+            android:id="@+id/banner"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="24dp"
+            android:background="@drawable/bg_banner"
+            android:maxWidth="560dp"
+            android:paddingHorizontal="24dp"
+            android:paddingVertical="14dp"
+            android:textColor="@color/car_text"
+            android:textSize="18sp"
+            android:visibility="gone" />
+
+        <include layout="@layout/view_launcher" />
+    </FrameLayout>
+</LinearLayout>

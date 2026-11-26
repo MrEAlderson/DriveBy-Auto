@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android Auto dark palette. -->
+    <color name="car_bg">#FF000000</color>
+    <color name="car_rail">#FF000000</color>
+    <color name="car_surface">#FF1F2022</color>
+    <color name="car_surface2">#FF2D2F31</color>
+    <color name="car_selected">#FF3C4043</color>
+    <color name="car_text">#FFFFFFFF</color>
+    <color name="car_text2">#B3FFFFFF</color>
+    <color name="car_text3">#80FFFFFF</color>
+    <color name="car_accent">#FF8AB4F8</color>
+    <color name="car_error">#FF5C2B29</color>
+    <color name="car_scrim">#B8000000</color>
+    <!-- Sampled from Android Auto 18.1 (YT Music): app area panel, selected tab pill, search FAB. -->
+    <color name="car_panel">#FF232529</color>
+    <color name="car_tab_selected">#FF3B4757</color>
+    <color name="car_fab">#FF014A79</color>
+    <color name="car_fab_secondary">#FF3A3E46</color>
+    <color name="np_scrim">#E0141216</color>
+    <color name="car_outline">#99FFFFFF</color>
+    <!-- Sampled from Android Auto 18.1: search bar pill, jump-to-letter keys, list dividers. -->
+    <color name="car_fab_icon">#FFE2E6EE</color>
+    <!-- Glyph on the blue search square (queue page, AA 18.1). -->
+    <color name="car_fab_primary_icon">#FFD3E5FF</color>
+    <color name="car_search_bar">#FF3A3E46</color>
+    <color name="car_key">#FF3A3E46</color>
+    <color name="car_key_disabled">#FF2C3035</color>
+    <color name="car_key_text_disabled">#61FFFFFF</color>
+    <color name="car_divider">#12FFFFFF</color>
+    <color name="car_scrollbar">#66FFFFFF</color>
+
+    <dimen name="rail_width">80dp</dimen>
+    <dimen name="rail_app">56dp</dimen>
+    <dimen name="toolbar_height">64dp</dimen>
+    <dimen name="app_bar_height">84dp</dimen>
+    <dimen name="tab_icon">24dp</dimen>
+    <dimen name="app_bar_tab_icon">28dp</dimen>
+    <dimen name="app_bar_tab_text">19sp</dimen>
+    <dimen name="app_header_icon">44dp</dimen>
+    <dimen name="panel_radius">24dp</dimen>
+    <dimen name="fab_size">64dp</dimen>
+    <dimen name="page_column">56dp</dimen>
+    <dimen name="list_art">56dp</dimen>
+    <dimen name="list_art_radius">8dp</dimen>
+    <dimen name="grid_art">200dp</dimen>
+    <dimen name="grid_art_radius">16dp</dimen>
+    <!-- gearhead grid_item_max_width: columns are as many 201dp cells as fit. -->
+    <dimen name="grid_cell_min">201dp</dimen>
+    <dimen name="np_art">209dp</dimen>
+    <dimen name="np_art_margin_end">31dp</dimen>
+    <dimen name="np_bar_height">96dp</dimen>
+    <dimen name="np_app_icon">52dp</dimen>
+    <dimen name="np_queue_height">60dp</dimen>
+    <dimen name="np_queue_text">24sp</dimen>
+    <dimen name="np_side">33dp</dimen>
+    <dimen name="np_bottom">17dp</dimen>
+    <dimen name="np_title_text">32sp</dimen>
+    <dimen name="np_subtitle_text">27sp</dimen>
+    <dimen name="np_time_text">25sp</dimen>
+    <dimen name="np_controls_gap">20dp</dimen>
+    <dimen name="np_play_width">125dp</dimen>
+    <dimen name="np_slot_gap">18dp</dimen>
+    <dimen name="np_art_radius">16dp</dimen>
+    <dimen name="np_slot">64dp</dimen>
+    <dimen name="np_play">64dp</dimen>
+    <dimen name="custom_action">64dp</dimen>
+    <dimen name="touch">56dp</dimen>
+    <dimen name="search_bar_height">64dp</dimen>
+    <!-- Jump-to-letter keys: 7 columns x 4 rows (123, A-Z, #), measured on Android Auto 18.1. -->
+    <dimen name="alpha_key_width">70dp</dimen>
+    <dimen name="alpha_key_height">60dp</dimen>
+    <dimen name="alpha_key_gap">8dp</dimen>
+    <dimen name="launcher_icon">64dp</dimen>
+
+    <style name="Theme.TestAuto.Car" parent="Theme.MaterialComponents.NoActionBar">
+        <item name="android:windowBackground">@color/car_bg</item>
+        <item name="colorPrimary">@color/car_accent</item>
+        <item name="colorSecondary">@color/car_accent</item>
+        <item name="colorAccent">@color/car_accent</item>
+        <item name="android:textColorPrimary">@color/car_text</item>
+        <item name="android:textColorSecondary">@color/car_text2</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="carPanelColor">@color/car_panel</item>
+    </style>
+
+    <!-- OLED option: the app area is pure black too. -->
+    <style name="Theme.TestAuto.Car.Oled">
+        <item name="carPanelColor">@color/car_bg</item>
+    </style>
+
+    <style name="CarIconButton">
+        <item name="android:layout_width">@dimen/touch</item>
+        <item name="android:layout_height">@dimen/touch</item>
+        <item name="android:background">@drawable/bg_round_button</item>
+        <item name="android:scaleType">centerInside</item>
+        <item name="android:padding">14dp</item>
+        <item name="tint">@color/car_text</item>
+    </style>
+
+    <style name="CarRailButton" parent="CarIconButton">
+        <item name="android:layout_width">@dimen/rail_app</item>
+        <item name="android:layout_height">@dimen/rail_app</item>
+        <item name="android:layout_marginVertical">4dp</item>
+        <item name="android:background">@drawable/bg_rail_button</item>
+        <item name="android:padding">15dp</item>
+    </style>
+
+    <style name="CarPillButton" parent="Widget.MaterialComponents.Button.UnelevatedButton">
+        <item name="android:minHeight">@dimen/touch</item>
+        <item name="android:textSize">18sp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="android:paddingHorizontal">28dp</item>
+        <item name="backgroundTint">@color/car_surface2</item>
+        <item name="android:textColor">@color/car_text</item>
+        <item name="cornerRadius">999dp</item>
+    </style>
+</resources>

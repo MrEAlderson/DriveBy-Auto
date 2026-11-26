@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- App bar tab icon pill (Material 3 navigation style). Selected: filled pill behind the icon.
+     Pressed: like Android Auto, the ripple fills only this pill (not the whole tab cell), in the
+     selected-pill color (car_tab_selected #3B4757) at 80% opacity. -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="#CC3B4757">
+    <item android:id="@android:id/mask">
+        <shape><solid android:color="#FFFFFFFF" /><corners android:radius="999dp" /></shape>
+    </item>
+    <item>
+        <selector>
+            <item android:state_selected="true">
+                <shape><solid android:color="@color/car_tab_selected" /><corners android:radius="999dp" /></shape>
+            </item>
+            <item><shape><solid android:color="#00000000" /></shape></item>
+        </selector>
+    </item>
+</ripple>

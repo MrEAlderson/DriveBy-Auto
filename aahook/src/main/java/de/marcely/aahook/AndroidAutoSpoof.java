@@ -1,0 +1,578 @@
+package de.marcely.aahook;
+
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.os.Binder;
+import android.os.Bundle;
+
+import java.util.Arrays;
+
+import de.robv.android.xposed.IXposedHookLoadPackage;
+import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.XposedBridge;
+import de.robv.android.xposed.XposedHelpers;
+import de.robv.android.xposed.callbacks.XC_LoadPackage.LoadPackageParam;
+
+/**
+ * Makes media apps believe our media browser client is Android Auto (the "gearhead" package),
+ * so they expose their full browsable library — exactly what they hand a real car head unit.
+ *
+ * <p>Two sides:
+ * <ul>
+ *   <li>In our own app, it sets a process flag so the client declares itself as gearhead.</li>
+ *   <li>In each media app, it makes the OS answer as though gearhead (correctly signed, holding
+ *       MEDIA_CONTENT_CONTROL) were the caller, so the app's own allowlist check passes.</li>
+ * </ul>
+ *
+ * Nothing here is app-specific beyond two known service names used as a belt-and-suspenders
+ * fallback; the identity spoof is generic, so patched builds and other media apps work too.
+ */
+public class AndroidAutoSpoof implements IXposedHookLoadPackage {
+
+    private static final String TAG = "AAHook";
+
+    static final String OUR_APP = "de.marcely.testauto";
+    static final String GEARHEAD = "com.google.android.projection.gearhead";
+    private static final String MEDIA_CONTENT_CONTROL = "android.permission.MEDIA_CONTENT_CONTROL";
+
+    static final String MAPS = "com.google.android.apps.maps";
+    private static final String CAPTURE_VIDEO_OUTPUT = "android.permission.CAPTURE_VIDEO_OUTPUT";
+    private static final String BUMBLEBEE = "com.google.android.projection.bumblebee";
+    private static final String CAR_UI_ENTRY = "com.google.android.gearhead.appdecor.CarUiEntry";
+
+    /** The Android Auto package names apps probe for; we fabricate both from a Google-signed donor. */
+    private static boolean isAndroidAuto(Object name) {
+        return GEARHEAD.equals(name) || BUMBLEBEE.equals(name);
+    }
+
+    /** Set by this module inside our own app; read by the app to decide whether to spoof. */
+    static final String FLAG_PROPERTY = "de.marcely.aahook.active";
+
+    /** Google first-party signing cert donors, in order of preference. The target itself is a last resort. */
+    private static final String[] DONORS = {
+            "com.google.android.gms",
+            "com.google.android.googlequicksearchbox",
+            "com.android.vending",
+    };
+
+    // Known media browser services, hooked directly as a fallback in case the client-side
+    // package spoof does not reach onGetRoot on some ROM/app version.
+    private static final String[][] KNOWN_SERVICES = {
+            {"com.google.android.apps.youtube.music",
+                    "com.google.android.apps.youtube.music.mediabrowser.MusicBrowserService"},
+            {"com.spotify.music",
+                    "com.spotify.mediabrowserservice.mediabrowserservice.SpotifyMediaBrowserService"},
+    };
+
+    @Override
+    public void handleLoadPackage(LoadPackageParam lp) {
+        if (OUR_APP.equals(lp.packageName)) {
+            // Tell our app it may present itself as Android Auto.
+            try {
+                System.setProperty(FLAG_PROPERTY, "1");
+            } catch (Throwable t) {
+                XposedBridge.log(TAG + ": could not set flag: " + t);
+            }
+            return;
+        }
+        // Both media apps and Maps must see us as Android Auto; Maps also probes that AA is installed.
+        installIdentitySpoof(lp);
+        if (MAPS.equals(lp.packageName)) {
+            // Maps: clear the CAPTURE_VIDEO_OUTPUT wall so our app can host its projected car screen.
+            installProjectionPermission(lp);
+            installServiceInterception(lp);
+        } else {
+            installOnGetRootFallback(lp);
+        }
+    }
+
+    // ---------------------------------------------------------------- Maps projection permission
+
+    /**
+     * Google Maps checks, inside its own process and on every projection transaction, that the host
+     * binding its `ICarProjection` service holds CAPTURE_VIDEO_OUTPUT (a signature permission an
+     * ordinary app can't hold). We grant that one check — only for our app's uid, only for that
+     * permission. Every other caller and permission is untouched.
+     */
+    /**
+     * Logs every service bind/start in Maps and stands in for gearhead's car-startup service, so the
+     * gms-car client can launch Maps' map CarActivity onto the projected display. Trace-driven: the
+     * StartupBinder logs transactions so the protocol can be filled in.
+     */
+    private void installServiceInterception(final LoadPackageParam lp) {
+        final Class<?> ctxImpl = XposedHelpers.findClassIfExists("android.app.ContextImpl", lp.classLoader);
+        if (ctxImpl == null) return;
+
+        // Log every startService so the sequence is visible.
+        hook(ctxImpl, "startService", android.content.Intent.class, new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam p) {
+                android.content.Intent i = (android.content.Intent) p.args[0];
+                XposedBridge.log(TAG + "-UI: startService " + (i == null ? null : i.getComponent()));
+            }
+        });
+
+        // bindService(Intent, ServiceConnection, int): log all; stand in for the gearhead startup service.
+        hook(ctxImpl, "bindService", android.content.Intent.class,
+                android.content.ServiceConnection.class, int.class, new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam p) {
+                final android.content.Intent intent = (android.content.Intent) p.args[0];
+                final android.content.ComponentName cn = intent == null ? null : intent.getComponent();
+                XposedBridge.log(TAG + "-UI: bindService " + cn + " action=" + (intent == null ? null : intent.getAction()));
+                if (cn != null && cn.getClassName().contains("Startup")
+                        && GEARHEAD.equals(cn.getPackageName()) && !realAaInstalled()) {
+                    final android.content.ServiceConnection conn = (android.content.ServiceConnection) p.args[1];
+                    final android.os.IBinder binder = new de.marcely.aahook.gh.StartupBinder();
+                    new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() {
+                        @Override public void run() { conn.onServiceConnected(cn, binder); }
+                    });
+                    p.setResult(true);
+                }
+            }
+        });
+    }
+
+    /** Our app's uid as seen inside the Maps process, resolved lazily on the first matching check. */
+    private volatile int ourUidCache = -1;
+
+    private void installProjectionPermission(final LoadPackageParam lp) {
+        final Class<?> ctxImpl = XposedHelpers.findClassIfExists("android.app.ContextImpl", lp.classLoader);
+        if (ctxImpl == null) return;
+
+        // checkCallingPermission(String) → GRANTED when the IPC caller is us and the perm is ours.
+        hook(ctxImpl, "checkCallingPermission", String.class, new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam p) {
+                if (CAPTURE_VIDEO_OUTPUT.equals(p.args[0]) && isOurApp(p.thisObject, Binder.getCallingUid())) {
+                    p.setResult(PackageManager.PERMISSION_GRANTED);
+                }
+            }
+        });
+        hook(ctxImpl, "checkCallingOrSelfPermission", String.class, new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam p) {
+                if (CAPTURE_VIDEO_OUTPUT.equals(p.args[0]) && isOurApp(p.thisObject, Binder.getCallingUid())) {
+                    p.setResult(PackageManager.PERMISSION_GRANTED);
+                }
+            }
+        });
+        // checkPermission(perm, pid, uid) → GRANTED when asked about our uid and our permission.
+        hook(ctxImpl, "checkPermission", String.class, int.class, int.class, new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam p) {
+                if (CAPTURE_VIDEO_OUTPUT.equals(p.args[0]) && isOurApp(p.thisObject, (Integer) p.args[2])) {
+                    p.setResult(PackageManager.PERMISSION_GRANTED);
+                }
+            }
+        });
+        // enforceCallingPermission(perm, msg) → don't throw when it's us asking for our permission.
+        hook(ctxImpl, "enforceCallingPermission", String.class, String.class, new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam p) {
+                if (CAPTURE_VIDEO_OUTPUT.equals(p.args[0]) && isOurApp(p.thisObject, Binder.getCallingUid())) {
+                    p.setResult(null);
+                }
+            }
+        });
+
+        // createPackageContext(gearhead/bumblebee): Maps uses this context for the SDK's resources AND
+        // classloader. Maps bundles the whole gearhead_sdk_* resource set itself, so redirect to Maps'
+        // OWN package: real resources, and its classloader (where our loadClass hook supplies CarUiEntry).
+        hook(ctxImpl, "createPackageContext", String.class, int.class, new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam p) {
+                if (!isAndroidAuto(p.args[0])) return;
+                android.content.Context ctx = (android.content.Context) p.thisObject;
+                if (isReallyInstalled(ctx.getPackageManager(), (String) p.args[0])) return; // real AA: let it load
+                p.args[0] = ctx.getPackageName(); // Maps itself
+            }
+        });
+
+        // Resources.getIdentifier for gearhead_sdk_* names: Maps bundles these resources under its OWN
+        // package, but looks them up under the SDK package name (→ 0). Retry under the real package.
+        hook(android.content.res.Resources.class, "getIdentifier",
+                String.class, String.class, String.class, new XC_MethodHook() {
+            @Override protected void afterHookedMethod(MethodHookParam p) {
+                Integer res = (Integer) p.getResult();
+                String name = (String) p.args[0];
+                if ((res == null || res == 0) && name != null && name.startsWith("gearhead_sdk")
+                        && !realAaInstalled()) {
+                    try {
+                        int id = ((android.content.res.Resources) p.thisObject)
+                                .getIdentifier(name, (String) p.args[1], MAPS);
+                        if (id != 0) p.setResult(id);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        });
+
+        // ClassLoader.loadClass("…appdecor.CarUiEntry"): Maps loads gearhead's car-UI SDK entry class
+        // here. We supply our own reimplementation ([de.marcely.aahook.gh.CarUiEntryImpl]).
+        hook(ClassLoader.class, "loadClass", String.class, new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam p) {
+                // With the real Android Auto installed, Maps loads the genuine SDK from it.
+                if (CAR_UI_ENTRY.equals(p.args[0]) && !realAaInstalled()) {
+                    Class<?> c = de.marcely.aahook.gh.CarUiEntryImpl.class;
+                    XposedBridge.log(TAG + ": supplying CarUiEntry, ctors=" + c.getConstructors().length);
+                    p.setResult(c);
+                }
+            }
+        });
+        // DEBUG-TOUCH
+        XposedBridge.hookAllMethods(android.app.Dialog.class, "show", new XC_MethodHook() {
+            @Override protected void afterHookedMethod(MethodHookParam p) {
+                final android.app.Dialog d = (android.app.Dialog) p.thisObject;
+                if (d.getWindow() == null) return;
+                final android.view.View root = d.getWindow().getDecorView();
+                root.postDelayed(new Runnable() { @Override public void run() { dbgDump(root, 0); } }, 12000);
+            }
+        });
+        try {
+            XposedBridge.hookAllMethods(android.view.Window.class, "injectInputEvent", new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam p) {
+                    android.util.Log.i("AAHook-Touch", "inject " + p.args[0] + " win=" + p.thisObject);
+                }
+            });
+            XposedBridge.hookAllMethods(XposedHelpers.findClass("android.view.ViewRootImpl", lp.classLoader), "dispatchInputEvent", new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam p) {
+                    android.util.Log.i("AAHook-Touch", "vri.dispatch " + p.args[0]);
+                }
+            });
+            XposedBridge.hookAllMethods(android.view.View.class, "dispatchTouchEvent", new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam p) {
+                    android.view.MotionEvent e = (android.view.MotionEvent) p.args[0];
+                    if (e.getActionMasked() != 0) return;
+                    android.view.View v = (android.view.View) p.thisObject;
+                    String id = "";
+                    try { if (v.getId() > 0) id = v.getResources().getResourceEntryName(v.getId()); } catch (Throwable ignored) { }
+                    android.util.Log.i("AAHook-Touch", "dte " + v.getClass().getName() + " #" + id + " " + v.getWidth() + "x" + v.getHeight()
+                            + " at " + e.getX() + "," + e.getY() + " -> " + p.getResult());
+                }
+            });
+        } catch (Throwable t) { XposedBridge.log(TAG + " debug touch hook: " + t); }
+        XposedBridge.log(TAG + ": projection permission + CarUiEntry hooks installed in Maps");
+    }
+
+    private static void dbgDump(android.view.View v, int depth) {
+        if (depth > 30) return;
+        String id = "";
+        try { if (v.getId() > 0) id = v.getResources().getResourceEntryName(v.getId()); } catch (Throwable ignored) { }
+        int[] loc = new int[2]; v.getLocationInWindow(loc);
+        android.util.Log.i("AAHook-Views", new String(new char[depth]).replace(" ", " ") + (v.getVisibility() == 0 ? "V " : "G ")
+                + v.getClass().getName() + " #" + id + " @" + loc[0] + "," + loc[1] + " " + v.getWidth() + "x" + v.getHeight()
+                + " pad=" + v.getPaddingLeft() + "," + v.getPaddingTop() + "," + v.getPaddingRight() + "," + v.getPaddingBottom()
+                + " a=" + v.getAlpha() + (v.isLayoutRequested() ? " LR" : ""));
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) dbgDump(g.getChildAt(i), depth + 1);
+        }
+    }
+
+    /** True if [uid]'s packages include our app. Resolved via the live Context and cached. */
+    private boolean isOurApp(Object context, int uid) {
+        if (uid == ourUidCache) return true;
+        if (!(context instanceof android.content.Context)) return false;
+        try {
+            String[] pkgs = ((android.content.Context) context).getPackageManager().getPackagesForUid(uid);
+            if (contains(pkgs, OUR_APP)) {
+                ourUidCache = uid;
+                return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    // ---------------------------------------------------------------- identity spoof (target side)
+
+    private void installIdentitySpoof(final LoadPackageParam lp) {
+        final Class<?> apm = XposedHelpers.findClassIfExists(
+                "android.app.ApplicationPackageManager", lp.classLoader);
+        if (apm == null) return;
+
+        // getPackageInfo(String, int): fabricate Android Auto (gearhead/bumblebee) from a Google-signed donor.
+        hook(apm, "getPackageInfo", String.class, int.class, new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam p) {
+                if (!isAndroidAuto(p.args[0])) return;
+                PackageInfo pi = fabricateAa((PackageManager) p.thisObject, (String) p.args[0], (Integer) p.args[1]);
+                if (pi != null) p.setResult(pi);
+            }
+        });
+
+        // getApplicationInfo(String, int): make Android Auto "exist".
+        hook(apm, "getApplicationInfo", String.class, int.class, new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam p) {
+                if (!isAndroidAuto(p.args[0])) return;
+                ApplicationInfo ai = fabricateAaApp((PackageManager) p.thisObject, (String) p.args[0], (Integer) p.args[1]);
+                if (ai != null) p.setResult(ai);
+            }
+        });
+
+        // getPackageUid(String, int): return a valid uid for Android Auto so lookups don't throw.
+        hook(apm, "getPackageUid", String.class, int.class, new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam p) {
+                if (!isAndroidAuto(p.args[0])) return;
+                if (isReallyInstalled((PackageManager) p.thisObject, (String) p.args[0])) return;
+                int uid = donorUid((PackageManager) p.thisObject);
+                if (uid >= 0) p.setResult(uid);
+            }
+        });
+
+        // API 33+ flags overloads: getPackageInfo/getApplicationInfo/getPackageUid taking a *Flags object.
+        hookFlagsOverload(apm, lp.classLoader, "getPackageInfo", "PackageInfoFlags");
+        hookFlagsOverload(apm, lp.classLoader, "getApplicationInfo", "ApplicationInfoFlags");
+        hookFlagsOverload(apm, lp.classLoader, "getPackageUid", "PackageInfoFlags");
+
+        // getPackagesForUid(int): add gearhead wherever our uid appears.
+        hook(apm, "getPackagesForUid", int.class, new XC_MethodHook() {
+            @Override protected void afterHookedMethod(MethodHookParam p) {
+                String[] pkgs = (String[]) p.getResult();
+                if (pkgs == null) return;
+                if (contains(pkgs, OUR_APP)) ourUidCache = (Integer) p.args[0];
+                if (contains(pkgs, OUR_APP) && !contains(pkgs, GEARHEAD)) {
+                    String[] out = new String[pkgs.length + 1];
+                    out[0] = GEARHEAD;
+                    System.arraycopy(pkgs, 0, out, 1, pkgs.length);
+                    p.setResult(out);
+                }
+            }
+        });
+
+        // getNameForUid(int): report our uid as gearhead.
+        hook(apm, "getNameForUid", int.class, new XC_MethodHook() {
+            @Override protected void afterHookedMethod(MethodHookParam p) {
+                if (OUR_APP.equals(p.getResult())) p.setResult(GEARHEAD);
+            }
+        });
+
+        // checkPermission(perm, pkg): grant MEDIA_CONTENT_CONTROL to gearhead / our app.
+        hook(apm, "checkPermission", String.class, String.class, new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam p) {
+                if (MEDIA_CONTENT_CONTROL.equals(p.args[0])
+                        && (GEARHEAD.equals(p.args[1]) || OUR_APP.equals(p.args[1]))) {
+                    p.setResult(PackageManager.PERMISSION_GRANTED);
+                }
+            }
+        });
+
+        AaCertificate.installDigestHooks();
+        XposedBridge.log(TAG + ": identity spoof installed in " + lp.packageName);
+    }
+
+    /** Really-installed Android Auto packages, resolved once (so we never shadow a real one). */
+    private volatile java.util.Set<String> realAaCache = null;
+
+    private boolean isReallyInstalled(PackageManager pm, String name) {
+        java.util.Set<String> set = realAaCache;
+        if (set == null) {
+            set = new java.util.HashSet<>();
+            try {
+                for (PackageInfo pi : pm.getInstalledPackages(0)) {
+                    if (isAndroidAuto(pi.packageName)) set.add(pi.packageName);
+                }
+            } catch (Throwable ignored) {
+            }
+            realAaCache = set;
+        }
+        // With the real Android Auto (gearhead) installed, fabricate NO Android Auto package at all:
+        // Maps picks the first AA host whose package validates, so a fabricated bumblebee would win
+        // and be redirected to Maps itself (no CarUiEntry there).
+        return set.contains(name) || set.contains(GEARHEAD);
+    }
+
+    /**
+     * True when the real Android Auto app (gearhead) is installed. Then Maps must use its genuine
+     * CarUiEntry SDK and car-startup service; our stand-ins only exist for when it is absent.
+     */
+    private boolean realAaInstalled() {
+        try {
+            android.app.Application app = android.app.AndroidAppHelper.currentApplication();
+            if (app != null) return isReallyInstalled(app.getPackageManager(), GEARHEAD);
+        } catch (Throwable ignored) {
+        }
+        java.util.Set<String> set = realAaCache;
+        return set != null && set.contains(GEARHEAD);
+    }
+
+    /** Clone a Google-signed package's PackageInfo and relabel it as [name] (an Android Auto package). */
+    private PackageInfo fabricateAa(PackageManager pm, String name, int flags) {
+        if (isReallyInstalled(pm, name)) return null; // a real Android Auto is present; use it
+        for (String donor : DONORS) {
+            try {
+                PackageInfo pi = pm.getPackageInfo(donor, flags);
+                pi.packageName = name;
+                if (pi.applicationInfo != null) {
+                    pi.applicationInfo.packageName = name;
+                    adoptCallerUid(pm, pi.applicationInfo);
+                }
+                AaCertificate.apply(pi);
+                // If the caller inspects requested permissions, make it hold MEDIA_CONTENT_CONTROL.
+                if ((flags & PackageManager.GET_PERMISSIONS) != 0) {
+                    grantMediaPermission(pi);
+                }
+                return pi;
+            } catch (Throwable ignored) {
+                // Donor not visible/installed here; try the next.
+            }
+        }
+        XposedBridge.log(TAG + ": no Google donor visible to fabricate " + name);
+        return null;
+    }
+
+    /**
+     * Hooks an API-33 flags overload (e.g. `getPackageInfo(String, PackageManager.PackageInfoFlags)`),
+     * cloning a Google donor's result for an Android Auto package by calling the same overload.
+     */
+    private void hookFlagsOverload(Class<?> apm, ClassLoader cl, final String method, String flagsSimpleName) {
+        final Class<?> flagsCls = XposedHelpers.findClassIfExists(
+                "android.content.pm.PackageManager$" + flagsSimpleName, cl);
+        if (flagsCls == null) return;
+        hook(apm, method, String.class, flagsCls, new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam p) {
+                if (!isAndroidAuto(p.args[0])) return;
+                PackageManager pm = (PackageManager) p.thisObject;
+                if (isReallyInstalled(pm, (String) p.args[0])) return; // real Android Auto: use it
+                for (String donor : DONORS) {
+                    try {
+                        Object result = XposedHelpers.callMethod(pm, method, donor, p.args[1]);
+                        relabelAa(pm, result, (String) p.args[0]);
+                        p.setResult(result);
+                        return;
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        });
+    }
+
+    /**
+     * Car App Library apps validate their host (HostValidator): the package named in the handshake
+     * (gearhead) must be Google-signed AND its applicationInfo.uid must equal the binder caller's uid.
+     * When our app is the one calling, give the fabricated Android Auto our uid so both checks hold.
+     */
+    private void adoptCallerUid(PackageManager pm, ApplicationInfo ai) {
+        int caller = Binder.getCallingUid();
+        if (caller == android.os.Process.myUid()) {
+            // Not inside an IPC (newer car-app libraries validate on their main thread): use our
+            // uid as learned from earlier lookups, which is what the validator compares against.
+            if (ourUidCache <= 0) {
+                // Our app binds this app's car service, which makes it visible here.
+                try { ourUidCache = pm.getPackageUid(OUR_APP, 0); } catch (Throwable ignored) { }
+            }
+            if (ourUidCache > 0) ai.uid = ourUidCache;
+            return;
+        }
+        boolean ours = caller == ourUidCache;
+        if (!ours) {
+            try {
+                ours = contains(pm.getPackagesForUid(caller), OUR_APP);
+            } catch (Throwable ignored) {
+            }
+        }
+        if (ours) {
+            ourUidCache = caller;
+            ai.uid = caller;
+        }
+    }
+
+    /** Relabels a fabricated PackageInfo/ApplicationInfo (or passes an Integer uid through). */
+    private void relabelAa(PackageManager pm, Object result, String name) {
+        if (result instanceof PackageInfo) {
+            PackageInfo pi = (PackageInfo) result;
+            pi.packageName = name;
+            if (pi.applicationInfo != null) {
+                pi.applicationInfo.packageName = name;
+                adoptCallerUid(pm, pi.applicationInfo);
+            }
+            AaCertificate.apply(pi);
+        } else if (result instanceof ApplicationInfo) {
+            ((ApplicationInfo) result).packageName = name;
+        }
+        // An Integer (getPackageUid) needs no relabel.
+    }
+
+    /** First donor package actually installed (and loadable) in this process, or null. */
+    private String firstInstalledDonor(android.content.Context ctx) {
+        PackageManager pm = ctx.getPackageManager();
+        for (String donor : DONORS) {
+            try {
+                pm.getApplicationInfo(donor, 0);
+                return donor;
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
+    private int donorUid(PackageManager pm) {
+        for (String donor : DONORS) {
+            try {
+                return pm.getApplicationInfo(donor, 0).uid;
+            } catch (Throwable ignored) {
+            }
+        }
+        return -1;
+    }
+
+    private ApplicationInfo fabricateAaApp(PackageManager pm, String name, int flags) {
+        if (isReallyInstalled(pm, name)) return null; // a real Android Auto is present; use it
+        for (String donor : DONORS) {
+            try {
+                ApplicationInfo ai = pm.getApplicationInfo(donor, flags);
+                ai.packageName = name;
+                return ai;
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
+    private void grantMediaPermission(PackageInfo pi) {
+        String[] reqs = pi.requestedPermissions;
+        if (reqs != null && contains(reqs, MEDIA_CONTENT_CONTROL)) return;
+        int n = reqs == null ? 0 : reqs.length;
+        String[] outReqs = Arrays.copyOf(reqs == null ? new String[0] : reqs, n + 1);
+        outReqs[n] = MEDIA_CONTENT_CONTROL;
+        pi.requestedPermissions = outReqs;
+        int[] flagsArr = pi.requestedPermissionsFlags;
+        int[] outFlags = Arrays.copyOf(flagsArr == null ? new int[0] : flagsArr, n + 1);
+        outFlags[n] = PackageInfo.REQUESTED_PERMISSION_GRANTED;
+        pi.requestedPermissionsFlags = outFlags;
+    }
+
+    // ---------------------------------------------------------------- onGetRoot fallback
+
+    private void installOnGetRootFallback(final LoadPackageParam lp) {
+        for (String[] svc : KNOWN_SERVICES) {
+            if (!svc[0].equals(lp.packageName)) continue;
+            Class<?> cls = XposedHelpers.findClassIfExists(svc[1], lp.classLoader);
+            if (cls == null) continue;
+            try {
+                XposedHelpers.findAndHookMethod(cls, "onGetRoot",
+                        String.class, int.class, Bundle.class, new XC_MethodHook() {
+                            @Override protected void beforeHookedMethod(MethodHookParam p) {
+                                // Make the app's own validation see Android Auto as the caller.
+                                if (!GEARHEAD.equals(p.args[0])) {
+                                    p.args[0] = GEARHEAD;
+                                }
+                            }
+                        });
+                XposedBridge.log(TAG + ": onGetRoot fallback hooked for " + lp.packageName);
+            } catch (Throwable t) {
+                XposedBridge.log(TAG + ": onGetRoot hook failed for " + lp.packageName + ": " + t);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private void hook(Class<?> cls, String method, Object... paramsAndCb) {
+        try {
+            XposedHelpers.findAndHookMethod(cls, method, paramsAndCb);
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": hook " + method + " failed: " + t);
+        }
+    }
+
+    private static boolean contains(String[] arr, String v) {
+        if (arr == null) return false;
+        for (String s : arr) if (v.equals(s)) return true;
+        return false;
+    }
+}

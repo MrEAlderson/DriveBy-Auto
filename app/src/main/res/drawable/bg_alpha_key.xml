@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android Auto jump-to-letter key: lighter when the letter has items, dimmed otherwise. -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="#33FFFFFF">
+    <item>
+        <selector>
+            <item android:state_enabled="false">
+                <shape>
+                    <solid android:color="@color/car_key_disabled" />
+                    <corners android:radius="8dp" />
+                </shape>
+            </item>
+            <item>
+                <shape>
+                    <solid android:color="@color/car_key" />
+                    <corners android:radius="8dp" />
+                </shape>
+            </item>
+        </selector>
+    </item>
+</ripple>
