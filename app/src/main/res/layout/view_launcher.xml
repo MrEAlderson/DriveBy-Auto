@@ -1,20 +1,47 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Android Auto's app launcher / media source switcher, shown over the app area. -->
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/launcher"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="?attr/carPanelColor"
     android:clickable="true"
     android:focusable="true"
+    android:orientation="vertical"
     android:visibility="gone">
+
+    <LinearLayout
+        android:id="@+id/launcher_header"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/toolbar_height"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="12dp">
+
+        <ImageButton
+            android:id="@+id/btn_launcher_back"
+            style="@style/CarIconButton"
+            android:contentDescription="@string/back"
+            android:src="@drawable/ic_back" />
+
+        <TextView
+            android:id="@+id/launcher_title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:fontFamily="sans-serif-medium"
+            android:text="@string/apps"
+            android:textColor="@color/car_text"
+            android:textSize="22sp" />
+    </LinearLayout>
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/launcher_grid"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:clipToPadding="false"
         android:overScrollMode="never"
         android:paddingHorizontal="24dp"
-        android:paddingVertical="24dp" />
-</FrameLayout>
+        android:paddingVertical="16dp" />
+</LinearLayout>

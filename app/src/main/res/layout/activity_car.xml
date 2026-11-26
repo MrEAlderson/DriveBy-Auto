@@ -17,8 +17,6 @@
         android:id="@+id/media_area"
         android:layout_width="0dp"
         android:layout_height="match_parent"
-        android:layout_marginVertical="2dp"
-        android:layout_marginEnd="2dp"
         android:layout_weight="1"
         android:background="@drawable/bg_media_panel">
 

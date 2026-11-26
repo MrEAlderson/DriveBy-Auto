@@ -26,7 +26,7 @@ import kotlin.math.max
  */
 class CarRail(
     private val activity: Activity,
-    root: View,
+    private val root: View,
     private val currentPackage: String,
     private val onMic: (() -> Unit)?,
     /** Which recent slot this screen occupies: "nav", "media" or null (not shown as recent). */
@@ -34,6 +34,7 @@ class CarRail(
 ) {
     private val launcher: View = root.findViewById(R.id.launcher)
     private val grid: RecyclerView = root.findViewById(R.id.launcher_grid)
+    private val launcherTitle: TextView? = root.findViewById(R.id.launcher_title)
     private val railApps: LinearLayout = root.findViewById(R.id.rail_apps)
     private val launcherButton: ImageButton = root.findViewById(R.id.rail_launcher)
     private val rootLayout = root as? LinearLayout
@@ -45,6 +46,7 @@ class CarRail(
 
     init {
         launcherButton.setOnClickListener { if (isLauncherShowing) hideLauncher() else showLauncher(mediaOnly = false) }
+        root.findViewById<View>(R.id.btn_launcher_back)?.setOnClickListener { hideLauncher() }
         root.findViewById<View>(R.id.rail_mic).apply {
             isVisible = onMic != null
             setOnClickListener { hideLauncher(); onMic?.invoke() }
@@ -77,15 +79,11 @@ class CarRail(
             r.orientation = if (portrait) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             r.removeView(railView)
             if (portrait) r.addView(railView) else r.addView(railView, 0)
-            val gap = (2 * activity.resources.displayMetrics.density).toInt()
             for (i in 0 until r.childCount) {
                 val c = r.getChildAt(i)
                 if (c === railView) continue
-                // Keep the thin gap between the app panel and the screen edges, on the sides the rail isn't.
                 c.layoutParams = LinearLayout.LayoutParams(if (portrait) -1 else 0, if (portrait) 0 else -1, 1f).apply {
-                    if (c.id != R.id.media_area) Unit
-                    else if (portrait) { marginStart = gap; marginEnd = gap; topMargin = gap }
-                    else { topMargin = gap; bottomMargin = gap; marginEnd = gap }
+                    if (c.id == R.id.media_area) setMargins(0, 0, 0, 0)
                 }
             }
         }
@@ -109,10 +107,12 @@ class CarRail(
 
     fun showLauncher(mediaOnly: Boolean) {
         if (!Settings.appSwitcher(activity)) return
+        refresh()
         val allowed = Settings.switcherApps(activity)
         val visible = if (allowed == null) apps else apps.filter { it.shortcutId in allowed }
-        shown = if (mediaOnly) visible.filter { !it.isNav && !it.isCarApp && !it.messaging } else visible
+        shown = if (mediaOnly) visible.filter { !it.isNav && !it.messaging } else visible
         grid.adapter?.notifyDataSetChanged()
+        launcherTitle?.setText(if (mediaOnly) R.string.switch_source else R.string.apps)
         launcher.animate().cancel()
         if (!launcher.isVisible) {
             launcher.isVisible = true

@@ -40,7 +40,7 @@
     <string name="voice">Voice search</string>
     <string name="voice_unavailable">Voice search is not available on this device.</string>
     <string name="voice_prompt">What do you want to play?</string>
-    <string name="switch_source">Switch media app</string>
+    <string name="switch_source">Change app</string>
     <string name="now_playing">Now playing</string>
     <string name="browse">Browse</string>
     <string name="explicit_badge">E</string>

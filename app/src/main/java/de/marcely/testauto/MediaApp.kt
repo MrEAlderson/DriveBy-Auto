@@ -92,7 +92,7 @@ data class MediaApp(
                     if (!si.exported || si.packageName == ctx.packageName) return@mapNotNull null
                     val cats = ri.filter?.categoriesIterator()?.asSequence()?.toList().orEmpty()
                     val category = cats.firstOrNull { it.startsWith(CATEGORY_PREFIX) && it != CATEGORY_FEATURE_CLUSTER }
-                        ?: return@mapNotNull null
+                        ?: (CATEGORY_PREFIX + "OTHER")
                     CarService(si.packageName, si.name, category, si.applicationInfo.loadLabel(pm).toString())
                 }
         }
@@ -105,11 +105,10 @@ data class MediaApp(
             val templatedMedia = if (CarRail.Settings.templatedMedia(ctx))
                 cal.filter { it.category == CATEGORY_MEDIA }.map { it.packageName }.toSet() else emptySet()
             val settingsByPkg = cal.filter { it.category == CATEGORY_SETTINGS }.associateBy { it.packageName }
-            val media = pm.queryIntentServices(Intent(ACTION_BROWSE), 0)
+            val media = pm.queryIntentServices(Intent(ACTION_BROWSE), PackageManager.GET_RESOLVED_FILTER or PackageManager.MATCH_DISABLED_COMPONENTS)
                 .asSequence()
                 .mapNotNull { it.serviceInfo }
                 .filter { it.exported && it.packageName != ctx.packageName && it.packageName !in templatedMedia }
-                .filter { pm.getLaunchIntentForPackage(it.packageName) != null }
                 .distinctBy { it.packageName }
                 .map {
                     MediaApp(it.packageName, it.name, it.applicationInfo.loadLabel(pm).toString(),
@@ -119,7 +118,6 @@ data class MediaApp(
             val mediaPkgs = media.map { it.packageName }.toSet()
             val nav = NAV_APPS.entries.mapNotNull { (pkg, link) ->
                 val info = try { pm.getApplicationInfo(pkg, 0) } catch (_: Exception) { return@mapNotNull null }
-                if (pm.getLaunchIntentForPackage(pkg) == null) return@mapNotNull null
                 MediaApp(pkg, "", info.loadLabel(pm).toString(), navDeepLink = link, projection = pkg == MAPS_PACKAGE)
             }
             val navPkgs = nav.map { it.packageName }.toSet()
@@ -143,7 +141,7 @@ data class MediaApp(
         /** Launchable apps whose Android Auto descriptor declares `<uses name="notification"/>`. */
         private fun notificationMessengers(ctx: Context): List<MediaApp> {
             val pm = ctx.packageManager
-            return pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+            return pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), PackageManager.MATCH_DISABLED_COMPONENTS)
                 .asSequence()
                 .map { it.activityInfo.packageName }
                 .distinct()
@@ -219,7 +217,7 @@ data class MediaApp(
 
         /** The classic media-library screen of [pkg], if it exposes a media browser service. */
         fun classicMedia(ctx: Context, pkg: String): MediaApp? {
-            val svc = ctx.packageManager.queryIntentServices(Intent(ACTION_BROWSE).setPackage(pkg), 0)
+            val svc = ctx.packageManager.queryIntentServices(Intent(ACTION_BROWSE).setPackage(pkg), PackageManager.MATCH_DISABLED_COMPONENTS)
                 .firstOrNull { it.serviceInfo?.exported == true }?.serviceInfo ?: return null
             return MediaApp(pkg, svc.name, svc.applicationInfo.loadLabel(ctx.packageManager).toString())
         }

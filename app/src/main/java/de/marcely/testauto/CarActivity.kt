@@ -87,6 +87,8 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     /** The submitted query whose results are showing (Mode.SEARCH) and those results. */
     private var searchQuery: String? = null
     private var searchRows: List<BrowseAdapter.Row> = emptyList()
+    /** The rows showing before opening the search bar, restored when closing it. */
+    private var preSearchRows: List<BrowseAdapter.Row>? = null
     /** Jump-to-letter: the page's own rows and scroll position while its sorted view is showing. */
     private var sortedBase: List<BrowseAdapter.Row>? = null
     private var sortedScroll: android.os.Parcelable? = null
@@ -96,7 +98,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     private lateinit var headerTitle: TextView
     private lateinit var searchField: EditText
     private lateinit var searchBar: View
-    private lateinit var fabs: View
+    private lateinit var fabs: LinearLayout
     private lateinit var btnBack: ImageButton
     private lateinit var btnApp: View
     private lateinit var btnSearch: ImageButton
@@ -207,6 +209,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         rail.refresh()
         // The sidebar may have been switched on or off in the settings meanwhile.
         if (placeTabs()) bindTabs()
+        updateMediaArea(playback.isVisible)
         conn.start()
         conversations.startWatching(exclude = null)
     }
@@ -230,6 +233,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         if (!::playback.isInitialized) return
         rail.applyOrientation()
         playback.applyOrientation()
+        updateMediaArea(playback.isVisible)
         // Rotation doesn't re-inflate: re-read the sizes that values-port changes.
         findViewById<View>(R.id.toolbar).apply {
             layoutParams = layoutParams.apply { height = resources.getDimensionPixelSize(R.dimen.app_bar_height) }
@@ -415,7 +419,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     override fun onBrowseConnected(rootId: String, rootExtras: Bundle?) {
         this.rootId = rootId
         rootStyle = BrowseAdapter.Companion.Style(1, 1).overriddenBy(rootExtras)
-        searchSupported = rootExtras?.getBoolean("android.media.browse.SEARCH_SUPPORTED", false) == true
+        searchSupported = rootExtras?.getBoolean("android.media.browse.SEARCH_SUPPORTED", true) ?: true
         @Suppress("DEPRECATION")
         settingsIntent = rootExtras?.getParcelable<android.os.Parcelable>(KEY_SETTINGS_INTENT) as? PendingIntent
         updateToolbar()
@@ -524,8 +528,9 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     }
 
     private fun selectTab(index: Int, force: Boolean = false) {
-        if (!force && index == selectedTab && stack.size == 1 && mode == Mode.BROWSE && sortedBase == null) return
+        if (!force && index == selectedTab && stack.size == 1 && mode == Mode.BROWSE && sortedBase == null && !searchBar.isVisible) return
         selectedTab = index
+        preSearchRows = null
         // A tab tap (even on the selected tab) ends the jump-to-letter view.
         if (!force) { sortedBase = null; sortedKey = null; sortedScroll = null }
         val page = if (hasMoreTab && index == tabs.size) {
@@ -544,6 +549,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     }
 
     private fun openPage(page: Page, push: Boolean) {
+        preSearchRows = null
         val id = page.id
         subscribedId?.takeIf { it != id && it != rootId }?.let { conn.unsubscribe(it) }
         if (push) { stack.addLast(page); pendingTransition = pendingTransition ?: 1 }
@@ -638,15 +644,16 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
             alphaOverlay.isVisible -> hideAlphaJump()
             rail.isLauncherShowing -> rail.hideLauncher()
             conversations.handleBack() -> {}
+            searchBar.isVisible -> closeSearchBar()
             playback.isVisible && playback.closeOverflow() -> {}
             playback.isVisible -> setNowPlayingVisible(false)
-            searchBar.isVisible -> closeSearchBar()
             sortedBase != null -> leaveSorted()
             mode != Mode.BROWSE -> {
                 setSearchVisible(false)
                 pendingTransition = -1
                 mode = Mode.BROWSE
                 searchQuery = null
+                preSearchRows = null
                 reopenPage()
                 bindTabs()
             }
@@ -694,14 +701,13 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
      * queue page. Search is a grey circle beside it, or the blue rounded square when alone.
      */
     private fun updateFabs() {
-        btnNowPlaying.isVisible = hasMedia() && mode != Mode.QUEUE
-        if (btnNowPlaying.isVisible) {
-            btnSearch.setBackgroundResource(R.drawable.bg_fab_secondary)
-            btnSearch.imageTintList = ColorStateList.valueOf(getColor(R.color.car_fab_icon))
-        } else {
-            btnSearch.setBackgroundResource(R.drawable.bg_fab)
-            btnSearch.imageTintList = ColorStateList.valueOf(getColor(R.color.car_fab_primary_icon))
-        }
+        val showNowPlaying = hasMedia() && mode != Mode.QUEUE
+        btnNowPlaying.isVisible = showNowPlaying
+        val d = resources.displayMetrics.density
+        btnSearch.translationY = if (showNowPlaying) 0f else 73f * d
+
+        btnSearch.setBackgroundResource(R.drawable.bg_fab_secondary)
+        btnSearch.imageTintList = ColorStateList.valueOf(getColor(R.color.car_fab_icon))
     }
 
     private fun tabCount() = tabs.size + if (hasMoreTab) 1 else 0
@@ -875,6 +881,10 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         searchField.removeCallbacks(liveSearch)
         if (visible) {
             if (searchBar.isVisible) return
+            setNowPlayingVisible(false)
+            if (mode == Mode.BROWSE && adapter.rows.isNotEmpty()) {
+                preSearchRows = adapter.rows
+            }
             alphaOverlay.isVisible = false
             searchBar.isVisible = true
             searchField.text = null
@@ -893,8 +903,12 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     private fun closeSearchBar() {
         setSearchVisible(false)
         pendingTransition = -1
-        when (mode) {
-            Mode.SEARCH -> showContent(searchRows)
+        when {
+            mode == Mode.SEARCH -> showContent(searchRows)
+            preSearchRows != null -> {
+                showContent(preSearchRows!!)
+                preSearchRows = null
+            }
             else -> reopenPage()
         }
     }
@@ -931,6 +945,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         mode = Mode.SEARCH
         searchQuery = query
         searchRows = emptyList()
+        preSearchRows = null
         pendingTransition = 1
         updateToolbar()
         bindTabs()
@@ -1027,6 +1042,15 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
             }
         }
         playback.setVisible(visible)
+        updateMediaArea(visible)
+    }
+
+    private fun updateMediaArea(nowPlayingVisible: Boolean) {
+        if (!::mediaArea.isInitialized) return
+        mediaArea.clipToOutline = !nowPlayingVisible
+        val lp = mediaArea.layoutParams as? android.view.ViewGroup.MarginLayoutParams ?: return
+        lp.setMargins(0, 0, 0, 0)
+        mediaArea.layoutParams = lp
     }
 
     private fun isPlaying() = playback.isPlaying
