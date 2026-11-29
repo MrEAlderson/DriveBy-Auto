@@ -18,12 +18,24 @@
             android:text="@string/picker_hint"
             android:textSize="15sp" />
 
-        <!-- Settings -->
+        <!-- ── General Settings ──────────────────────────────────────── -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="16dp"
+            android:layout_marginBottom="4dp"
+            android:text="@string/settings_section_general"
+            android:textAllCaps="true"
+            android:textColor="@color/car_accent"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:letterSpacing="0.1" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginHorizontal="16dp"
-            android:layout_marginBottom="8dp"
+            android:layout_marginBottom="16dp"
             android:background="@drawable/bg_card"
             android:orientation="vertical"
             android:paddingVertical="8dp">
@@ -52,10 +64,49 @@
             <include
                 android:id="@+id/set_templated"
                 layout="@layout/item_setting" />
+        </LinearLayout>
+
+        <!-- ── UI / Appearance (Mirrored AA Apps) ───────────────────── -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="16dp"
+            android:layout_marginBottom="4dp"
+            android:text="@string/settings_section_ui"
+            android:textAllCaps="true"
+            android:textColor="@color/car_accent"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:letterSpacing="0.1" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="16dp"
+            android:layout_marginBottom="16dp"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:paddingVertical="8dp">
 
             <include
                 android:id="@+id/set_oled"
                 layout="@layout/item_setting" />
+
+            <include
+                android:id="@+id/set_tabs_icons_only"
+                layout="@layout/item_setting" />
+
+            <include
+                android:id="@+id/set_show_app_title"
+                layout="@layout/item_setting" />
+
+            <include
+                android:id="@+id/set_show_az"
+                layout="@layout/item_setting" />
+
+            <include
+                android:id="@+id/set_search_mode"
+                layout="@layout/item_setting_dropdown" />
         </LinearLayout>
 
         <!-- Only Google Maps needs the real Android Auto app; offer it while it's missing. -->

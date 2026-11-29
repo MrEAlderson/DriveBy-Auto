@@ -290,6 +290,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         // Steering-wheel / hardware media keys go straight to the media app's session.
         val c = if (::conn.isInitialized) conn.controller else null
+        @Suppress("NewApi")
         if (c != null && KeyEvent.isMediaSessionKey(keyCode) && event != null) {
             return c.dispatchMediaButtonEvent(event)
         }
@@ -683,12 +684,13 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
             tabBar.isVisible = !deep && tabCount() > 0
         }
         headerTitle.isVisible = !searching && (tabsAtBottom || !tabBar.isVisible)
+        val showTitle = CarRail.Settings.showAppTitle(this)
         headerTitle.text = when {
             picking -> getString(R.string.alpha_jump)
             mode == Mode.SEARCH -> getString(R.string.search_results_title, searchQuery.orEmpty())
             mode == Mode.QUEUE -> conn.controller?.queueTitle ?: getString(R.string.queue)
-            !deep && (tabCount() == 0 || tabsAtBottom) -> app.label
-            else -> stack.lastOrNull()?.title ?: app.label
+            !deep && (tabCount() == 0 || tabsAtBottom) -> if (showTitle) app.label else ""
+            else -> stack.lastOrNull()?.title ?: if (showTitle) app.label else ""
         }
         // Android Auto hides its floating buttons while the search bar or the letter keys are up.
         fabs.isVisible = !searching && !picking
@@ -717,11 +719,17 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         tabBar.removeAllViews()
         val size = resources.getDimensionPixelSize(R.dimen.app_bar_tab_icon)
         // Like Android Auto, icons are shown only if every tab has one.
-        val icons = tabs.all { it.description.iconBitmap != null || it.description.iconUri != null }
+        val hasIcons = tabs.all { it.description.iconBitmap != null || it.description.iconUri != null }
+        // Setting: force icons-only (hide text labels) when the user opts in.
+        val iconsOnly = CarRail.Settings.tabsIconsOnly(this)
+        val icons = hasIcons || iconsOnly
         for (i in 0 until tabCount()) {
             val tab = tabs.getOrNull(i)
             val v = layoutInflater.inflate(R.layout.item_media_tab, tabBar, false)
-            v.findViewById<TextView>(R.id.tab_label).text = tab?.description?.title ?: getString(R.string.tabs_overflow)
+            val tabLabel = v.findViewById<TextView>(R.id.tab_label)
+            tabLabel.text = tab?.description?.title ?: getString(R.string.tabs_overflow)
+            // Hide the text label when icons-only mode is active.
+            tabLabel.isVisible = !iconsOnly
             val icon = v.findViewById<ImageView>(R.id.tab_icon)
             v.findViewById<View>(R.id.tab_pill).isVisible = icons
             // The press ripple lives on the icon pill; label-only tabs fall back to a borderless one.
@@ -736,7 +744,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
             // Dim only icon and label, so the press ripple keeps full strength on inactive tabs.
             val alpha = if (selected) 1f else TAB_INACTIVE_ALPHA
             icon.alpha = alpha
-            v.findViewById<View>(R.id.tab_label).alpha = alpha
+            tabLabel.alpha = alpha
             v.setOnClickListener { selectTab(i) }
             tabBar.addView(v)
         }
@@ -762,7 +770,9 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         val column = long && !isNarrow()
         pageColumn.isVisible = column
         content.isVerticalScrollBarEnabled = !column
-        val jump = sections().size >= 2
+        // Respect the "show A-Z button" setting.
+        val azEnabled = CarRail.Settings.showAzButton(this)
+        val jump = azEnabled && sections().size >= 2
         btnAlphaFab.isVisible = long && isNarrow() && jump
         // Room to scroll the last row clear of the floating buttons (a third one when A-Z is there).
         val d = resources.displayMetrics.density
@@ -875,6 +885,11 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
      * Android Auto's search: the app bar turns into a search bar (opened empty), results update
      * while typing as a plain list, and submitting shows "Search results for ..." with the app's
      * groups. Back closes the bar and returns to what was showing.
+     *
+     * Search mode setting:
+     *  - TEXT: open keyboard immediately (mic button offered for dictation).
+     *  - VOICE / VOICE_WHILE_DRIVING: start dictation immediately; a keyboard button lets the user
+     *    switch to text input instead.
      */
     private fun setSearchVisible(visible: Boolean) {
         val imm = getSystemService(InputMethodManager::class.java)
@@ -890,13 +905,44 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
             searchField.text = null
             pendingTransition = 0
             showContent(emptyList())
-            searchField.requestFocus()
-            imm.showSoftInput(searchField, 0)
+            applySearchMode(imm)
         } else {
             searchBar.isVisible = false
             imm.hideSoftInputFromWindow(searchField.windowToken, 0)
         }
         updateToolbar()
+    }
+
+    /**
+     * Configures the search bar's keyboard / mic button according to the current [CarRail.Settings.SearchMode]
+     * and launches dictation when the mode calls for it.
+     */
+    private fun applySearchMode(imm: InputMethodManager) {
+        val mode = CarRail.Settings.searchMode(this)
+        val micBtn = findViewById<android.widget.ImageButton>(R.id.btn_search_mic)
+        when (mode) {
+            CarRail.Settings.SearchMode.TEXT -> {
+                // Classic behaviour: show keyboard, mic button for optional dictation.
+                micBtn.setImageResource(R.drawable.ic_mic)
+                micBtn.setOnClickListener { startDictation() }
+                searchField.requestFocus()
+                imm.showSoftInput(searchField, 0)
+            }
+            CarRail.Settings.SearchMode.VOICE,
+            CarRail.Settings.SearchMode.VOICE_WHILE_DRIVING -> {
+                // Swap: show keyboard icon so the user can switch to text; start dictation now.
+                micBtn.setImageResource(R.drawable.ic_keyboard)
+                micBtn.setOnClickListener {
+                    // Keyboard button: switch to text input.
+                    micBtn.setImageResource(R.drawable.ic_mic)
+                    micBtn.setOnClickListener { startDictation() }
+                    searchField.requestFocus()
+                    imm.showSoftInput(searchField, 0)
+                }
+                // For VOICE_WHILE_DRIVING we still jump straight into dictation.
+                startDictation()
+            }
+        }
     }
 
     /** Back from the search bar: what was showing before it opened. */

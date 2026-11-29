@@ -113,4 +113,30 @@
     <string name="tabs_overflow">More</string>
     <string name="setting_oled_title">OLED black</string>
     <string name="setting_oled_body">Pure black instead of Android Auto\'s grey app panel. Saves power and avoids glow on OLED screens.</string>
+
+    <!-- Settings sections -->
+    <string name="settings_section_general">General</string>
+    <string name="settings_section_ui">UI &amp; Appearance · Mirrored AA Apps</string>
+
+    <!-- New UI settings -->
+    <string name="setting_tabs_icons_only_title">Icons-only tabs</string>
+    <string name="setting_tabs_icons_only_body">Show only icons in the tab bar, without text labels.</string>
+
+    <string name="setting_show_app_title_title">Show app title</string>
+    <string name="setting_show_app_title_body">Display the app name in the toolbar when browsing the root page.</string>
+
+    <string name="setting_show_az_title">A–Z jump button</string>
+    <string name="setting_show_az_body">Show the A–Z jump-to-letter button on long browse pages.</string>
+
+    <string name="setting_search_mode_title">Search input</string>
+    <string name="setting_search_mode_body">How the search bar opens in mirrored Android Auto apps.</string>
+    <string name="setting_search_mode_text">Text</string>
+    <string name="setting_search_mode_voice">Voice</string>
+    <string name="setting_search_mode_voice_driving">Voice while driving</string>
+    <!-- Dialog title for search mode picker -->
+    <string name="setting_search_mode_dialog">Search input mode</string>
+    <!-- Descriptions shown in the dialog -->
+    <string name="setting_search_mode_text_desc">Always open a text field (keyboard button offered for dictation)</string>
+    <string name="setting_search_mode_voice_desc">Always open voice dictation (keyboard button to switch to text)</string>
+    <string name="setting_search_mode_voice_driving_desc">Voice while driving, text otherwise (keyboard button to switch)</string>
 </resources>

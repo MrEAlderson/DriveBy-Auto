@@ -205,47 +205,80 @@ class CarRail(
     /** User settings for the car screens. */
     object Settings {
         private const val PREFS = "car_settings"
+
+        private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+        // ---- General settings ----
+
         private const val KEY_RAIL = "show_rail"
+        fun showRail(ctx: Context) = prefs(ctx).getBoolean(KEY_RAIL, true)
+        fun setShowRail(ctx: Context, show: Boolean) = prefs(ctx).edit().putBoolean(KEY_RAIL, show).apply()
 
-        fun showRail(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_RAIL, true)
+        private const val KEY_POPUPS = "message_popups"
+        /** Incoming-message pop-ups over car screens. Off unless the user turns them on. */
+        fun messagePopups(ctx: Context) = prefs(ctx).getBoolean(KEY_POPUPS, false)
+        fun setMessagePopups(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_POPUPS, on).apply()
 
-        fun setShowRail(ctx: Context, show: Boolean) =
-            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_RAIL, show).apply()
-
-        /** Use a media app's own templated car screens (as newer Android Auto does) instead of its library. */
-        fun templatedMedia(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_TEMPLATED_MEDIA, false)
-
-        fun setTemplatedMedia(ctx: Context, on: Boolean) =
-            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_TEMPLATED_MEDIA, on).apply()
+        private const val KEY_SWITCHER = "app_switcher"
+        private const val KEY_SWITCHER_APPS = "app_switcher_apps"
+        /** The app switcher (launcher / source switcher) inside mirrored apps. */
+        fun appSwitcher(ctx: Context) = prefs(ctx).getBoolean(KEY_SWITCHER, true)
+        fun setAppSwitcher(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_SWITCHER, on).apply()
+        /** Shortcut ids of the apps the switcher lists; null = all apps. */
+        fun switcherApps(ctx: Context): Set<String>? = prefs(ctx).getStringSet(KEY_SWITCHER_APPS, null)
+        fun setSwitcherApps(ctx: Context, ids: Set<String>?) =
+            prefs(ctx).edit().apply { if (ids == null) remove(KEY_SWITCHER_APPS) else putStringSet(KEY_SWITCHER_APPS, ids) }.apply()
 
         private const val KEY_TEMPLATED_MEDIA = "templated_media"
-        private const val KEY_OLED = "oled_black"
+        /** Use a media app's own templated car screens (as newer Android Auto does) instead of its library. */
+        fun templatedMedia(ctx: Context) = prefs(ctx).getBoolean(KEY_TEMPLATED_MEDIA, false)
+        fun setTemplatedMedia(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_TEMPLATED_MEDIA, on).apply()
 
+        // ---- UI / appearance settings (mirrored AA apps) ----
+
+        private const val KEY_OLED = "oled_black"
         /** OLED option: pure black app areas instead of Android Auto's grey panel. */
         fun oled(ctx: Context) = prefs(ctx).getBoolean(KEY_OLED, false)
         fun setOled(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_OLED, on).apply()
+
+        private const val KEY_TABS_ICONS_ONLY = "tabs_icons_only"
+        /** Show only icons (no text labels) in the tab bar of mirrored AA apps. */
+        fun tabsIconsOnly(ctx: Context) = prefs(ctx).getBoolean(KEY_TABS_ICONS_ONLY, false)
+        fun setTabsIconsOnly(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_TABS_ICONS_ONLY, on).apply()
+
+        private const val KEY_SHOW_APP_TITLE = "show_app_title"
+        /** Show the app name as the toolbar title when on the root page (no tabs). */
+        fun showAppTitle(ctx: Context) = prefs(ctx).getBoolean(KEY_SHOW_APP_TITLE, true)
+        fun setShowAppTitle(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_SHOW_APP_TITLE, on).apply()
+
+        private const val KEY_SHOW_AZ_BUTTON = "show_az_button"
+        /** Show the A–Z jump-to-letter button in the paging column and floating buttons. */
+        fun showAzButton(ctx: Context) = prefs(ctx).getBoolean(KEY_SHOW_AZ_BUTTON, true)
+        fun setShowAzButton(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_SHOW_AZ_BUTTON, on).apply()
+
+        /** Search mode for the in-car search bar in mirrored AA apps. */
+        enum class SearchMode {
+            /** Opens a text field; a mic button is offered optionally for dictation. */
+            TEXT,
+            /** Search bar opens straight into voice dictation; a keyboard button lets the user switch to text. */
+            VOICE,
+            /** Same as VOICE but only while the car is considered "driving" (screen on, full-screen). */
+            VOICE_WHILE_DRIVING;
+
+            companion object {
+                fun fromOrdinal(v: Int) = entries.getOrElse(v) { TEXT }
+            }
+        }
+
+        private const val KEY_SEARCH_MODE = "search_mode"
+        fun searchMode(ctx: Context) = SearchMode.fromOrdinal(prefs(ctx).getInt(KEY_SEARCH_MODE, SearchMode.TEXT.ordinal))
+        fun setSearchMode(ctx: Context, mode: SearchMode) = prefs(ctx).edit().putInt(KEY_SEARCH_MODE, mode.ordinal).apply()
+
+        // ---- Theme helpers ----
 
         /** Call before `super.onCreate` in car screens. */
         fun applyTheme(activity: android.app.Activity) {
             if (oled(activity)) activity.setTheme(R.style.Theme_TestAuto_Car_Oled)
         }
-        private const val KEY_POPUPS = "message_popups"
-        private const val KEY_SWITCHER = "app_switcher"
-        private const val KEY_SWITCHER_APPS = "app_switcher_apps"
-
-        private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-
-        /** Incoming-message pop-ups over car screens. Off unless the user turns them on. */
-        fun messagePopups(ctx: Context) = prefs(ctx).getBoolean(KEY_POPUPS, false)
-        fun setMessagePopups(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_POPUPS, on).apply()
-
-        /** The app switcher (launcher / source switcher) inside mirrored apps. */
-        fun appSwitcher(ctx: Context) = prefs(ctx).getBoolean(KEY_SWITCHER, true)
-        fun setAppSwitcher(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_SWITCHER, on).apply()
-
-        /** Shortcut ids of the apps the switcher lists; null = all apps. */
-        fun switcherApps(ctx: Context): Set<String>? = prefs(ctx).getStringSet(KEY_SWITCHER_APPS, null)
-        fun setSwitcherApps(ctx: Context, ids: Set<String>?) =
-            prefs(ctx).edit().apply { if (ids == null) remove(KEY_SWITCHER_APPS) else putStringSet(KEY_SWITCHER_APPS, ids) }.apply()
     }
 }

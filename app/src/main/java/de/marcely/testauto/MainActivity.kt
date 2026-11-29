@@ -63,17 +63,42 @@ class MainActivity : AppCompatActivity() {
         switcherApps = findViewById(R.id.btn_switcher_apps)
 
         val s = CarRail.Settings
-        setting(R.id.set_rail, R.string.setting_rail_title, R.string.setting_rail_body, s.showRail(this)) { s.setShowRail(this, it) }
-        setting(R.id.set_popups, R.string.setting_popups_title, R.string.setting_popups_body, s.messagePopups(this)) { s.setMessagePopups(this, it) }
-        setting(R.id.set_switcher, R.string.setting_switcher_title, R.string.setting_switcher_body, s.appSwitcher(this)) {
+
+        // ── General settings ───────────────────────────────────────────────
+        setting(R.id.set_rail, R.string.setting_rail_title, R.string.setting_rail_body,
+            s.showRail(this)) { s.setShowRail(this, it) }
+
+        setting(R.id.set_popups, R.string.setting_popups_title, R.string.setting_popups_body,
+            s.messagePopups(this)) { s.setMessagePopups(this, it) }
+
+        setting(R.id.set_switcher, R.string.setting_switcher_title, R.string.setting_switcher_body,
+            s.appSwitcher(this)) {
             s.setAppSwitcher(this, it)
             switcherApps.isVisible = it
         }
-        setting(R.id.set_templated, R.string.setting_templated_title, R.string.setting_templated_body, s.templatedMedia(this)) {
+
+        setting(R.id.set_templated, R.string.setting_templated_title, R.string.setting_templated_body,
+            s.templatedMedia(this)) {
             s.setTemplatedMedia(this, it)
             refresh()
         }
-        setting(R.id.set_oled, R.string.setting_oled_title, R.string.setting_oled_body, s.oled(this)) { s.setOled(this, it) }
+
+        // ── UI / Appearance settings ───────────────────────────────────────
+        setting(R.id.set_oled, R.string.setting_oled_title, R.string.setting_oled_body,
+            s.oled(this)) { s.setOled(this, it) }
+
+        setting(R.id.set_tabs_icons_only, R.string.setting_tabs_icons_only_title,
+            R.string.setting_tabs_icons_only_body, s.tabsIconsOnly(this)) { s.setTabsIconsOnly(this, it) }
+
+        setting(R.id.set_show_app_title, R.string.setting_show_app_title_title,
+            R.string.setting_show_app_title_body, s.showAppTitle(this)) { s.setShowAppTitle(this, it) }
+
+        setting(R.id.set_show_az, R.string.setting_show_az_title, R.string.setting_show_az_body,
+            s.showAzButton(this)) { s.setShowAzButton(this, it) }
+
+        setupSearchModeSetting()
+
+        // ── Other UI ───────────────────────────────────────────────────────
         switcherApps.isVisible = s.appSwitcher(this)
         switcherApps.setOnClickListener { chooseSwitcherApps() }
 
@@ -88,6 +113,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ── Toggle setting helper ──────────────────────────────────────────────
+
     private fun setting(id: Int, title: Int, body: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
         val row = findViewById<View>(id)
         row.findViewById<TextView>(R.id.setting_title).setText(title)
@@ -97,6 +124,46 @@ class MainActivity : AppCompatActivity() {
         sw.setOnCheckedChangeListener { _, on -> onChange(on) }
         row.setOnClickListener { sw.toggle() }
     }
+
+    // ── Search mode dropdown ───────────────────────────────────────────────
+
+    private fun setupSearchModeSetting() {
+        val row = findViewById<View>(R.id.set_search_mode)
+        row.findViewById<TextView>(R.id.setting_title).setText(R.string.setting_search_mode_title)
+        row.findViewById<TextView>(R.id.setting_body).setText(R.string.setting_search_mode_body)
+        bindSearchModeValue(row)
+        row.setOnClickListener { showSearchModeDialog(row) }
+    }
+
+    private fun bindSearchModeValue(row: View) {
+        val labelRes = when (CarRail.Settings.searchMode(this)) {
+            CarRail.Settings.SearchMode.TEXT             -> R.string.setting_search_mode_text
+            CarRail.Settings.SearchMode.VOICE            -> R.string.setting_search_mode_voice
+            CarRail.Settings.SearchMode.VOICE_WHILE_DRIVING -> R.string.setting_search_mode_voice_driving
+        }
+        row.findViewById<TextView>(R.id.setting_value).setText(labelRes)
+    }
+
+    private fun showSearchModeDialog(row: View) {
+        val modes = CarRail.Settings.SearchMode.entries.toTypedArray()
+        val labels = arrayOf(
+            getString(R.string.setting_search_mode_text_desc),
+            getString(R.string.setting_search_mode_voice_desc),
+            getString(R.string.setting_search_mode_voice_driving_desc),
+        )
+        val current = CarRail.Settings.searchMode(this).ordinal
+        AlertDialog.Builder(this)
+            .setTitle(R.string.setting_search_mode_dialog)
+            .setSingleChoiceItems(labels, current) { dialog, which ->
+                CarRail.Settings.setSearchMode(this, modes[which])
+                bindSearchModeValue(row)
+                dialog.dismiss()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    // ── App switcher multi-select ──────────────────────────────────────────
 
     /** Multi-select of the apps the in-car switcher lists. */
     private fun chooseSwitcherApps() {
@@ -113,6 +180,8 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
+
+    // ── Lifecycle ──────────────────────────────────────────────────────────
 
     override fun onStart() {
         super.onStart()
@@ -141,6 +210,8 @@ class MainActivity : AppCompatActivity() {
         aaBody.setText(if (AndroidAutoInstaller.isStubInstalled(this)) R.string.aa_stub_installed else R.string.aa_install_body)
     }
 
+    // ── App list ───────────────────────────────────────────────────────────
+
     private inner class AppAdapter : RecyclerView.Adapter<AppAdapter.Holder>() {
         inner class Holder(v: View) : RecyclerView.ViewHolder(v) {
             val icon: ImageView = v.findViewById(R.id.app_icon)
@@ -163,11 +234,11 @@ class MainActivity : AppCompatActivity() {
             h.label.text = app.label
             h.pkg.text = when {
                 app.projection -> ctx.getString(R.string.proj_subtitle)
-                app.messaging -> ctx.getString(R.string.car_app_subtitle, ctx.getString(R.string.messaging))
-                app.isCarApp -> ctx.getString(R.string.car_app_subtitle,
+                app.messaging  -> ctx.getString(R.string.car_app_subtitle, ctx.getString(R.string.messaging))
+                app.isCarApp   -> ctx.getString(R.string.car_app_subtitle,
                     app.carAppCategory!!.substringAfterLast('.').lowercase().replaceFirstChar { it.uppercase() })
-                app.isNav -> ctx.getString(R.string.nav_subtitle)
-                else -> app.packageName
+                app.isNav      -> ctx.getString(R.string.nav_subtitle)
+                else           -> app.packageName
             }
             val pinned = Shortcuts.isPinned(ctx, app)
             h.pin.setText(if (pinned) R.string.update_home else R.string.add_home)
@@ -178,7 +249,6 @@ class MainActivity : AppCompatActivity() {
                 }
                 notifyItemChanged(h.bindingAdapterPosition)
             }
-            // A real, separately installed launcher app for this car screen (next to the original).
             val installed = CarAppPackages.isInstalled(ctx, app)
             h.install.setText(if (installed) R.string.uninstall_app else R.string.install_app)
             h.install.setOnClickListener {
