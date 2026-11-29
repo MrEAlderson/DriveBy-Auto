@@ -42,11 +42,12 @@ class MediaAccent(val color: Int) {
         const val DEFAULT = 0xFF8AB4F8.toInt()
 
         /** Order: metadata override, artwork seed, app car-theme accent, default. */
+        @Suppress("DEPRECATION")
         fun resolve(ctx: Context, pkg: String, artSeed: Int? = null, vararg extras: Bundle?): MediaAccent {
             for (e in extras) {
                 if (e == null) continue
                 for (k in listOf(KEY_ACCENT_DARK, KEY_ACCENT)) {
-                    if (e.containsKey(k)) return MediaAccent(e.getInt(k))
+                    (e[k] as? Number)?.toInt()?.let { return MediaAccent(it) }
                 }
             }
             return MediaAccent(artSeed ?: themeAccent(ctx, pkg) ?: DEFAULT)

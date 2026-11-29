@@ -4,7 +4,6 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.os.Binder;
-import android.os.Bundle;
 
 import java.util.Arrays;
 
@@ -62,7 +61,10 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
             {"com.google.android.apps.youtube.music",
                     "com.google.android.apps.youtube.music.mediabrowser.MusicBrowserService"},
             {"com.spotify.music",
-                    "com.spotify.mediabrowserservice.mediabrowserservice.SpotifyMediaBrowserService"},
+                    "com.spotify.mediabrowserservice.mediabrowserservice.SpotifyMediaBrowserService",
+                    "com.spotify.music.service.SpotifyMediaService",
+                    "com.spotify.mediabrowserservice.SpotifyMediaBrowserService",
+                    "com.spotify.music.mediabrowse.SpotifyMediaBrowserService"},
     };
 
     @Override
@@ -562,39 +564,95 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
 
     // ---------------------------------------------------------------- onGetRoot fallback
 
-    private void installOnGetRootFallback(final LoadPackageParam lp) {
-        for (String[] svc : KNOWN_SERVICES) {
-            if (!svc[0].equals(lp.packageName)) continue;
-            Class<?> cls = XposedHelpers.findClassIfExists(svc[1], lp.classLoader);
-            if (cls == null) continue;
-            Class<?> current = cls;
-            java.lang.reflect.Method method = null;
-            while (current != null && current != Object.class) {
-                try {
-                    method = current.getDeclaredMethod("onGetRoot", String.class, int.class, Bundle.class);
-                    break;
-                } catch (NoSuchMethodException ignored) {
-                    current = current.getSuperclass();
-                }
-            }
-            if (method != null) {
-                try {
-                    XposedBridge.hookMethod(method, new XC_MethodHook() {
-                        @Override protected void beforeHookedMethod(MethodHookParam p) {
-                            // Make the app's own validation see Android Auto as the caller.
-                            if (!GEARHEAD.equals(p.args[0])) {
-                                p.args[0] = GEARHEAD;
-                            }
+    private final java.util.Set<java.lang.reflect.Method> hookedOnGetRootMethods =
+            java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+
+    private void hookOnGetRootOnClass(Class<?> cls, String packageName) {
+        if (cls == null) return;
+        java.lang.reflect.Method method = findConcreteOnGetRootMethod(cls);
+        if (method != null && hookedOnGetRootMethods.add(method)) {
+            try {
+                XposedBridge.hookMethod(method, new XC_MethodHook() {
+                    @Override protected void beforeHookedMethod(MethodHookParam p) {
+                        if (p.args != null && p.args.length > 0 && !GEARHEAD.equals(p.args[0])) {
+                            p.args[0] = GEARHEAD;
                         }
-                    });
-                    XposedBridge.log(TAG + ": onGetRoot fallback hooked for " + lp.packageName);
-                } catch (Throwable t) {
-                    XposedBridge.log(TAG + ": onGetRoot hook failed for " + lp.packageName + ": " + t);
-                }
-            } else {
-                XposedBridge.log(TAG + ": onGetRoot method not found in class hierarchy for " + lp.packageName);
+                    }
+                });
+                XposedBridge.log(TAG + ": onGetRoot fallback hooked on " + method.getDeclaringClass().getName() + " for " + packageName);
+            } catch (Throwable t) {
+                XposedBridge.log(TAG + ": onGetRoot hook failed on " + cls.getName() + " for " + packageName + ": " + t);
             }
         }
+    }
+
+    private void installOnGetRootFallback(final LoadPackageParam lp) {
+        // 1. Static attempt for known service classes
+        for (String[] svc : KNOWN_SERVICES) {
+            if (!svc[0].equals(lp.packageName)) continue;
+            for (int i = 1; i < svc.length; i++) {
+                Class<?> cls = XposedHelpers.findClassIfExists(svc[i], lp.classLoader);
+                if (cls != null) {
+                    hookOnGetRootOnClass(cls, lp.packageName);
+                }
+            }
+        }
+
+        // 2. Dynamic hook on MediaBrowserService / MediaBrowserServiceCompat onCreate.
+        // Catches any media service class at runtime when instantiated (even obfuscated or renamed classes).
+        XC_MethodHook serviceOnCreateHook = new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam p) {
+                if (p.thisObject != null) {
+                    hookOnGetRootOnClass(p.thisObject.getClass(), lp.packageName);
+                }
+            }
+        };
+
+        Class<?> compatCls = XposedHelpers.findClassIfExists("androidx.media.MediaBrowserServiceCompat", lp.classLoader);
+        if (compatCls != null) {
+            try {
+                XposedHelpers.findAndHookMethod(compatCls, "onCreate", serviceOnCreateHook);
+            } catch (Throwable ignored) {}
+            hookOnGetRootOnClass(compatCls, lp.packageName);
+        }
+
+        Class<?> frameworkCls = XposedHelpers.findClassIfExists("android.service.media.MediaBrowserService", lp.classLoader);
+        if (frameworkCls != null) {
+            try {
+                XposedHelpers.findAndHookMethod(frameworkCls, "onCreate", serviceOnCreateHook);
+            } catch (Throwable ignored) {}
+            hookOnGetRootOnClass(frameworkCls, lp.packageName);
+        }
+    }
+
+    private java.lang.reflect.Method findConcreteOnGetRootMethod(Class<?> cls) {
+        Class<?> current = cls;
+        while (current != null && current != Object.class) {
+            java.lang.reflect.Method[] methods = null;
+            try {
+                methods = current.getDeclaredMethods();
+            } catch (Throwable ignored) {
+            }
+            if (methods != null) {
+                for (java.lang.reflect.Method m : methods) {
+                    try {
+                        if ("onGetRoot".equalsIgnoreCase(m.getName()) && !java.lang.reflect.Modifier.isAbstract(m.getModifiers())) {
+                            Class<?>[] types = m.getParameterTypes();
+                            if (types.length == 3 && "java.lang.String".equals(types[0].getName())) {
+                                return m;
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+            try {
+                current = current.getSuperclass();
+            } catch (Throwable t) {
+                break;
+            }
+        }
+        return null;
     }
 
     // ---------------------------------------------------------------- helpers
