@@ -325,7 +325,32 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
             }
         });
 
+        installControllerIdentitySpoof(lp);
+
         XposedBridge.log(TAG + ": identity spoof installed in " + lp.packageName);
+    }
+
+    /**
+     * Makes a media app see our media-session controller as Android Auto. Our app must register its
+     * MediaController under its real package (the platform rejects a controller whose package does
+     * not belong to the caller's uid), so when the app resolves the controller's package for its
+     * playback allow-list — e.g. Spotify, which only lets Android Auto control it — it reads our
+     * real name. We rewrite that one lookup: RemoteUserInfo.getPackageName() reports Android Auto
+     * for our app. The browse-side package spoof already covers library access.
+     */
+    private void installControllerIdentitySpoof(final LoadPackageParam lp) {
+        XC_MethodHook asGearhead = new XC_MethodHook() {
+            @Override protected void afterHookedMethod(MethodHookParam p) {
+                if (OUR_APP.equals(p.getResult())) p.setResult(GEARHEAD);
+            }
+        };
+        // Framework (API 28+) and the androidx.media support-lib wrapper apps bundle.
+        Class<?> fwInfo = XposedHelpers.findClassIfExists(
+                "android.media.session.MediaSessionManager$RemoteUserInfo", lp.classLoader);
+        if (fwInfo != null) hook(fwInfo, "getPackageName", asGearhead);
+        Class<?> comptInfo = XposedHelpers.findClassIfExists(
+                "androidx.media.MediaSessionManager$RemoteUserInfo", lp.classLoader);
+        if (comptInfo != null) hook(comptInfo, "getPackageName", asGearhead);
     }
 
     /** Really-installed Android Auto packages, resolved once (so we never shadow a real one). */
