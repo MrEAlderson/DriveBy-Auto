@@ -417,7 +417,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         val disabled = !MediaApp.isServiceEnabled(this, app.component)
         // Any app works without per-app setup: the first refusal unlocks it with root automatically
         // (enable its car service, add it to the module scope, restart it). Later ones show the button.
-        if ((disabled || (unknownHost && SpoofBridge.active())) && !autoUnlockTried) {
+        if ((disabled || (unknownHost && SpoofBridge.active(this))) && !autoUnlockTried) {
             autoUnlockTried = true
             unlockWithRoot()
             return
@@ -433,10 +433,11 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
             actions += getString(R.string.cal_unlock_root) to { unlockWithRoot() }
             getString(R.string.cal_service_disabled, app.label)
         } else if (unknownHost) {
-            if (SpoofBridge.active()) {
+            if (SpoofBridge.active(this)) {
                 actions += getString(R.string.cal_unlock_root) to { unlockWithRoot() }
                 getString(R.string.cal_unknown_host, app.label)
-            } else getString(R.string.cal_unknown_host_no_module, app.label)
+            } else getString(if (SpoofBridge.moduleLoaded()) R.string.cal_unknown_host_no_aa
+                else R.string.cal_unknown_host_no_module, app.label)
         } else getString(R.string.cal_failed, app.label, message)
         actions += getString(R.string.retry) to { restartHost() }
         actions += getString(R.string.open_app_plain) to {

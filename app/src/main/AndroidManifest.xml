@@ -4,7 +4,7 @@
 
     <!-- Artwork from media apps is often served over HTTPS. -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Installing the Android Auto app from an APK the user picks (only if Google-signed). -->
+    <!-- Installing the AA Spoof module, and Android Auto from an APK the user picks (only if Google-signed). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Uninstalling the car apps this app generated ("Install as app"). -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
@@ -47,6 +47,7 @@
     </queries>
 
     <application
+        android:name=".CarMediaApp"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
@@ -128,7 +129,7 @@
         </activity>
 
         <receiver
-            android:name=".AndroidAutoInstaller$ResultReceiver"
+            android:name=".ApkInstaller$ResultReceiver"
             android:exported="false" />
 
         <service

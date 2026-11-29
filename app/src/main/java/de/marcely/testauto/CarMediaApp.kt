@@ -1,0 +1,41 @@
+package de.marcely.testauto
+
+import android.app.Activity
+import android.app.Application
+import android.os.Bundle
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+
+/** Checks once per app start (from the launcher or any shortcut) that the AA Spoof module matches this app. */
+class CarMediaApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityResumed(activity: Activity) {
+                unregisterActivityLifecycleCallbacks(this)
+                checkModule(activity)
+            }
+            override fun onActivityCreated(activity: Activity, state: Bundle?) {}
+            override fun onActivityStarted(activity: Activity) {}
+            override fun onActivityPaused(activity: Activity) {}
+            override fun onActivityStopped(activity: Activity) {}
+            override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) {}
+            override fun onActivityDestroyed(activity: Activity) {}
+        })
+    }
+
+    private fun checkModule(activity: Activity) = Thread {
+        if (SpoofModule.state(this) != SpoofModule.State.OUTDATED) return@Thread
+        activity.runOnUiThread {
+            if (activity !is MainActivity) {
+                // Don't cover a car screen with a dialog.
+                Toast.makeText(this, R.string.spoof_outdated_toast, Toast.LENGTH_LONG).show()
+            } else if (!activity.isFinishing) AlertDialog.Builder(activity)
+                .setTitle(R.string.spoof_outdated_title)
+                .setMessage(getString(R.string.spoof_outdated, SpoofModule.installedVersion(this), SpoofModule.appVersion(this)))
+                .setPositiveButton(R.string.spoof_update) { _, _ -> SpoofModule.install(activity) }
+                .setNegativeButton(R.string.later, null)
+                .show()
+        }
+    }.start()
+}

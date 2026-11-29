@@ -11,6 +11,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.ImageView
+import android.widget.RadioGroup
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,8 +27,8 @@ import androidx.recyclerview.widget.RecyclerView
 
 /**
  * Lists every Android Auto-capable app; each can be opened, pinned as a launcher shortcut, or
- * installed as a real stand-alone app. Also holds the car-screen settings and the Android Auto
- * installer (only Google Maps needs the real Android Auto).
+ * installed as a real stand-alone app. Also holds the car-screen settings and the choice between
+ * the AA Spoof module and the real Android Auto, with the installers for both.
  */
 class MainActivity : AppCompatActivity() {
 
@@ -36,6 +37,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var accessCard: View
     private lateinit var aaCard: View
     private lateinit var aaBody: TextView
+    private lateinit var aaStatus: TextView
+    private lateinit var spoofCard: View
+    private lateinit var aaModes: RadioGroup
     private lateinit var emptyText: TextView
     private lateinit var switcherApps: View
 
@@ -59,10 +63,24 @@ class MainActivity : AppCompatActivity() {
         accessCard = findViewById(R.id.access_card)
         aaCard = findViewById(R.id.aa_card)
         aaBody = findViewById(R.id.aa_body)
+        aaStatus = findViewById(R.id.aa_status)
+        spoofCard = findViewById(R.id.spoof_card)
+        aaModes = findViewById(R.id.aa_modes)
         emptyText = findViewById(R.id.empty_text)
         switcherApps = findViewById(R.id.btn_switcher_apps)
 
         val s = CarRail.Settings
+
+        // ── Spoof / real Android Auto ──────────────────────────────────────
+        refreshAaMode()
+        aaModes.setOnCheckedChangeListener { _, id ->
+            val mode = if (id == R.id.aa_mode_real) CarRail.Settings.AaMode.REAL else CarRail.Settings.AaMode.SPOOF
+            // refreshAaMode() checks the button of the current mode, which must not count as a choice.
+            if (mode != s.aaMode(this)) {
+                s.setAaMode(this, mode)
+                refreshAaMode()
+            }
+        }
 
         // ── General settings ───────────────────────────────────────────────
         setting(R.id.set_rail, R.string.setting_rail_title, R.string.setting_rail_body,
@@ -206,8 +224,50 @@ class MainActivity : AppCompatActivity() {
         emptyText.isVisible = apps.isEmpty()
         val granted = NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
         accessCard.isVisible = !granted
-        aaCard.isVisible = apps.any { it.projection } && !AndroidAutoInstaller.isInstalled(this)
-        aaBody.setText(if (AndroidAutoInstaller.isStubInstalled(this)) R.string.aa_stub_installed else R.string.aa_install_body)
+        refreshAaMode()
+    }
+
+    // ── Spoof / real Android Auto ──────────────────────────────────────────
+
+    /** Shows the selected mode and what is still missing for it. */
+    private fun refreshAaMode() {
+        val real = CarRail.Settings.aaMode(this) == CarRail.Settings.AaMode.REAL
+        val radio = if (real) R.id.aa_mode_real else R.id.aa_mode_spoof
+        if (aaModes.checkedRadioButtonId != radio) aaModes.check(radio)
+
+        val aaInstalled = AndroidAutoInstaller.isInstalled(this)
+        aaCard.isVisible = real && !aaInstalled
+        aaBody.setText(if (AndroidAutoInstaller.isStubInstalled(this)) R.string.aa_stub_installed else R.string.aa_missing_body)
+
+        val module = SpoofModule.state(this)
+        aaStatus.isVisible = if (real) aaInstalled else module == SpoofModule.State.READY
+        aaStatus.text = if (real) getString(R.string.aa_installed_version, AndroidAutoInstaller.installedVersion(this))
+            else getString(R.string.spoof_ready, SpoofModule.installedVersion(this))
+
+        // The real Android Auto doesn't require the module, but an installed one must fit this app.
+        spoofCard.isVisible = if (real) module == SpoofModule.State.OUTDATED else module != SpoofModule.State.READY
+        val restart = findViewById<Button>(R.id.btn_spoof_restart)
+        restart.isVisible = module == SpoofModule.State.INACTIVE
+        restart.setOnClickListener { SpoofModule.restartApp(this) }
+        when (module) {
+            SpoofModule.State.NOT_INSTALLED -> bindSpoofCard(R.string.spoof_missing_title,
+                getString(R.string.spoof_missing), R.string.spoof_install) { SpoofModule.install(this) }
+            SpoofModule.State.OUTDATED -> bindSpoofCard(R.string.spoof_outdated_title,
+                getString(R.string.spoof_outdated, SpoofModule.installedVersion(this), SpoofModule.appVersion(this)),
+                R.string.spoof_update) { SpoofModule.install(this) }
+            SpoofModule.State.INACTIVE -> bindSpoofCard(R.string.spoof_inactive_title,
+                getString(R.string.spoof_inactive), R.string.spoof_activate) { SpoofModule.activate(this) }
+            SpoofModule.State.READY -> {}
+        }
+    }
+
+    private fun bindSpoofCard(title: Int, body: String, action: Int, onAction: () -> Unit) {
+        findViewById<TextView>(R.id.spoof_title).setText(title)
+        findViewById<TextView>(R.id.spoof_body).text = body
+        findViewById<Button>(R.id.btn_spoof_action).apply {
+            setText(action)
+            setOnClickListener { onAction() }
+        }
     }
 
     // ── App list ───────────────────────────────────────────────────────────

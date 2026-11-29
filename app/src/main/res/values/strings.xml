@@ -139,4 +139,37 @@
     <string name="setting_search_mode_text_desc">Always open a text field (keyboard button offered for dictation)</string>
     <string name="setting_search_mode_voice_desc">Always open voice dictation (keyboard button to switch to text)</string>
     <string name="setting_search_mode_voice_driving_desc">Voice while driving, text otherwise (keyboard button to switch)</string>
+
+    <!-- Spoof / real Android Auto -->
+    <string name="settings_section_aa">Android Auto</string>
+    <string name="aa_mode_intro">Many apps only open their car screens to Android Auto. Choose how this app gets accepted.</string>
+    <string name="aa_mode_spoof">Spoof</string>
+    <string name="aa_mode_spoof_body">The AA Spoof module makes apps believe that Android Auto is installed and that this app is it. Android Auto itself is not needed. Requires root with Vector/LSPosed; the module comes with this app.</string>
+    <string name="aa_mode_spoof_hint">Certain apps, such as some Google apps (e.g. Google Maps), won\'t work with the spoof.</string>
+    <string name="aa_mode_real">Real Android Auto</string>
+    <string name="aa_mode_real_body">Apps find the real Android Auto on this phone. Needed for Google Maps, which draws its car screen with Android Auto\'s own code. The AA Spoof module is optional, but without it Maps and apps that check who connects (e.g. Spotify) still refuse this app.</string>
+    <string name="aa_installed_version">Android Auto %1$s is installed.</string>
+    <string name="aa_missing_title">Android Auto is not installed</string>
+    <string name="aa_missing_body">Install the real Android Auto app to use this option.</string>
+    <string name="spoof_ready">AA Spoof %1$s is active and matches this app.</string>
+    <string name="spoof_missing_title">AA Spoof module is not installed</string>
+    <string name="spoof_missing">Install the module that comes with this app to use the spoof.</string>
+    <string name="spoof_install">Install AA Spoof</string>
+    <string name="spoof_outdated_title">AA Spoof doesn\'t match this app</string>
+    <string name="spoof_outdated">The installed module (%1$s) is a different build than the one that belongs to this app (%2$s). Update it, or car screens may not work.</string>
+    <string name="spoof_outdated_toast">The AA Spoof module doesn\'t match this app. Open Car Media to update it.</string>
+    <string name="spoof_update">Update AA Spoof</string>
+    <string name="spoof_inactive_title">AA Spoof is installed, but not active</string>
+    <string name="spoof_inactive">Activate it with root, or enable it in Vector/LSPosed with this app in its scope and then restart this app.</string>
+    <string name="spoof_activate">Activate (root)</string>
+    <string name="spoof_restart">Restart app</string>
+    <string name="spoof_install_title">Install AA Spoof?</string>
+    <string name="spoof_install_confirm">Installs AA Spoof %1$s. With root, it is also activated, and this app and the apps using the module are stopped or restarted. Installed normally, you have to activate it and restart those apps yourself.</string>
+    <string name="spoof_installing">Installing AA Spoof…</string>
+    <string name="spoof_activating">Activating AA Spoof…</string>
+    <string name="spoof_activate_failed">Root access was denied, or Vector\'s command line tool is missing. Enable AA Spoof in Vector/LSPosed with this app in its scope, then restart this app.</string>
+    <string name="spoof_install_done">AA Spoof installed.</string>
+    <string name="app_install_done">App installed.</string>
+    <string name="later">Later</string>
+    <string name="cal_unknown_host_no_aa">%1$s only accepts Android Auto as its car host. Install Android Auto, or choose the spoof in Car Media\'s settings.</string>
 </resources>

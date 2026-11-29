@@ -101,7 +101,7 @@ object CarAppPackages {
         val id = installer.createSession(params)
         installer.openSession(id).use { session ->
             session.openWrite("base.apk", 0, apk.size.toLong()).use { out -> out.write(apk); session.fsync(out) }
-            val pi = PendingIntent.getBroadcast(activity, id, Intent(activity, AndroidAutoInstaller.ResultReceiver::class.java),
+            val pi = PendingIntent.getBroadcast(activity, id, Intent(activity, ApkInstaller.ResultReceiver::class.java),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
             session.commit(pi.intentSender)
         }

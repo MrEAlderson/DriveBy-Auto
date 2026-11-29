@@ -1,5 +1,6 @@
 package de.marcely.testauto.carapp
 
+import de.marcely.testauto.SpoofModule
 import java.util.concurrent.TimeUnit
 
 /**
@@ -9,8 +10,9 @@ import java.util.concurrent.TimeUnit
  * Blocking: call off the main thread.
  */
 object ModuleScope {
-    private const val MODULE = "de.marcely.aahook"
+    private const val MODULE = SpoofModule.PACKAGE
     private const val CLI = "/data/adb/lspd/cli"
+    private const val MAPS = "com.google.android.apps.maps"
     private const val EXIT_ALREADY = 10
 
     enum class Result { ALREADY, CHANGED, FAILED }
@@ -55,6 +57,26 @@ object ModuleScope {
         val ok = run("$enable$scope am force-stop $pkg") == 0
         if (ok) synchronized(ensured) { ensured += pkg }
         return ok
+    }
+
+    /**
+     * Enables the (just installed) module for [ownPackage] and Maps, and stops the apps in its scope
+     * so they load its current build the next time they start. [ownPackage] itself isn't stopped.
+     */
+    fun activate(ownPackage: String): Boolean {
+        checkNames(ownPackage, null)
+        val inScope = "$CLI scope ls $MODULE | awk -v p='$ownPackage' '\$1==p{f=1} END{exit !f}'"
+        val script = "[ -x $CLI ] || exit 1; " +
+            // The framework only learns about a new package with some delay.
+            "for i in 1 2 3 4 5 6; do $CLI modules enable $MODULE >/dev/null 2>&1; " +
+            "$CLI scope add $MODULE $ownPackage/0 >/dev/null 2>&1; " +
+            "$inScope && break; sleep 1; done; " +
+            "$inScope || exit 1; " +
+            "pm path $MAPS >/dev/null 2>&1 && $CLI scope add $MODULE $MAPS/0 >/dev/null 2>&1; " +
+            // Only real app packages (with a dot): the scope may also hold "system" or "android".
+            "for p in \$($CLI scope ls $MODULE | awk '\$1 ~ /^[A-Za-z0-9_]+[.][A-Za-z0-9_.]+\$/{print \$1}'); do " +
+            "[ \$p = $ownPackage ] || am force-stop \$p; done; exit 0"
+        return run(script) == 0
     }
 
     private fun checkNames(pkg: String, service: String?) {

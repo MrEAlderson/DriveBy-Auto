@@ -18,6 +18,188 @@
             android:text="@string/picker_hint"
             android:textSize="15sp" />
 
+        <!-- ── Android Auto: spoof or real ───────────────────────────── -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="16dp"
+            android:layout_marginBottom="4dp"
+            android:letterSpacing="0.1"
+            android:text="@string/settings_section_aa"
+            android:textAllCaps="true"
+            android:textColor="@color/car_accent"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="16dp"
+            android:layout_marginBottom="16dp"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="4dp"
+                android:text="@string/aa_mode_intro"
+                android:textColor="@color/car_text2" />
+
+            <RadioGroup
+                android:id="@+id/aa_modes"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <com.google.android.material.radiobutton.MaterialRadioButton
+                    android:id="@+id/aa_mode_spoof"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/aa_mode_spoof"
+                    android:textColor="@color/car_text"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="32dp"
+                    android:layout_marginBottom="8dp"
+                    android:text="@string/aa_mode_spoof_body"
+                    android:textColor="@color/car_text2" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="32dp"
+                    android:layout_marginBottom="8dp"
+                    android:text="@string/aa_mode_spoof_hint"
+                    android:textColor="@color/car_accent" />
+
+                <com.google.android.material.radiobutton.MaterialRadioButton
+                    android:id="@+id/aa_mode_real"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/aa_mode_real"
+                    android:textColor="@color/car_text"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="32dp"
+                    android:layout_marginBottom="8dp"
+                    android:text="@string/aa_mode_real_body"
+                    android:textColor="@color/car_text2" />
+            </RadioGroup>
+
+            <TextView
+                android:id="@+id/aa_status"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="@color/car_text"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- AA Spoof module missing, outdated or not active. -->
+        <LinearLayout
+            android:id="@+id/spoof_card"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="16dp"
+            android:layout_marginBottom="16dp"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/spoof_title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textColor="@color/car_text"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/spoof_body"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textColor="@color/car_text2" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btn_spoof_action"
+                    style="@style/Widget.MaterialComponents.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/car_accent" />
+
+                <Button
+                    android:id="@+id/btn_spoof_restart"
+                    style="@style/Widget.MaterialComponents.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/spoof_restart"
+                    android:textColor="@color/car_accent" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Real Android Auto chosen, but not installed. -->
+        <LinearLayout
+            android:id="@+id/aa_card"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="16dp"
+            android:layout_marginBottom="16dp"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/aa_missing_title"
+                android:textColor="@color/car_text"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/aa_body"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/aa_missing_body"
+                android:textColor="@color/car_text2" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btn_aa_store"
+                    style="@style/Widget.MaterialComponents.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/aa_install_store"
+                    android:textColor="@color/car_accent" />
+
+                <Button
+                    android:id="@+id/btn_aa_apk"
+                    style="@style/Widget.MaterialComponents.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/aa_install_apk"
+                    android:textColor="@color/car_accent" />
+            </LinearLayout>
+        </LinearLayout>
+
         <!-- ── General Settings ──────────────────────────────────────── -->
         <TextView
             android:layout_width="match_parent"
@@ -107,54 +289,6 @@
             <include
                 android:id="@+id/set_search_mode"
                 layout="@layout/item_setting_dropdown" />
-        </LinearLayout>
-
-        <!-- Only Google Maps needs the real Android Auto app; offer it while it's missing. -->
-        <LinearLayout
-            android:id="@+id/aa_card"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="16dp"
-            android:layout_marginBottom="8dp"
-            android:background="@drawable/bg_card"
-            android:orientation="vertical"
-            android:padding="16dp"
-            android:visibility="gone">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/aa_install_title"
-                android:textColor="@color/car_text"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/aa_body"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="@string/aa_install_body"
-                android:textColor="@color/car_text2" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/btn_aa_store"
-                    style="@style/Widget.MaterialComponents.Button.TextButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/aa_install_store" />
-
-                <Button
-                    android:id="@+id/btn_aa_apk"
-                    style="@style/Widget.MaterialComponents.Button.TextButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/aa_install_apk" />
-            </LinearLayout>
         </LinearLayout>
 
         <LinearLayout

@@ -208,6 +208,23 @@ class CarRail(
 
         private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+        // ---- Android Auto source ----
+
+        /** What makes apps accept this app as their car. */
+        enum class AaMode {
+            /** Our module (:aahook) makes apps believe Android Auto is installed and is this app. */
+            SPOOF,
+            /** The real Android Auto app is installed on the phone. */
+            REAL
+        }
+
+        private const val KEY_AA_MODE = "aa_mode"
+        /** Until the user chooses: the real Android Auto where it is installed, else the spoof. */
+        fun aaMode(ctx: Context): AaMode =
+            prefs(ctx).getString(KEY_AA_MODE, null)?.let { name -> AaMode.entries.find { it.name == name } }
+                ?: if (AndroidAutoInstaller.isInstalled(ctx)) AaMode.REAL else AaMode.SPOOF
+        fun setAaMode(ctx: Context, mode: AaMode) = prefs(ctx).edit().putString(KEY_AA_MODE, mode.name).apply()
+
         // ---- General settings ----
 
         private const val KEY_RAIL = "show_rail"

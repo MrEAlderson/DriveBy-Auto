@@ -195,15 +195,22 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
         })
         errorBox.addView(TextView(this).apply {
             setTextColor(getColor(R.color.car_text2)); textSize = 17f; gravity = Gravity.CENTER
-            text = getString(R.string.aa_install_body)
+            text = getString(R.string.aa_install_body) + "\n\n" + getString(R.string.aa_mode_spoof_hint)
         }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = 16 })
         errorBox.addView(Button(this).apply {
             text = getString(R.string.aa_install_store)
-            setOnClickListener { AndroidAutoInstaller.openStore(this@CarProjectionActivity) }
+            setOnClickListener {
+                CarRail.Settings.setAaMode(this@CarProjectionActivity, CarRail.Settings.AaMode.REAL)
+                AndroidAutoInstaller.openStore(this@CarProjectionActivity)
+            }
         }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = 32 })
         errorBox.addView(Button(this).apply {
             text = getString(R.string.aa_install_apk)
-            setOnClickListener { startActivity(Intent(this@CarProjectionActivity, de.marcely.testauto.MainActivity::class.java)) }
+            setOnClickListener {
+                // The main screen offers the installer while the real Android Auto is chosen.
+                CarRail.Settings.setAaMode(this@CarProjectionActivity, CarRail.Settings.AaMode.REAL)
+                startActivity(Intent(this@CarProjectionActivity, de.marcely.testauto.MainActivity::class.java))
+            }
         }, LinearLayout.LayoutParams(-2, -2))
         errorBox.addView(Button(this).apply {
             text = getString(R.string.proj_open_driving)

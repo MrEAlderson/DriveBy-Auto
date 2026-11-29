@@ -1,22 +1,17 @@
 package de.marcely.testauto
 
 import android.app.Activity
-import android.app.PendingIntent
 import android.content.ActivityNotFoundException
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
-import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.provider.Settings
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import java.io.File
 import java.security.MessageDigest
-import java.util.concurrent.TimeUnit
 import java.util.zip.ZipFile
 
 /**
@@ -58,6 +53,8 @@ object AndroidAutoInstaller {
     } catch (_: PackageManager.NameNotFoundException) {
         false
     }
+
+    fun installedVersion(ctx: Context): String = installed(ctx)?.versionName ?: "?"
 
     private fun isStub(pi: PackageInfo) = pi.versionName?.contains("stub", ignoreCase = true) == true
 
@@ -101,8 +98,8 @@ object AndroidAutoInstaller {
                 AlertDialog.Builder(activity)
                     .setTitle(R.string.aa_confirm_title)
                     .setMessage(activity.getString(R.string.aa_confirm_body, b.version, b.parts.size, b.cert.take(16)))
-                    .setPositiveButton(R.string.aa_install_normal) { _, _ -> Thread { report(activity, installSession(activity, b)) }.start() }
-                    .setNeutralButton(R.string.aa_install_root) { _, _ -> Thread { report(activity, installRoot(b)) }.start() }
+                    .setPositiveButton(R.string.aa_install_normal) { _, _ -> Thread { ApkInstaller.session(activity, PACKAGE, b.parts) }.start() }
+                    .setNeutralButton(R.string.aa_install_root) { _, _ -> Thread { report(activity, ApkInstaller.root(PACKAGE, b.parts, "com.android.vending")) }.start() }
                     .setNegativeButton(android.R.string.cancel, null)
                     .show()
             }
@@ -180,87 +177,6 @@ object AndroidAutoInstaller {
             }
             raw.delete()
             return out
-        }
-    }
-
-    /** The system installer (asks the user to confirm). Returns an error, or null once started. */
-    private fun installSession(activity: Activity, b: Bundle): String? {
-        if (!activity.packageManager.canRequestPackageInstalls()) {
-            activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}")))
-            return null
-        }
-        val installer = activity.packageManager.packageInstaller
-        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply { setAppPackageName(PACKAGE) }
-        val id = installer.createSession(params)
-        installer.openSession(id).use { session ->
-            b.parts.forEach { apk ->
-                session.openWrite(apk.name, 0, apk.length()).use { out -> apk.inputStream().use { it.copyTo(out) }; session.fsync(out) }
-            }
-            val pi = PendingIntent.getBroadcast(activity, id, Intent(activity, ResultReceiver::class.java),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
-            session.commit(pi.intentSender)
-        }
-        return null
-    }
-
-    /**
-     * Root install with `pm`: no confirmation dialog, Play Store recorded as installer, downgrades
-     * allowed. If a non-system copy with a different certificate blocks the update, it is removed
-     * first. A differently signed *system* package can't be replaced this way.
-     */
-    private fun installRoot(b: Bundle): String? {
-        var out = rootInstall(b)
-        if (out.contains("INSTALL_FAILED_UPDATE_INCOMPATIBLE") || out.contains("signatures do not match")) {
-            su("pm uninstall $PACKAGE")
-            out = rootInstall(b)
-        }
-        return if (out.contains("Success")) null else pmError(out)
-    }
-
-    /** The meaningful line of pm's output: the failure or exception message, not a stack frame. */
-    private fun pmError(out: String): String {
-        val lines = out.lines().map { it.trim() }.filter { it.isNotEmpty() }
-        return lines.firstOrNull { it.startsWith("Failure") || it.startsWith("Error") }
-            ?: lines.firstOrNull { "Exception:" in it }?.substringAfter("Exception:")?.trim()
-            ?: lines.lastOrNull { !it.startsWith("at ") }
-            ?: "pm failed"
-    }
-
-    private fun rootInstall(b: Bundle): String {
-        // --bypass-low-target-sdk-block only exists from Android 14; older pm rejects unknown options.
-        val bypass = if (Build.VERSION.SDK_INT >= 34) " --bypass-low-target-sdk-block" else ""
-        val created = su("pm install-create -r -d -i com.android.vending$bypass -S ${b.parts.sumOf { it.length() }}")
-        val sid = Regex("\\[(\\d+)]").find(created)?.groupValues?.get(1)
-            ?: return if (created.isBlank()) "root access denied" else created
-        for (apk in b.parts) {
-            val w = su("pm install-write -S ${apk.length()} $sid ${apk.name} ${apk.absolutePath}")
-            if (!w.contains("Success")) { su("pm install-abandon $sid"); return w }
-        }
-        return su("pm install-commit $sid")
-    }
-
-    private fun su(cmd: String): String = try {
-        val p = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
-        val text = p.inputStream.bufferedReader().readText()
-        p.waitFor(120, TimeUnit.SECONDS)
-        text
-    } catch (e: Exception) {
-        e.toString()
-    }
-
-    /** Receives the installer's status: asks the user to confirm, then reports the outcome. */
-    class ResultReceiver : BroadcastReceiver() {
-        override fun onReceive(ctx: Context, intent: Intent) {
-            when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
-                PackageInstaller.STATUS_PENDING_USER_ACTION -> {
-                    @Suppress("DEPRECATION")
-                    val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
-                    ctx.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }
-                PackageInstaller.STATUS_SUCCESS -> Toast.makeText(ctx, R.string.aa_install_done, Toast.LENGTH_LONG).show()
-                else -> Toast.makeText(ctx, ctx.getString(R.string.aa_install_failed,
-                    intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "?"), Toast.LENGTH_LONG).show()
-            }
         }
     }
 }

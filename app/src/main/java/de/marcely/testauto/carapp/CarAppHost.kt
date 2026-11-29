@@ -190,7 +190,7 @@ class CarAppHost(
                 fail("This app needs car API level ${info.minCarAppApiLevel}; this host supports $ours.", false)
                 return@call
             }
-            val hostPackage = if (SpoofBridge.active()) SpoofBridge.GEARHEAD else ctx.packageName
+            val hostPackage = if (SpoofBridge.active(ctx)) SpoofBridge.GEARHEAD else ctx.packageName
             val hs = Bundleable.create(HandshakeInfo(hostPackage, level))
             call("onHandshakeCompleted", { a, cb -> a.onHandshakeCompleted(hs, cb) }) {
                 create()

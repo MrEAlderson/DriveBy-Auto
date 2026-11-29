@@ -1,0 +1,106 @@
+package de.marcely.testauto
+
+import android.app.Activity
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.widget.Toast
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+/** Installs APKs through the system installer, or silently with root (`pm install`). */
+object ApkInstaller {
+
+    /** The system installer (asks the user to confirm; may first ask for the permission to install). */
+    fun session(activity: Activity, pkg: String, parts: List<File>) {
+        if (!activity.packageManager.canRequestPackageInstalls()) {
+            activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}")))
+            return
+        }
+        val installer = activity.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply { setAppPackageName(pkg) }
+        val id = installer.createSession(params)
+        installer.openSession(id).use { session ->
+            parts.forEach { apk ->
+                session.openWrite(apk.name, 0, apk.length()).use { out -> apk.inputStream().use { it.copyTo(out) }; session.fsync(out) }
+            }
+            val pi = PendingIntent.getBroadcast(activity, id, Intent(activity, ResultReceiver::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
+            session.commit(pi.intentSender)
+        }
+    }
+
+    /**
+     * Root install with `pm`: no confirmation dialog, downgrades allowed. If a non-system copy with
+     * a different certificate (or one that can't be downgraded) blocks it, that copy is removed
+     * first. A differently signed *system* package can't be replaced this way.
+     * Returns an error, or null on success. Blocking.
+     */
+    fun root(pkg: String, parts: List<File>, installerPackage: String? = null): String? {
+        var out = rootInstall(parts, installerPackage)
+        if (BLOCKED.any { it in out }) {
+            su("pm uninstall $pkg")
+            out = rootInstall(parts, installerPackage)
+        }
+        return if (out.contains("Success")) null else pmError(out)
+    }
+
+    private val BLOCKED = listOf("INSTALL_FAILED_UPDATE_INCOMPATIBLE", "signatures do not match", "INSTALL_FAILED_VERSION_DOWNGRADE")
+
+    private fun rootInstall(parts: List<File>, installerPackage: String?): String {
+        // --bypass-low-target-sdk-block only exists from Android 14; older pm rejects unknown options.
+        val bypass = if (Build.VERSION.SDK_INT >= 34) " --bypass-low-target-sdk-block" else ""
+        val from = if (installerPackage != null) " -i $installerPackage" else ""
+        val created = su("pm install-create -r -d$from$bypass -S ${parts.sumOf { it.length() }}")
+        val sid = Regex("\\[(\\d+)]").find(created)?.groupValues?.get(1)
+            ?: return if (created.isBlank()) "root access denied" else created
+        for (apk in parts) {
+            val w = su("pm install-write -S ${apk.length()} $sid ${apk.name} ${apk.absolutePath}")
+            if (!w.contains("Success")) { su("pm install-abandon $sid"); return w }
+        }
+        return su("pm install-commit $sid")
+    }
+
+    /** The meaningful line of pm's output: the failure or exception message, not a stack frame. */
+    private fun pmError(out: String): String {
+        val lines = out.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        return lines.firstOrNull { it.startsWith("Failure") || it.startsWith("Error") }
+            ?: lines.firstOrNull { "Exception:" in it }?.substringAfter("Exception:")?.trim()
+            ?: lines.lastOrNull { !it.startsWith("at ") }
+            ?: "pm failed"
+    }
+
+    private fun su(cmd: String): String = try {
+        val p = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
+        val text = p.inputStream.bufferedReader().readText()
+        p.waitFor(120, TimeUnit.SECONDS)
+        text
+    } catch (e: Exception) {
+        e.toString()
+    }
+
+    /** Receives the installer's status: asks the user to confirm, then reports the outcome. */
+    class ResultReceiver : BroadcastReceiver() {
+        override fun onReceive(ctx: Context, intent: Intent) {
+            when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+                PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                    @Suppress("DEPRECATION")
+                    val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
+                    ctx.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+                PackageInstaller.STATUS_SUCCESS -> Toast.makeText(ctx, when (intent.getStringExtra(PackageInstaller.EXTRA_PACKAGE_NAME)) {
+                    AndroidAutoInstaller.PACKAGE -> R.string.aa_install_done
+                    SpoofModule.PACKAGE -> R.string.spoof_install_done
+                    else -> R.string.app_install_done
+                }, Toast.LENGTH_LONG).show()
+                else -> Toast.makeText(ctx, ctx.getString(R.string.aa_install_failed,
+                    intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "?"), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+}

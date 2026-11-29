@@ -15,7 +15,15 @@ object SpoofBridge {
     private const val FLAG_PROPERTY = "de.marcely.aahook.active"
     const val GEARHEAD = "com.google.android.projection.gearhead"
 
-    fun active(): Boolean = try {
+    /**
+     * Whether we present ourselves as Android Auto. While the real one is missing the module has to
+     * make it up, which it may only do for us if the user chose the spoof.
+     */
+    fun active(ctx: Context): Boolean = moduleLoaded() &&
+        (CarRail.Settings.aaMode(ctx) == CarRail.Settings.AaMode.SPOOF || AndroidAutoInstaller.isInstalled(ctx))
+
+    /** The module is injected into this process. */
+    fun moduleLoaded(): Boolean = try {
         System.getProperty(FLAG_PROPERTY) == "1"
     } catch (_: Throwable) {
         false

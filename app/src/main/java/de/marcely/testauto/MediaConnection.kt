@@ -106,7 +106,7 @@ class MediaConnection(
         retries = 0
         spoofDisabled = false
         registerSessionsListener()
-        if (!SpoofBridge.active()) { connectBrowser(); return }
+        if (!SpoofBridge.active(ctx)) { connectBrowser(); return }
         // The module only spoofs inside apps in its scope. Add this app on first use (root), so any
         // Android Auto media app works without per-app setup; already-scoped apps are left alone.
         val generation = ++startGeneration
@@ -151,7 +151,7 @@ class MediaConnection(
 
     private fun connectBrowser() {
         if (!started) return
-        spoofing = SpoofBridge.active() && !spoofDisabled
+        spoofing = SpoofBridge.active(ctx) && !spoofDisabled
         val browserCtx = if (spoofing) SpoofBridge.gearheadContext(ctx) else ctx
         // Exactly the root hints Android Auto 18.x sends (gearhead `mgj.g`): apps tailor their
         // library to them, e.g. tab icons sized to BrowserIconSize (gearhead dimen browser_icon_size = 56dp).
