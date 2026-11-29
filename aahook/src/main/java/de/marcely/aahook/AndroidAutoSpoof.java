@@ -293,6 +293,14 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
                 PackageInfo pi = fabricateAa((PackageManager) p.thisObject, (String) p.args[0], (Integer) p.args[1]);
                 if (pi != null) p.setResult(pi);
             }
+            @Override protected void afterHookedMethod(MethodHookParam p) {
+                if (!isAndroidAuto(p.args[0])) return;
+                Object res = p.getResult();
+                if (res instanceof PackageInfo) {
+                    PackageInfo pi = (PackageInfo) res;
+                    if (pi.applicationInfo != null) adoptCallerUid((PackageManager) p.thisObject, pi.applicationInfo);
+                }
+            }
         });
 
         // getApplicationInfo(String, int): make Android Auto "exist".
@@ -301,6 +309,13 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
                 if (!isAndroidAuto(p.args[0])) return;
                 ApplicationInfo ai = fabricateAaApp((PackageManager) p.thisObject, (String) p.args[0], (Integer) p.args[1]);
                 if (ai != null) p.setResult(ai);
+            }
+            @Override protected void afterHookedMethod(MethodHookParam p) {
+                if (!isAndroidAuto(p.args[0])) return;
+                Object res = p.getResult();
+                if (res instanceof ApplicationInfo) {
+                    adoptCallerUid((PackageManager) p.thisObject, (ApplicationInfo) res);
+                }
             }
         });
 
@@ -438,6 +453,15 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
                     }
                 }
             }
+            @Override protected void afterHookedMethod(MethodHookParam p) {
+                if (!isAndroidAuto(p.args[0])) return;
+                Object res = p.getResult();
+                if (res instanceof PackageInfo && ((PackageInfo) res).applicationInfo != null) {
+                    adoptCallerUid((PackageManager) p.thisObject, ((PackageInfo) res).applicationInfo);
+                } else if (res instanceof ApplicationInfo) {
+                    adoptCallerUid((PackageManager) p.thisObject, (ApplicationInfo) res);
+                }
+            }
         });
     }
 
@@ -543,19 +567,32 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
             if (!svc[0].equals(lp.packageName)) continue;
             Class<?> cls = XposedHelpers.findClassIfExists(svc[1], lp.classLoader);
             if (cls == null) continue;
-            try {
-                XposedHelpers.findAndHookMethod(cls, "onGetRoot",
-                        String.class, int.class, Bundle.class, new XC_MethodHook() {
-                            @Override protected void beforeHookedMethod(MethodHookParam p) {
-                                // Make the app's own validation see Android Auto as the caller.
-                                if (!GEARHEAD.equals(p.args[0])) {
-                                    p.args[0] = GEARHEAD;
-                                }
+            Class<?> current = cls;
+            java.lang.reflect.Method method = null;
+            while (current != null && current != Object.class) {
+                try {
+                    method = current.getDeclaredMethod("onGetRoot", String.class, int.class, Bundle.class);
+                    break;
+                } catch (NoSuchMethodException ignored) {
+                    current = current.getSuperclass();
+                }
+            }
+            if (method != null) {
+                try {
+                    XposedBridge.hookMethod(method, new XC_MethodHook() {
+                        @Override protected void beforeHookedMethod(MethodHookParam p) {
+                            // Make the app's own validation see Android Auto as the caller.
+                            if (!GEARHEAD.equals(p.args[0])) {
+                                p.args[0] = GEARHEAD;
                             }
-                        });
-                XposedBridge.log(TAG + ": onGetRoot fallback hooked for " + lp.packageName);
-            } catch (Throwable t) {
-                XposedBridge.log(TAG + ": onGetRoot hook failed for " + lp.packageName + ": " + t);
+                        }
+                    });
+                    XposedBridge.log(TAG + ": onGetRoot fallback hooked for " + lp.packageName);
+                } catch (Throwable t) {
+                    XposedBridge.log(TAG + ": onGetRoot hook failed for " + lp.packageName + ": " + t);
+                }
+            } else {
+                XposedBridge.log(TAG + ": onGetRoot method not found in class hierarchy for " + lp.packageName);
             }
         }
     }
