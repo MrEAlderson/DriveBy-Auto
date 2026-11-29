@@ -216,54 +216,7 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
                 }
             }
         });
-        // DEBUG-TOUCH
-        XposedBridge.hookAllMethods(android.app.Dialog.class, "show", new XC_MethodHook() {
-            @Override protected void afterHookedMethod(MethodHookParam p) {
-                final android.app.Dialog d = (android.app.Dialog) p.thisObject;
-                if (d.getWindow() == null) return;
-                final android.view.View root = d.getWindow().getDecorView();
-                root.postDelayed(new Runnable() { @Override public void run() { dbgDump(root, 0); } }, 12000);
-            }
-        });
-        try {
-            XposedBridge.hookAllMethods(android.view.Window.class, "injectInputEvent", new XC_MethodHook() {
-                @Override protected void beforeHookedMethod(MethodHookParam p) {
-                    android.util.Log.i("AAHook-Touch", "inject " + p.args[0] + " win=" + p.thisObject);
-                }
-            });
-            XposedBridge.hookAllMethods(XposedHelpers.findClass("android.view.ViewRootImpl", lp.classLoader), "dispatchInputEvent", new XC_MethodHook() {
-                @Override protected void beforeHookedMethod(MethodHookParam p) {
-                    android.util.Log.i("AAHook-Touch", "vri.dispatch " + p.args[0]);
-                }
-            });
-            XposedBridge.hookAllMethods(android.view.View.class, "dispatchTouchEvent", new XC_MethodHook() {
-                @Override protected void afterHookedMethod(MethodHookParam p) {
-                    android.view.MotionEvent e = (android.view.MotionEvent) p.args[0];
-                    if (e.getActionMasked() != 0) return;
-                    android.view.View v = (android.view.View) p.thisObject;
-                    String id = "";
-                    try { if (v.getId() > 0) id = v.getResources().getResourceEntryName(v.getId()); } catch (Throwable ignored) { }
-                    android.util.Log.i("AAHook-Touch", "dte " + v.getClass().getName() + " #" + id + " " + v.getWidth() + "x" + v.getHeight()
-                            + " at " + e.getX() + "," + e.getY() + " -> " + p.getResult());
-                }
-            });
-        } catch (Throwable t) { XposedBridge.log(TAG + " debug touch hook: " + t); }
         XposedBridge.log(TAG + ": projection permission + CarUiEntry hooks installed in Maps");
-    }
-
-    private static void dbgDump(android.view.View v, int depth) {
-        if (depth > 30) return;
-        String id = "";
-        try { if (v.getId() > 0) id = v.getResources().getResourceEntryName(v.getId()); } catch (Throwable ignored) { }
-        int[] loc = new int[2]; v.getLocationInWindow(loc);
-        android.util.Log.i("AAHook-Views", new String(new char[depth]).replace(" ", " ") + (v.getVisibility() == 0 ? "V " : "G ")
-                + v.getClass().getName() + " #" + id + " @" + loc[0] + "," + loc[1] + " " + v.getWidth() + "x" + v.getHeight()
-                + " pad=" + v.getPaddingLeft() + "," + v.getPaddingTop() + "," + v.getPaddingRight() + "," + v.getPaddingBottom()
-                + " a=" + v.getAlpha() + (v.isLayoutRequested() ? " LR" : ""));
-        if (v instanceof android.view.ViewGroup) {
-            android.view.ViewGroup g = (android.view.ViewGroup) v;
-            for (int i = 0; i < g.getChildCount(); i++) dbgDump(g.getChildAt(i), depth + 1);
-        }
     }
 
     /** True if [uid]'s packages include our app. Resolved via the live Context and cached. */
@@ -336,18 +289,22 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
         hookFlagsOverload(apm, lp.classLoader, "getApplicationInfo", "ApplicationInfoFlags");
         hookFlagsOverload(apm, lp.classLoader, "getPackageUid", "PackageInfoFlags");
 
-        // getPackagesForUid(int): add gearhead wherever our uid appears.
+        // getPackagesForUid(int): report our uid AS gearhead. We replace our own package name with
+        // gearhead rather than just adding it, so callers that resolve our uid to a package (e.g. a
+        // media app's per-request browse identity) see Android Auto, not us — otherwise the first
+        // allow-list check (by the connect package name) passes but a later one (by resolved uid)
+        // rejects "de.marcely.testauto".
         hook(apm, "getPackagesForUid", int.class, new XC_MethodHook() {
             @Override protected void afterHookedMethod(MethodHookParam p) {
                 String[] pkgs = (String[]) p.getResult();
-                if (pkgs == null) return;
-                if (contains(pkgs, OUR_APP)) ourUidCache = (Integer) p.args[0];
-                if (contains(pkgs, OUR_APP) && !contains(pkgs, GEARHEAD)) {
-                    String[] out = new String[pkgs.length + 1];
-                    out[0] = GEARHEAD;
-                    System.arraycopy(pkgs, 0, out, 1, pkgs.length);
-                    p.setResult(out);
+                if (pkgs == null || !contains(pkgs, OUR_APP)) return;
+                ourUidCache = (Integer) p.args[0];
+                java.util.List<String> out = new java.util.ArrayList<>(pkgs.length + 1);
+                out.add(GEARHEAD);
+                for (String pkg : pkgs) {
+                    if (!OUR_APP.equals(pkg) && !GEARHEAD.equals(pkg)) out.add(pkg);
                 }
+                p.setResult(out.toArray(new String[0]));
             }
         });
 
@@ -368,7 +325,6 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
             }
         });
 
-        AaCertificate.installDigestHooks();
         XposedBridge.log(TAG + ": identity spoof installed in " + lp.packageName);
     }
 

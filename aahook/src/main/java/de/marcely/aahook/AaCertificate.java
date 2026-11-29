@@ -5,66 +5,72 @@ import android.content.pm.Signature;
 import android.content.pm.SigningInfo;
 
 import java.lang.reflect.Field;
-import java.security.MessageDigest;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.Map;
-import java.util.WeakHashMap;
+import java.util.Base64;
 
-import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
 
 /**
  * Gives the fabricated Android Auto package Android Auto's own certificate identity.
  *
- * Some car apps (e.g. YouTube Music) only accept Android Auto's release key (SHA-256 fdb00c43…),
- * not Google's general first-party key our donor package carries. We don't have that certificate,
- * so the fabricated package gets a unique marker certificate instead, and SHA-256 digests of
- * exactly that marker report Android Auto's real certificate hash. Digests of anything else —
- * including Google Play services' real certificate — are untouched.
+ * Car apps allow-list their car host by its signing certificate: YouTube Music, Spotify and the
+ * Car App Library host validator only accept Android Auto's own release key (SHA-256 fdb00c43…),
+ * not the general Google first-party key our donor package carries — and some of them re-parse the
+ * certificate as X.509 and hash its re-encoding, which a synthetic marker could never satisfy. So
+ * the fabricated package is given Android Auto's real, public signing certificate (below), taken
+ * from a genuine, Google-signed Android Auto APK. It is a public certificate, not a secret.
  */
 final class AaCertificate {
-    private static final byte[] MARKER = "de.marcely.aahook:android-auto-certificate".getBytes();
-    private static final byte[] AA_SHA256 = hex("fdb00c43dbde8b51cb312aa81d3b5fa17713adb94b28f598d77f8eb89daceedf");
 
-    /** Digest instances that were fed the marker, awaiting digest(). */
-    private static final Map<MessageDigest, Boolean> fedMarker = Collections.synchronizedMap(new WeakHashMap<>());
-    private static boolean installed;
+    /**
+     * DER of Android Auto's release signing certificate (CN=gearhead, O=Google Inc.; self-signed,
+     * valid 2014–2041; SHA-256 fdb00c43dbde8b51cb312aa81d3b5fa17713adb94b28f598d77f8eb89daceedf).
+     * Extracted from a genuine Android Auto APK. Public certificate, carries no private key.
+     */
+    private static final byte[] AA_CERT = Base64.getDecoder().decode(
+        "MIIDvTCCAqWgAwIBAgIJAMePnkuTQTAGMA0GCSqGSIb3DQEBBQUAMHUxCzAJBgNVBAYTAlVTMRMwEQYD" +
+        "VQQIDApDYWxpZm9ybmlhMRYwFAYDVQQHDA1Nb3VudGFpbiBWaWV3MRQwEgYDVQQKDAtHb29nbGUgSW5j" +
+        "LjEQMA4GA1UECwwHQW5kcm9pZDERMA8GA1UEAwwIZ2VhcmhlYWQwHhcNMTQwNTI3MjMwNTM0WhcNNDEx" +
+        "MDEyMjMwNTM0WjB1MQswCQYDVQQGEwJVUzETMBEGA1UECAwKQ2FsaWZvcm5pYTEWMBQGA1UEBwwNTW91" +
+        "bnRhaW4gVmlldzEUMBIGA1UECgwLR29vZ2xlIEluYy4xEDAOBgNVBAsMB0FuZHJvaWQxETAPBgNVBAMM" +
+        "CGdlYXJoZWFkMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA050XDkNIsVRMX2wTvVplpCu4" +
+        "OtnyNK2v5B7PS+DggmH2yuZiwpTurdKDQ9R9UzxH9U4lsC+mIxXkiBYKIWNVgMtiTgxkEy7cgWvdYHgN" +
+        "YpFu8IxZKYDyXes+02pfvpu63MIBD/PnvVFipo1oUrbfetj+mroEpjnA71gUS0Ok+H6XWWsmb8xFHQVM" +
+        "oZWEIzsUJ2nhm8EcnPkAPfNZAG++XLPROoRQCaswyYsd42JuYAP3CwZuhDcUbMWmk7rBi9BVQ8gmkrbw" +
+        "qo94A7qStLUp3NyCmlKSWHaZ05SspEPwsfctka0oXG5bhgT667EMCzQ+YsFN1oJRL7Qq+mMQjFJs3wID" +
+        "AQABo1AwTjAdBgNVHQ4EFgQUGvBfYNeu6JSJUnJZCiaBGsnXztswHwYDVR0jBBgwFoAUGvBfYNeu6JSJ" +
+        "UnJZCiaBGsnXztswDAYDVR0TBAUwAwEB/zANBgkqhkiG9w0BAQUFAAOCAQEAlGsDY0EPu3NBSH5k6iw/" +
+        "wJh9e3xMwS17ErKGlhyWogxJMzLjAN6g0aCPHxB40IQC+8qAl+RL7VQx6oxttf0m31yUGQPcNYbt2CxB" +
+        "TCAr885oLK5t2TAi5tQzhd6ZEYihWSUWUd/X8BQRouxboss9QbBA/iIx0OpDaxiAcq7Cb67TheXZDxGu" +
+        "Q8fmHYbLx84pEvm3DQOB/LIMkkpQSfEC1f+oP1zB3urPU/dSvED/LCgOdrpxZ5di7SwSyue+Vq/TZQy3" +
+        "4tPygEzD2d8hFlh/yfhWkMizOeIXcayVAQdNn5zpBkuay1skGOjQQ5kTbDcDzigO2R2rqn6HCd9l5Z0W" +
+        "IQ==");
 
     private AaCertificate() {}
 
     /**
-     * Replaces the certificates of a (cloned) PackageInfo with the marker — only when the lookup
-     * comes from Car App Library host validation. Other checks (e.g. media library allowlists)
-     * keep seeing the Google donor certificate they accept.
+     * Replaces the certificates of a (cloned) PackageInfo with Android Auto's real certificate, so
+     * every signer the caller inspects — PackageInfo.signatures and SigningInfo's current signers
+     * and history — reports Android Auto's identity (hash and X.509 re-encoding alike).
      */
     static void apply(PackageInfo pi) {
-        if (!fromCarAppLibrary()) return;
         try {
-            if (pi.signatures != null) for (Signature s : pi.signatures) mark(s);
+            if (pi.signatures != null) for (Signature s : pi.signatures) setAaCert(s);
             SigningInfo si = pi.signingInfo;
             if (si != null) {
                 Signature[] signers = si.getApkContentsSigners();
-                if (signers != null) for (Signature s : signers) mark(s);
+                if (signers != null) for (Signature s : signers) setAaCert(s);
                 Signature[] history = si.getSigningCertificateHistory();
-                if (history != null) for (Signature s : history) mark(s);
+                if (history != null) for (Signature s : history) setAaCert(s);
             }
         } catch (Throwable t) {
-            XposedBridge.log("AAHook: could not mark certificate: " + t);
+            XposedBridge.log("AAHook: could not set certificate: " + t);
         }
     }
 
-    private static boolean fromCarAppLibrary() {
-        for (StackTraceElement e : Thread.currentThread().getStackTrace()) {
-            if (e.getClassName().startsWith("androidx.car.app.")) return true;
-        }
-        return false;
-    }
-
-    private static void mark(Signature s) throws Exception {
+    private static void setAaCert(Signature s) throws Exception {
         Field f = Signature.class.getDeclaredField("mSignature");
         f.setAccessible(true);
-        f.set(s, MARKER.clone());
+        f.set(s, AA_CERT.clone());
         // Drop cached hash / string forms of the old certificate.
         for (String name : new String[]{"mHaveHashCode", "mStringRef"}) {
             try {
@@ -74,45 +80,5 @@ final class AaCertificate {
             } catch (NoSuchFieldException ignored) {
             }
         }
-    }
-
-    /** Hooks SHA-256 so the marker certificate hashes to Android Auto's certificate digest. */
-    static synchronized void installDigestHooks() {
-        if (installed) return;
-        installed = true;
-        XposedBridge.hookAllMethods(MessageDigest.class, "update", new XC_MethodHook() {
-            @Override protected void beforeHookedMethod(MethodHookParam p) {
-                if (p.args.length >= 1 && p.args[0] instanceof byte[]) {
-                    byte[] in = (byte[]) p.args[0];
-                    boolean whole = p.args.length == 1 || ((Integer) p.args[1] == 0 && (Integer) p.args[2] == in.length);
-                    if (whole && Arrays.equals(in, MARKER) && isSha256(p.thisObject)) {
-                        fedMarker.put((MessageDigest) p.thisObject, Boolean.TRUE);
-                    }
-                }
-            }
-        });
-        XposedBridge.hookAllMethods(MessageDigest.class, "digest", new XC_MethodHook() {
-            @Override protected void beforeHookedMethod(MethodHookParam p) {
-                MessageDigest md = (MessageDigest) p.thisObject;
-                if (!isSha256(md)) return;
-                boolean oneShot = p.args.length == 1 && p.args[0] instanceof byte[];
-                if ((oneShot && Arrays.equals((byte[]) p.args[0], MARKER))
-                        || (p.args.length == 0 && fedMarker.remove(md) != null)) {
-                    md.reset();
-                    p.setResult(AA_SHA256.clone());
-                }
-            }
-        });
-    }
-
-    private static boolean isSha256(Object md) {
-        String a = ((MessageDigest) md).getAlgorithm();
-        return a != null && a.replace("-", "").equalsIgnoreCase("SHA256");
-    }
-
-    private static byte[] hex(String s) {
-        byte[] out = new byte[s.length() / 2];
-        for (int i = 0; i < out.length; i++) out[i] = (byte) Integer.parseInt(s.substring(2 * i, 2 * i + 2), 16);
-        return out;
     }
 }

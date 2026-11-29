@@ -10,3 +10,7 @@
 #-keepclassmembers class fqcn.of.javascript.interface.for.webview {
 #   public *;
 #}
+
+# With packageScope (build.gradle.kts), R8 moves renamed library classes out of their package while
+# package-private parents stay behind: IllegalAccessError at app start. Shrinking alone is fine.
+-dontobfuscate

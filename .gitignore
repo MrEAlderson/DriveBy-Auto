@@ -19,3 +19,6 @@ local.properties
 /aahook/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/
 /carstub/build/
 /carstub/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/
+# Output of Studio's "Generate Signed APK"; aahook ships inside :app
+/aahook/debug/
+/aahook/release/
