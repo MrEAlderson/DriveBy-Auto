@@ -23,7 +23,8 @@
             android:layout_height="match_parent"
             android:visibility="gone" />
 
-        <FrameLayout
+        <!-- Swiping down goes one screen back (queue, Jam, playback…). -->
+        <de.marcely.testauto.SwipeDismissLayout
             android:id="@+id/template_host"
             android:layout_width="match_parent"
             android:layout_height="match_parent" />

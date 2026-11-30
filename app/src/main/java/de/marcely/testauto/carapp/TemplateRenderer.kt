@@ -43,6 +43,8 @@ import androidx.car.app.model.Action
 import androidx.car.app.model.ActionStrip
 import androidx.car.app.model.CarColor
 import androidx.car.app.model.CarIcon
+import androidx.car.app.model.Banner
+import androidx.car.app.model.BannerElement
 import androidx.car.app.model.CarText
 import androidx.car.app.model.GridItem
 import androidx.car.app.model.GridTemplate
@@ -107,6 +109,10 @@ class TemplateRenderer(
         fun playbackView(template: PlaybackPanel.TemplateSpec): View?
         /** The standard "now playing" action: show the playback view. */
         fun showPlayback()
+        /** A tap on the tab [contentId]; [tellApp] reports it to the app. */
+        fun selectTab(contentId: String, tellApp: () -> Unit)
+        /** What a tap on a header title does: something only for the app's own name. */
+        fun titleClick(title: CharSequence): (() -> Unit)?
         /** Whether the app's media session has something to show / is playing. */
         fun hasMedia(): Boolean
         fun isPlaying(): Boolean
@@ -333,17 +339,20 @@ class TemplateRenderer(
         }
     }
 
+    @OptIn(ExperimentalCarApi::class)
     private fun tabs(t: TabTemplate): View {
         val res = ctx.resources
+        val bottom = CarRail.Settings.tabsAtBottom(ctx)
         val bar = toolbar().apply {
             layoutParams = lp(-1, res.getDimensionPixelSize(R.dimen.app_bar_height))
             setPaddingRelative(res.getDimensionPixelSize(R.dimen.app_bar_start), 0, res.getDimensionPixelSize(R.dimen.app_bar_end), 0)
             // Newer apps may leave the header action out; the getter then throws.
             val start = runCatching { t.headerAction }.getOrNull() ?: Action.APP_ICON
-            if (start.type == Action.TYPE_APP_ICON) addView(FrameLayout(ctx).apply {
+            // A bottom bar is for the tabs: no app icon among them.
+            if (start.type == Action.TYPE_APP_ICON) { if (!bottom) addView(FrameLayout(ctx).apply {
                 val size = res.getDimensionPixelSize(R.dimen.app_header_icon)
                 addView(SquareImageView(ctx).apply { circle = true; setImageBitmap(appIcon) }, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
-            }, lp(px(56), px(56))) else addView(headerActionView(start))
+            }, lp(px(56), px(56))) } else addView(headerActionView(start))
             val strip = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
             val iconsOnly = CarRail.Settings.tabsIconsOnly(ctx)
             for (tab in t.tabs) {
@@ -353,15 +362,27 @@ class TemplateRenderer(
                         tab.icon.tint?.let { tint -> it.imageTintList = ColorStateList.valueOf(CarModel.color(tint)) }
                         CarModel.icon(it, tab.icon, appIcon)
                     }) {
-                    if (!selected) t.tabCallbackDelegate.sendTabSelected(tab.contentId, callbacks.done())
+                    if (!selected) callbacks.selectTab(tab.contentId) {
+                        t.tabCallbackDelegate.sendTabSelected(tab.contentId, callbacks.done())
+                    }
                 }
             }
             addView(strip, lp(0, -1, 1f).apply { marginStart = res.getDimensionPixelSize(R.dimen.tabs_margin) })
+            // Car API 9: a button of the app's own at the end of the tab bar.
+            t.endAction?.let { action ->
+                // Beside the tabs, a button with an icon does without its label.
+                val button = if (action.icon != null && action.type == Action.TYPE_CUSTOM) iconButton(0, action.icon) { actionClick(action) }
+                    else actionView(action, toolbar = true)
+                button.contentDescription = CarModel.text(ctx, action.title)
+                if (!action.isEnabled) { button.isEnabled = false; button.alpha = 0.4f }
+                addView(button, (button.layoutParams as? LinearLayout.LayoutParams ?: lp(-2, -2))
+                    .apply { marginStart = px(4) })
+            }
         }
-        return page(bar) {
-            if (t.isLoading) return@page spinner()
+        val body = {
+            if (t.isLoading) spinner()
             // Tab content templates carry no header of their own; render their body only.
-            when (val inner = t.tabContents.template) {
+            else when (val inner = t.tabContents.template) {
                 is ListTemplate -> (list(inner) as ViewGroup).let { stripHeader(it) }
                 is GridTemplate -> (grid(inner) as ViewGroup).let { stripHeader(it) }
                 is MessageTemplate -> (message(inner) as ViewGroup).let { stripHeader(it) }
@@ -369,6 +390,15 @@ class TemplateRenderer(
                 else -> render(inner)
             }
         }
+        if (!bottom) return page(bar, body = body)
+        val barHeight = bar.layoutParams.height
+        val barWithDivider = column().apply {
+            addView(View(ctx).apply { setBackgroundColor(ctx.getColor(R.color.car_divider)) }, lp(-1, px(1)))
+            addView(bar, lp(-1, barHeight))
+            layoutParams = lp(-1, barHeight + px(1))
+        }
+        // With nothing above them, the entries keep a little off the top edge.
+        return page(barWithDivider, atBottom = true) { body().apply { setPadding(paddingLeft, px(12), paddingRight, paddingBottom) } }
     }
 
     private fun signIn(t: SignInTemplate): View = page(header(null, t.title, t.headerAction, t.actionStrip)) {
@@ -484,6 +514,7 @@ class TemplateRenderer(
         val panel = callbacks.playbackView(PlaybackPanel.TemplateSpec(
             title = CarModel.text(ctx, t.header?.title),
             actions = actions,
+            banner = t.banner?.let { banner(it) },
             accent = style?.mediaAccentColor?.let { CarModel.color(it) },
             cap = when (style?.progressBarStrokeCap) {
                 StrokeCap.ROUND -> MediaProgressDrawable.Cap.ROUND
@@ -494,6 +525,43 @@ class TemplateRenderer(
         (panel.parent as? ViewGroup)?.removeView(panel)
         panel.visibility = View.VISIBLE
         return FrameLayout(ctx).apply { addView(panel, FrameLayout.LayoutParams(-1, -1)) }
+    }
+
+    /** Car API 9's banner: a card with a title, and images or buttons around and below it. */
+    @OptIn(ExperimentalCarApi::class)
+    private fun banner(b: Banner): View {
+        fun element(e: BannerElement): View? = if (e.type == BannerElement.TYPE_ACTION) e.action?.let { actionView(it, toolbar = true) }
+        else e.image?.let { image ->
+            SquareImageView(ctx).apply {
+                cornerRadius = px(8).toFloat()
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                CarModel.icon(this, image, appIcon)
+                layoutParams = lp(px(48), px(48))
+            }
+        }
+        val card = column().apply {
+            background = ctx.getDrawable(R.drawable.bg_card_panel)
+            setPadding(px(16), px(10), px(12), px(10))
+        }
+        val line = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = px(56)
+        }
+        b.leadingElement?.let { e -> element(e)?.let { v ->
+            line.addView(v, (v.layoutParams as? LinearLayout.LayoutParams ?: lp(-2, -2)).apply { marginEnd = px(14) })
+        } }
+        val texts = column()
+        CarModel.text(ctx, b.title)?.let { texts.addView(textView(it, 19f, white).apply { maxLines = 2 }) }
+        CarModel.text(ctx, b.subtitle)?.let { texts.addView(textView(it, 15f, text2).apply { maxLines = 2 }) }
+        line.addView(texts, lp(0, -2, 1f))
+        b.trailingElements.forEach { e -> element(e)?.let { v ->
+            line.addView(v, (v.layoutParams as? LinearLayout.LayoutParams ?: lp(-2, -2)).apply { marginStart = px(10) })
+        } }
+        card.addView(line, lp(-1, -2))
+        if (b.belowActions.isNotEmpty()) card.addView(actionButtons(b.belowActions, center = false).apply { setPadding(0, px(8), 0, 0) })
+        b.onClickDelegate?.let { click -> card.setOnClickListener { click.sendClick(callbacks.done()) } }
+        return card
     }
 
     private fun qrCode(text: String, size: Int): Bitmap {
@@ -593,13 +661,13 @@ class TemplateRenderer(
             col.addView(emptyText(CarModel.text(ctx, list.noItemsMessage)))
             return col
         }
-        items.forEachIndexed { i, item ->
-            col.addView(when (item) {
+        addProgressively(col, items, FIRST_ROWS) { i, item ->
+            when (item) {
                 is Row -> row(item, list, i)
                 is ConversationItem -> conversation(item)
                 is GridItem -> gridItem(item, false)
                 else -> textView(item.toString(), 14f, text2)
-            })
+            }
         }
         notifyVisible(list, items.size)
         return col
@@ -733,13 +801,40 @@ class TemplateRenderer(
         val availDp = (ctx.resources.displayMetrics.widthPixels - railWidth()) / dp - 32
         val cols = max(2, (availDp / minCell).toInt())
         val body = column()
-        items.chunked(cols).forEach { rowItems ->
-            val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-            rowItems.forEach { row.addView(gridItem(it, circle), lp(0, -2, 1f)) }
-            repeat(cols - rowItems.size) { row.addView(View(ctx), lp(0, 0, 1f)) }
-            body.addView(row)
+        addProgressively(body, items.chunked(cols), FIRST_GRID_ROWS) { _, rowItems ->
+            LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                rowItems.forEach { addView(gridItem(it, circle), lp(0, -2, 1f)) }
+                repeat(cols - rowItems.size) { addView(View(ctx), lp(0, 0, 1f)) }
+            }
         }
         return body
+    }
+
+    /** Build whole lists at once: wanted when a scroll position is about to be restored. */
+    var complete = false
+
+    /**
+     * Fills [parent] with a view per item. Only the first [first] are built right away, so that a
+     * long list (a queue) shows without delay; the rest follow, a few at a time, once it is in.
+     */
+    private fun <T> addProgressively(parent: LinearLayout, items: List<T>, first: Int, view: (Int, T) -> View) {
+        var next = 0
+        fun add(count: Int) {
+            val end = minOf(items.size, next + count)
+            while (next < end) { parent.addView(view(next, items[next])); next++ }
+        }
+        add(if (complete) items.size else first)
+        if (next == items.size) return
+        val compact = compactHeaders
+        parent.postDelayed(object : Runnable {
+            override fun run() {
+                val outer = compactHeaders
+                compactHeaders = compact
+                try { add(first) } finally { compactHeaders = outer }
+                if (next < items.size) parent.post(this)
+            }
+        }, REST_DELAY_MS)
     }
 
     /**
@@ -816,6 +911,7 @@ class TemplateRenderer(
             addView(textView(t, 0f, white).apply {
                 setTextSize(TypedValue.COMPLEX_UNIT_PX, res.getDimension(R.dimen.np_title_text))
                 maxLines = 1
+                t?.let { callbacks.titleClick(it) }?.let { click -> setOnClickListener { click() } }
             }, lp(0, -2, 1f).apply { marginStart = px(if (portrait) 8 else if (start == null) 18 else 30); marginEnd = px(16) })
             end.forEachIndexed { i, a ->
                 val v = if (a.type == Action.TYPE_CUSTOM) {
@@ -944,21 +1040,27 @@ class TemplateRenderer(
         setPadding(px(14), px(14), px(14), px(14))
         if (icon != null) CarModel.icon(this, icon, appIcon, white) else { setImageResource(res); imageTintList = ColorStateList.valueOf(white) }
         setOnClickListener { onClick() }
-        layoutParams = lp(px(56), px(56))
+        val touch = ctx.resources.getDimensionPixelSize(R.dimen.touch)
+        layoutParams = lp(touch, touch)
     }
 
     // ---------------------------------------------------------------- small view helpers
 
-    private fun page(header: View?, body: () -> View) = column().apply {
+    /** A screen: its [header] (or bottom tab bar, with [atBottom]) and the [body] taking the rest. */
+    private fun page(header: View?, atBottom: Boolean = false, body: () -> View) = column().apply {
         header?.let { it.tag = HEADER_TAG; addView(it, lp(-1, it.layoutParams.height)) }
-        addView(body(), lp(-1, 0, 1f))
+        addView(body(), if (atBottom) 0 else childCount, lp(-1, 0, 1f))
     }
 
-    /** What is below a page's header (the whole view if it has none): the part that fades. */
-    fun body(v: View): View =
-        (v as? ViewGroup)?.takeIf { it.childCount == 2 && it.getChildAt(0).tag == HEADER_TAG }?.getChildAt(1) ?: v
+    /** A page without its header or tab bar (the whole view if it has neither): the part that fades. */
+    fun body(v: View): View {
+        val header = headerOf(v) ?: return v
+        val page = v as ViewGroup
+        return if (page.childCount != 2) v else page.getChildAt(if (page.getChildAt(0) === header) 1 else 0)
+    }
 
-    fun headerOf(v: View): View? = (v as? ViewGroup)?.getChildAt(0)?.takeIf { it.tag == HEADER_TAG }
+    fun headerOf(v: View): View? =
+        (v as? ViewGroup)?.let { page -> (0 until page.childCount).map(page::getChildAt).find { it.tag == HEADER_TAG } }
 
     fun isLoading(v: View) = v.findViewWithTag<View>(LOADING_TAG) != null
 
@@ -1038,5 +1140,9 @@ class TemplateRenderer(
         const val SCROLL_TAG = "car_scroll"
         private const val HEADER_TAG = "car_header"
         private const val LOADING_TAG = "car_loading"
+        private const val FIRST_ROWS = 10
+        private const val FIRST_GRID_ROWS = 4
+        /** After the screen's entrance. */
+        private const val REST_DELAY_MS = 260L
     }
 }

@@ -82,6 +82,13 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     private var subscribedId: String? = null
     /** Last children of the root, so returning to a flat root renders without waiting. */
     private var rootChildren: List<MediaItem>? = null
+    /** Pages seen before, shown at once when returned to while the app is asked again. */
+    private val pages = object : LinkedHashMap<String, List<MediaItem>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<MediaItem>>?) = size > KEPT_PAGES
+    }
+    private val scrollStates = HashMap<String, android.os.Parcelable>()
+    /** The browse page whose rows are in the list, if it is one. */
+    private var shownPage: String? = null
     private var mode = Mode.BROWSE
     private var searchSupported = false
     /** The submitted query whose results are showing (Mode.SEARCH) and those results. */
@@ -106,7 +113,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     private lateinit var nowPlayingEq: EqualizerView
     private lateinit var tabBar: LinearLayout
     private lateinit var bottomTabs: LinearLayout
-    /** Tabs sit in [bottomTabs] instead of the app bar (portrait, sidebar off). */
+    /** Tabs sit in [bottomTabs] instead of the app bar (portrait, unless set to the top). */
     private var tabsAtBottom = false
     private lateinit var mediaArea: View
     private lateinit var pageColumn: View
@@ -175,8 +182,11 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
 
     // ---------------------------------------------------------------- lifecycle
 
+    private var createdWith: Any? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         CarRail.Settings.applyTheme(this)
+        createdWith = CarRail.Settings.creationSettings(this)
         super.onCreate(savedInstanceState)
         val resolved = MediaApp.fromIntent(this, intent)
         if (resolved == null) {
@@ -206,9 +216,13 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     override fun onStart() {
         super.onStart()
         if (!::conn.isInitialized) return
+        if (createdWith != CarRail.Settings.creationSettings(this)) {
+            recreate()
+            return
+        }
         refreshIdentity()
         rail.refresh()
-        // The sidebar may have been switched on or off in the settings meanwhile.
+        // The tabs may have been moved in the settings meanwhile.
         if (placeTabs()) bindTabs()
         updateMediaArea(playback.isVisible)
         conn.start()
@@ -241,19 +255,28 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         (tabBar.layoutParams as? LinearLayout.LayoutParams)?.takeIf { !tabsAtBottom }?.marginStart = resources.getDimensionPixelSize(R.dimen.tabs_margin)
         headerTitle.setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.np_title_text))
         applyContentPadding()
+        applyButtonSizes()
         placeTabs()
         bindTabs()
         updatePaging()
         if (alphaOverlay.isVisible) content.post { showAlphaJump() }
     }
 
+    /** The buttons the layout sizes, again: values-port has larger ones. */
+    private fun applyButtonSizes() {
+        fun size(v: View, px: Int) { v.layoutParams = v.layoutParams.apply { width = px; height = px } }
+        val touch = resources.getDimensionPixelSize(R.dimen.touch)
+        listOf(btnBack, btnApp, btnPageUp, btnPageDown).forEach { size(it, touch) }
+        val fab = resources.getDimensionPixelSize(R.dimen.fab_size)
+        listOf(btnSearch, btnNowPlaying, btnAlphaFab).forEach { size(it, fab) }
+    }
+
     /**
-     * Portrait with the sidebar off: the tabs become a bottom bar; otherwise they live in the app
-     * bar after the title. Returns true if they moved.
+     * Portrait: the tabs become a bottom bar (unless the settings keep them on top); otherwise they
+     * live in the app bar after the title. Returns true if they moved.
      */
     private fun placeTabs(): Boolean {
-        val portrait = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
-        val bottom = portrait && !CarRail.Settings.showRail(this)
+        val bottom = CarRail.Settings.tabsAtBottom(this)
         if (bottom == tabsAtBottom && tabBar.parent != null) return false
         tabsAtBottom = bottom
         (tabBar.parent as? android.view.ViewGroup)?.removeView(tabBar)
@@ -400,12 +423,29 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         content.adapter = adapter
         content.addItemDecoration(adapter.Divider(this))
         content.setHasFixedSize(true)
+        // Changed rows are simply redrawn; the stock animator would cross-fade (flicker) them.
+        content.itemAnimator = null
         content.addOnLayoutChangeListener { v, l, _, r, _, ol, _, or, _ ->
             if (r - l != or - ol) {
                 val min = resources.getDimensionPixelSize(R.dimen.grid_cell_min)
                 val span = max(2, (v.width - v.paddingLeft - v.paddingRight) / min)
                 // Changing it inside this layout pass would not take effect until the next one.
                 if (span != grid.spanCount) v.post { grid.spanCount = span }
+            }
+        }
+
+        findViewById<SwipeDismissLayout>(R.id.browse_swipe).apply {
+            val page = findViewById<View>(R.id.browse)
+            target = { page }
+            canDismiss = { mode == Mode.QUEUE && !searchBar.isVisible && !alphaOverlay.isVisible && sortedBase == null }
+            onDismiss = {
+                flingAway(page) {
+                    goBack()
+                    page.translationY = 0f
+                    // What comes next may be the playback view rising over it, or the page itself.
+                    page.alpha = 0f
+                    page.animate().alpha(1f).setStartDelay(0).setDuration(FADE_IN_MS).start()
+                }
             }
         }
 
@@ -459,6 +499,8 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     override fun onBrowseUnavailable() {
         rootId = null
         rootChildren = null
+        pages.clear()
+        scrollStates.clear()
         tabs = emptyList()
         hasMoreTab = false
         overflow = emptyList()
@@ -543,6 +585,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         override fun onChildrenLoaded(parentId: String, children: MutableList<MediaItem>) {
             val page = stack.lastOrNull() ?: return
             if (parentId != page.id || mode != Mode.BROWSE) return
+            pages[parentId] = children.toList()
             renderPage(page, children)
         }
 
@@ -560,6 +603,13 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
             // Was on "More", which has since become the Settings shortcut.
             selectTab(0, force = true)
             return
+        }
+        // A tap on the current tab leads back to its top.
+        if (!force && index == selectedTab) {
+            tabs.getOrNull(index)?.mediaId?.let {
+                scrollStates.remove(it)
+                if (shownPage == it) shownPage = null
+            }
         }
         selectedTab = index
         preSearchRows = null
@@ -599,9 +649,9 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         headerTitle.text = page.title
         updateToolbar()
         if (id == MORE_ID) { renderMore(); return }
-        // Back to a flat root: show what we already have at once; the subscription refreshes it.
-        val cachedRoot = rootChildren.takeIf { id == rootId && tabs.isEmpty() }
-        if (cachedRoot != null) renderPage(page, cachedRoot) else showLoading()
+        // Show what we already have at once; the subscription refreshes it.
+        val kept = if (id == rootId && tabs.isEmpty()) rootChildren else pages[id]
+        if (kept != null) renderPage(page, kept) else showLoading()
         // Apps don't answer a repeated subscription to the same id: drop it so the page reloads.
         if (subscribedId == id && id != rootId) conn.unsubscribe(id)
         subscribedId = id
@@ -615,7 +665,12 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
             showMessage(getString(R.string.empty))
             return
         }
-        showContent(BrowseAdapter.buildRows(children, page.style))
+        // Returning to a page (or its tab) finds it where it was left.
+        val returning = pendingTransition == 0 || pendingTransition == -1
+        val entering = pendingTransition != null
+        showContent(BrowseAdapter.buildRows(children, page.style), scrollToTop = entering || shownPage != page.id)
+        if (returning && sortedBase == null) scrollStates[page.id]?.let { grid.onRestoreInstanceState(it) }
+        shownPage = page.id
     }
 
     /** Android Auto's "More" tab: the root items that got no tab of their own, then Settings. */
@@ -644,7 +699,8 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         return b
     }
 
-    private fun hasSettings() = settingsIntent != null || app.settingsService != null
+    private fun hasSettings() = CarRail.Settings.showSettingsTab(this) &&
+        (settingsIntent != null || app.settingsService != null)
 
     private fun openSettings() {
         val own = MediaApp.settingsOf(app)
@@ -739,6 +795,13 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
             !deep && (tabCount() == 0 || tabsAtBottom) -> if (showTitle) app.label else ""
             else -> stack.lastOrNull()?.title ?: if (showTitle) app.label else ""
         }
+        // The app's name opens the switcher, like its icon.
+        if (!deep && showTitle && headerTitle.isVisible && CarRail.Settings.appSwitcher(this)) {
+            headerTitle.setOnClickListener { rail.showLauncher(mediaOnly = true) }
+        } else {
+            headerTitle.setOnClickListener(null)
+            headerTitle.isClickable = false
+        }
         // Android Auto hides its floating buttons while the search bar or the letter keys are up.
         fabs.isVisible = !searching && !picking
         btnSearch.isVisible = searchSupported && !searching
@@ -810,7 +873,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         btnAlphaFab.isVisible = long && isNarrow() && jump
         // Room to scroll the last row clear of the floating buttons (a third one when A-Z is there).
         val d = resources.displayMetrics.density
-        val bottom = (180 * d).toInt() + if (btnAlphaFab.isVisible) resources.getDimensionPixelSize(R.dimen.fab_size) + (17 * d).toInt() else 0
+        val bottom = (52 * d).toInt() + 2 * resources.getDimensionPixelSize(R.dimen.fab_size) + if (btnAlphaFab.isVisible) resources.getDimensionPixelSize(R.dimen.fab_size) + (17 * d).toInt() else 0
         val start = ((if (isNarrow()) 8 else if (column) 21 else 16) * d).toInt()
         if (content.paddingBottom != bottom || content.paddingStart != start) content.setPaddingRelative(start, content.paddingTop, content.paddingEnd, bottom)
         btnPageUp.isEnabled = up
@@ -1067,14 +1130,13 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     /** What the queue page was last drawn from. */
     private var queueShown: Any? = null
 
-    private fun queueKey(): Any = Triple(
-        state?.activeQueueItemId, isPlaying(),
-        conn.controller?.queue.orEmpty().map { it.queueId to it.description.title?.toString() },
-    )
+    private fun queueKey(queue: List<android.support.v4.media.session.MediaSessionCompat.QueueItem> = conn.controller?.queue.orEmpty()): Any =
+        Triple(state?.activeQueueItemId, isPlaying(), queue.map { it.queueId to it.description.title?.toString() })
 
     private fun showQueue() {
-        queueShown = queueKey()
+        // Fetched from the media app each time it is asked for: once is enough.
         val queue = conn.controller?.queue.orEmpty()
+        queueShown = queueKey(queue)
         setNowPlayingVisible(false)
         if (mode != Mode.QUEUE) pendingTransition = 1
         mode = Mode.QUEUE
@@ -1220,8 +1282,10 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
             return
         }
         if (sortedBase != null) { sortedBase = null; sortedKey = null; sortedScroll = null; updateToolbar() }
-        adapter.submit(rows)
-        if (scrollToTop) content.scrollToPosition(0)
+        else shownPage?.let { id -> grid.onSaveInstanceState()?.let { scrollStates[id] = it } }
+        shownPage = null
+        val changed = adapter.submit(rows)
+        if (scrollToTop && (changed || pendingTransition != null)) content.scrollToPosition(0)
         content.post { updatePaging() }
         if (!animate) pendingTransition = null
         pendingTransition?.let { dir ->
@@ -1267,6 +1331,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         const val KEY_SETTINGS_INTENT = "androidx.media.BrowserRoot.Extras.APPLICATION_PREFERENCES_USING_CAR_APP_LIBRARY_INTENT"
         const val AUTO_OPEN_WINDOW_MS = 5000L
         const val BANNER_MS = 5000L
+        const val KEPT_PAGES = 24
         const val FADE_OUT_MS = 70L
         const val FADE_IN_MS = 150L
         const val PUSH_MS = 220L

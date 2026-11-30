@@ -56,7 +56,7 @@ class PlaybackPanel(
         fun onQueueClicked()
         /** Whether swiping the view down may close it now. */
         fun canSwipeClose(): Boolean
-        /** Swiped down far enough: close it ([setVisible] or [slideOut] carry on from there). */
+        /** Swiped down far enough: close it ([setVisible] carries on from there). */
         fun onSwipeClosed()
     }
 
@@ -71,6 +71,7 @@ class PlaybackPanel(
     }
 
     private val res = ctx.resources
+    private var appLabel: CharSequence = ""
     private val d = res.displayMetrics.density
     private val emphasized = PathInterpolator(0.05f, 0.7f, 0.1f, 1f)
 
@@ -91,6 +92,7 @@ class PlaybackPanel(
     private val controls: LinearLayout = root.findViewById(R.id.np_controls)
     private val overflow: LinearLayout = root.findViewById(R.id.np_overflow)
     private val topBar: View = root.findViewById(R.id.np_top_bar)
+    private val bannerHost: FrameLayout = root.findViewById(R.id.np_banner)
     private val body: FrameLayout = root.findViewById(R.id.np_body)
     private val column: LinearLayout = root.findViewById(R.id.np_column)
     private val seekRow: LinearLayout = root.findViewById(R.id.np_seek_row)
@@ -135,6 +137,7 @@ class PlaybackPanel(
         setupArtSwipe()
         (root as SwipeDismissLayout).apply {
             canDismiss = callbacks::canSwipeClose
+            // Closing is animated from wherever the drag left it ([setVisible]).
             onDismiss = callbacks::onSwipeClosed
         }
         // Re-plan the custom action slots when the row's width changes (rotation, split screen).
@@ -172,7 +175,15 @@ class PlaybackPanel(
         // doesn't re-inflate this view.
         topBar.layoutParams = topBar.layoutParams.apply { height = res.getDimensionPixelSize(R.dimen.np_bar_height) }
         topBar.setPaddingRelative(topBar.paddingStart, 0, res.getDimensionPixelSize(R.dimen.np_bar_end), 0)
+        val touch = res.getDimensionPixelSize(R.dimen.touch)
         val source = root.findViewById<View>(R.id.np_source)
+        for (button in listOf(source, root.findViewById(R.id.np_browse))) {
+            button.layoutParams = button.layoutParams.apply { width = touch; height = touch }
+        }
+        val controlsGap = res.getDimensionPixelSize(R.dimen.np_controls_gap)
+        for (row in listOf(actionsRow, controls)) {
+            row.layoutParams = (row.layoutParams as LinearLayout.LayoutParams).apply { topMargin = controlsGap }
+        }
         source.layoutParams = (source.layoutParams as LinearLayout.LayoutParams).apply { marginStart = res.getDimensionPixelSize(R.dimen.np_source_margin) }
         headerTitle.layoutParams = (headerTitle.layoutParams as LinearLayout.LayoutParams).apply { marginStart = res.getDimensionPixelSize(R.dimen.np_header_title_margin) }
         headerTitle.setTextSize(TypedValue.COMPLEX_UNIT_PX, res.getDimension(R.dimen.np_title_text))
@@ -181,7 +192,8 @@ class PlaybackPanel(
         pos.setTextSize(TypedValue.COMPLEX_UNIT_PX, res.getDimension(R.dimen.np_time_text))
         dur.setTextSize(TypedValue.COMPLEX_UNIT_PX, res.getDimension(R.dimen.np_time_text))
         val side = res.getDimensionPixelSize(R.dimen.np_side)
-        column.setPadding(side, column.paddingTop, if (portrait) side else res.getDimensionPixelSize(R.dimen.np_art_margin_end), column.paddingBottom)
+        column.setPadding(side, column.paddingTop, if (portrait) side else res.getDimensionPixelSize(R.dimen.np_art_margin_end),
+            res.getDimensionPixelSize(R.dimen.np_bottom))
 
         val artSize = res.getDimensionPixelSize(R.dimen.np_art)
         art.layoutParams = (art.layoutParams as FrameLayout.LayoutParams).apply {
@@ -194,6 +206,7 @@ class PlaybackPanel(
         }
         // Text and progress stay clear of the art in landscape.
         info.layoutParams = (info.layoutParams as LinearLayout.LayoutParams).apply {
+            marginStart = 0
             marginEnd = if (portrait) 0 else artSize + (24 * d).toInt()
         }
         // Portrait: the progress bar gets the full width, the times sit under its end.
@@ -213,8 +226,7 @@ class PlaybackPanel(
         title.minLines = if (portrait) 2 else 0
         title.gravity = if (portrait) Gravity.BOTTOM else Gravity.TOP
         // Likewise the actions row, whether or not the track has custom actions.
-        actionsRow.minimumHeight = if (portrait) res.getDimensionPixelSize(R.dimen.np_play) else 0
-        if (!portrait) insetSeekRow(0)
+        actionsRow.minimumHeight = if (portrait) res.getDimensionPixelSize(R.dimen.np_slot) else 0
         body.post { fitArt() }
         // The centred portrait row fits full-size buttons down to very narrow screens.
         compactControls = portrait && cfg.screenWidthDp < 360
@@ -251,19 +263,19 @@ class PlaybackPanel(
     }
 
     /**
-     * Portrait: the art takes as much of the space above the text as it can (up to the width
-     * between the side margins) and is centred in it, instead of a fixed size with a gap below.
+     * Portrait: the art takes as much of the space above the text as it can (up to most of the
+     * width between the side margins) and is centred in it, instead of a fixed size with a gap below.
      */
     private fun fitPortraitArt() {
         val top = (14 * d).toInt()
         val gapBelow = (20 * d).toInt()
         val free = column.top + info.top - top - gapBelow
         val maxW = body.width - 2 * res.getDimensionPixelSize(R.dimen.np_side)
-        val size = minOf(maxW, free).coerceAtLeast((96 * d).toInt())
+        val size = minOf((maxW * PORTRAIT_ART).toInt(), free).coerceAtLeast((96 * d).toInt())
         val margin = top + ((free - size) / 2).coerceAtLeast(0)
-        // Where the art can't be as wide as the screen allows, the progress bar narrows with it.
-        // (Only the bar's row: its height, and so the room for the art, doesn't change with it.)
-        insetSeekRow((maxW - size).coerceAtLeast(0) / 2)
+        // Title and progress bar line up with the art. (The title always has two lines here, so
+        // the width doesn't change its height, nor with it the room for the art.)
+        insetText((maxW - size).coerceAtLeast(0) / 2)
         val lp = art.layoutParams as FrameLayout.LayoutParams
         if (lp.width == size && lp.topMargin == margin) return
         lp.width = size
@@ -272,12 +284,12 @@ class PlaybackPanel(
         art.layoutParams = lp
     }
 
-    private fun insetSeekRow(inset: Int) {
-        val lp = seekRow.layoutParams as LinearLayout.LayoutParams
+    private fun insetText(inset: Int) {
+        val lp = info.layoutParams as LinearLayout.LayoutParams
         if (lp.marginStart == inset && lp.marginEnd == inset) return
         lp.marginStart = inset
         lp.marginEnd = inset
-        seekRow.layoutParams = lp
+        info.layoutParams = lp
     }
 
     /** Swiping the art sideways skips tracks (left: next, right: previous), where the app allows it. */
@@ -318,6 +330,8 @@ class PlaybackPanel(
         val actions: List<HeaderAction>,
         val accent: Int?,
         val cap: MediaProgressDrawable.Cap,
+        /** A card of the app's own, shown below the top bar. */
+        val banner: View? = null,
     )
 
     /** Set while a playback template is shown: its header and style replace the defaults. */
@@ -325,11 +339,25 @@ class PlaybackPanel(
         set(v) {
             field = v
             headerTitle.text = v?.title
+            bindTitleClick()
+            bannerHost.removeAllViews()
+            v?.banner?.let { bannerHost.addView(it) }
+            bannerHost.isVisible = v?.banner != null
             progress.cap = v?.cap ?: MediaProgressDrawable.Cap.DEFAULT
             boundQueue = null
             bindHeaderActions()
             updateAccent()
         }
+
+    /** A title that is the app's name opens the app switcher, like its icon. */
+    private fun bindTitleClick() {
+        if (CarRail.Settings.appSwitcher(ctx) && headerTitle.text.toString() == appLabel.toString()) {
+            headerTitle.setOnClickListener { callbacks.onSourceClicked() }
+        } else {
+            headerTitle.setOnClickListener(null)
+            headerTitle.isClickable = false
+        }
+    }
 
     /** Whether our own "Queue" button is currently in the header; null forces a rebuild. */
     private var boundQueue: Boolean? = null
@@ -355,6 +383,7 @@ class PlaybackPanel(
 
     /** The header's app icon: the app's monochrome logo if it has one, unless its launcher icon was changed. */
     fun bindApp(label: CharSequence, icon: Bitmap?) {
+        appLabel = label
         val attribution = attributionIcon()
         root.findViewById<SquareImageView>(R.id.np_app_icon).apply {
             contentDescription = label
@@ -490,21 +519,10 @@ class PlaybackPanel(
             // Already dragged down: leave through the bottom instead of sinking a little.
             val end = if (root.translationY > 0f) root.height.toFloat() else shift
             root.animate().alpha(0f).translationY(end).setDuration(160).withLayer()
-                .setInterpolator(PathInterpolator(0.3f, 0f, 0.8f, 0.15f))
+                // Decelerating: it has to move from the first frame, or the tap seems ignored.
+                .setInterpolator(emphasized)
                 .withEndAction { root.isVisible = false; root.alpha = 1f; root.translationY = 0f }.start()
         }
-    }
-
-    /**
-     * Leaves downwards from where it was dragged to, then runs [then]. Used when the view is part of
-     * an app's own screen: the app has to close that, and if it doesn't, the view comes back.
-     */
-    fun slideOut(then: () -> Unit) {
-        root.animate().cancel()
-        root.animate().translationY(root.height.toFloat()).setDuration(200).withEndAction {
-            then()
-            root.postDelayed({ if (root.isAttachedToWindow && root.translationY > 0f) (root as SwipeDismissLayout).settle() }, 1000)
-        }.start()
     }
 
     /** Closes the overflow row if open; true if it was. */
@@ -671,7 +689,8 @@ class PlaybackPanel(
             Control.Overflow -> controlButton(R.drawable.ic_more, R.string.more_actions, slotSize) { toggleOverflow() }
             is Control.Custom -> customButton(slot.action, slotSize)
         }
-        box.minimumHeight = playH
+        // Portrait keeps the custom actions' own row only as tall as they are.
+        box.minimumHeight = if (portrait && slot != Control.Play) slotSize else playH
         box.minimumWidth = if (slot == Control.Play) playW else slotSize
         if (btn != null) {
             val lp = if (slot == Control.Play) FrameLayout.LayoutParams(playW, playH, Gravity.CENTER)
@@ -727,12 +746,14 @@ class PlaybackPanel(
     private fun Bundle?.flag(key: String) = this?.getBoolean(key, false) == true || number(key) == 1L
 
     companion object {
+        /** Portrait: the share of the width the cover takes at most. */
+        private const val PORTRAIT_ART = 0.86f
         /** How long a track may take to come up with a picture before the generic note shows. */
         private const val ART_GRACE_MS = 5000L
         /** Custom actions on the right of the control row (AA 18 shows four with YT Music). */
         private const val MAX_RIGHT = 4
-        /** Portrait: the actions row spans the width, so one more fits. */
-        private const val MAX_RIGHT_PORTRAIT = 5
+        /** Portrait: as many large buttons as fit the width of a narrow phone. */
+        private const val MAX_RIGHT_PORTRAIT = 4
         private const val META_ATTRIBUTION_ICON = "androidx.car.app.TintableAttributionIcon"
         private const val RESERVE_PREV = "android.media.playback.ALWAYS_RESERVE_SPACE_FOR.ACTION_SKIP_TO_PREVIOUS"
         private const val RESERVE_NEXT = "android.media.playback.ALWAYS_RESERVE_SPACE_FOR.ACTION_SKIP_TO_NEXT"

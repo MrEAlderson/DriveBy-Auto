@@ -279,6 +279,14 @@
                 layout="@layout/item_setting" />
 
             <include
+                android:id="@+id/set_tab_position"
+                layout="@layout/item_setting_dropdown" />
+
+            <include
+                android:id="@+id/set_settings_tab"
+                layout="@layout/item_setting" />
+
+            <include
                 android:id="@+id/set_show_app_title"
                 layout="@layout/item_setting" />
 

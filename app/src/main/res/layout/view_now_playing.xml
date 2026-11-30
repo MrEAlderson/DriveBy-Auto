@@ -90,6 +90,14 @@
                 android:orientation="horizontal" />
         </LinearLayout>
 
+        <!-- Templated apps: their banner. -->
+        <FrameLayout
+            android:id="@+id/np_banner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="16dp"
+            android:visibility="gone" />
+
         <FrameLayout
             android:id="@+id/np_body"
             android:layout_width="match_parent"

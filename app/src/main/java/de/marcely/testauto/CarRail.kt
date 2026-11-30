@@ -91,6 +91,10 @@ class CarRail(
         railView.gravity = if (portrait) android.view.Gravity.CENTER_VERTICAL else android.view.Gravity.CENTER_HORIZONTAL
         railView.layoutParams = LinearLayout.LayoutParams(if (portrait) -1 else size, if (portrait) size else -1)
         railView.setPadding(if (portrait) pad else 0, if (portrait) 0 else pad, if (portrait) pad else 0, if (portrait) 0 else pad)
+        val button = activity.resources.getDimensionPixelSize(R.dimen.rail_app)
+        for (v in listOf<View>(launcherButton, railView.findViewById(R.id.rail_mic))) {
+            v.layoutParams = v.layoutParams.apply { width = button; height = button }
+        }
         railApps.orientation = if (portrait) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         railApps.gravity = if (portrait) android.view.Gravity.CENTER_VERTICAL else android.view.Gravity.CENTER_HORIZONTAL
         bindRailApps()
@@ -263,6 +267,24 @@ class CarRail(
         fun tabsIconsOnly(ctx: Context) = prefs(ctx).getBoolean(KEY_TABS_ICONS_ONLY, false)
         fun setTabsIconsOnly(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_TABS_ICONS_ONLY, on).apply()
 
+        /** Where the tab bar of mirrored AA apps sits while the screen is upright. */
+        enum class TabPosition { BOTTOM, TOP }
+
+        private const val KEY_TAB_POSITION = "portrait_tab_position"
+        fun tabPosition(ctx: Context): TabPosition =
+            prefs(ctx).getString(KEY_TAB_POSITION, null)?.let { name -> TabPosition.entries.find { it.name == name } }
+                ?: TabPosition.BOTTOM
+        fun setTabPosition(ctx: Context, position: TabPosition) =
+            prefs(ctx).edit().putString(KEY_TAB_POSITION, position.name).apply()
+        /** Whether the tab bar belongs at the bottom as [ctx]'s screen is now. Landscape: never. */
+        fun tabsAtBottom(ctx: Context) = tabPosition(ctx) == TabPosition.BOTTOM &&
+            ctx.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
+
+        private const val KEY_SETTINGS_TAB = "show_settings_tab"
+        /** The way to an app's own settings that we add to its tabs (or under "More"). */
+        fun showSettingsTab(ctx: Context) = prefs(ctx).getBoolean(KEY_SETTINGS_TAB, true)
+        fun setShowSettingsTab(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_SETTINGS_TAB, on).apply()
+
         private const val KEY_SHOW_APP_TITLE = "show_app_title"
         /** Show the app name as the toolbar title when on the root page (no tabs). */
         fun showAppTitle(ctx: Context) = prefs(ctx).getBoolean(KEY_SHOW_APP_TITLE, true)
@@ -292,6 +314,9 @@ class CarRail(
         fun setSearchMode(ctx: Context, mode: SearchMode) = prefs(ctx).edit().putInt(KEY_SEARCH_MODE, mode.ordinal).apply()
 
         // ---- Theme helpers ----
+
+        /** The settings a car screen only reads while it is created: it starts over when they change. */
+        fun creationSettings(ctx: Context): Any = oled(ctx) to appSwitcher(ctx)
 
         /** Call before `super.onCreate` in car screens. */
         fun applyTheme(activity: android.app.Activity) {

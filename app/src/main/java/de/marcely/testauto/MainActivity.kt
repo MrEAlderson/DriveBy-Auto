@@ -108,6 +108,9 @@ class MainActivity : AppCompatActivity() {
         setting(R.id.set_tabs_icons_only, R.string.setting_tabs_icons_only_title,
             R.string.setting_tabs_icons_only_body, s.tabsIconsOnly(this)) { s.setTabsIconsOnly(this, it) }
 
+        setting(R.id.set_settings_tab, R.string.setting_settings_tab_title,
+            R.string.setting_settings_tab_body, s.showSettingsTab(this)) { s.setShowSettingsTab(this, it) }
+
         setting(R.id.set_show_app_title, R.string.setting_show_app_title_title,
             R.string.setting_show_app_title_body, s.showAppTitle(this)) { s.setShowAppTitle(this, it) }
 
@@ -115,6 +118,7 @@ class MainActivity : AppCompatActivity() {
             s.showAzButton(this)) { s.setShowAzButton(this, it) }
 
         setupSearchModeSetting()
+        setupTabPositionSetting()
 
         // ── Other UI ───────────────────────────────────────────────────────
         switcherApps.isVisible = s.appSwitcher(this)
@@ -138,6 +142,9 @@ class MainActivity : AppCompatActivity() {
         row.findViewById<TextView>(R.id.setting_title).setText(title)
         row.findViewById<TextView>(R.id.setting_body).setText(body)
         val sw = row.findViewById<SwitchCompat>(R.id.setting_switch)
+        // All rows share this id: Android's view state would give every switch the same position
+        // after a rotation, and the listener would then save that. The preferences are the state.
+        sw.isSaveEnabled = false
         sw.isChecked = checked
         sw.setOnCheckedChangeListener { _, on -> onChange(on) }
         row.setOnClickListener { sw.toggle() }
@@ -179,6 +186,36 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
+    }
+
+    // ── Tab position dropdown ──────────────────────────────────────────────
+
+    private fun setupTabPositionSetting() {
+        val row = findViewById<View>(R.id.set_tab_position)
+        row.findViewById<TextView>(R.id.setting_title).setText(R.string.setting_tab_position_title)
+        row.findViewById<TextView>(R.id.setting_body).setText(R.string.setting_tab_position_body)
+        bindTabPositionValue(row)
+        row.setOnClickListener {
+            val positions = CarRail.Settings.TabPosition.entries.toTypedArray()
+            AlertDialog.Builder(this)
+                .setTitle(R.string.setting_tab_position_title)
+                .setSingleChoiceItems(positions.map { getString(label(it)) }.toTypedArray(),
+                    CarRail.Settings.tabPosition(this).ordinal) { dialog, which ->
+                    CarRail.Settings.setTabPosition(this, positions[which])
+                    bindTabPositionValue(row)
+                    dialog.dismiss()
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+        }
+    }
+
+    private fun bindTabPositionValue(row: View) =
+        row.findViewById<TextView>(R.id.setting_value).setText(label(CarRail.Settings.tabPosition(this)))
+
+    private fun label(position: CarRail.Settings.TabPosition) = when (position) {
+        CarRail.Settings.TabPosition.BOTTOM -> R.string.setting_tab_position_bottom
+        CarRail.Settings.TabPosition.TOP -> R.string.setting_tab_position_top
     }
 
     // ── App switcher multi-select ──────────────────────────────────────────

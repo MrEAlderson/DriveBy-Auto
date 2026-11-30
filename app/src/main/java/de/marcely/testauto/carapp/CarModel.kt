@@ -128,6 +128,9 @@ object CarModel {
         }
         // Seen before: show it at once, so that re-rendering a screen doesn't blink.
         key?.let { loaded.get(it) }?.let { show(it.newDrawable(view.resources)); return }
+        // A bitmap that is already here needs no loading.
+        val type = runCatching { icon.icon?.type }.getOrNull()
+        if (type == IconCompat.TYPE_BITMAP || type == IconCompat.TYPE_ADAPTIVE_BITMAP) { show(load(ctx, icon.icon)); return }
         view.setImageDrawable(null)
         pool.execute {
             val d = load(ctx, icon.icon)
@@ -138,7 +141,11 @@ object CarModel {
         }
     }
 
-    private val loaded = android.util.LruCache<String, Drawable.ConstantState>(64)
+    /** Bounded by the memory its pictures take, so that long lists and several tabs fit. */
+    private val loaded = object : android.util.LruCache<String, Drawable.ConstantState>((Runtime.getRuntime().maxMemory() / 8).toInt()) {
+        override fun sizeOf(key: String, value: Drawable.ConstantState) =
+            (value.newDrawable() as? android.graphics.drawable.BitmapDrawable)?.bitmap?.allocationByteCount ?: 4096
+    }
 
     /** Only resources and URIs say which picture they are; bitmaps are in memory anyway. */
     private fun cacheKey(icon: IconCompat?): String? = try {

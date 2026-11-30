@@ -12,6 +12,7 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import android.view.GestureDetector
@@ -41,7 +42,14 @@ import androidx.car.app.SurfaceContainer
 import androidx.car.app.messaging.model.ConversationItem
 import androidx.car.app.model.Alert
 import androidx.car.app.model.AlertCallback
+import androidx.car.app.media.model.MediaPlaybackTemplate
 import androidx.car.app.model.TabTemplate
+import androidx.car.app.model.Template
+import androidx.car.app.model.ListTemplate
+import androidx.car.app.model.GridTemplate
+import androidx.car.app.model.PaneTemplate
+import androidx.car.app.model.MessageTemplate
+import androidx.car.app.model.SectionedItemTemplate
 import androidx.car.app.model.TemplateWrapper
 import androidx.car.app.serialization.Bundleable
 import androidx.core.view.ViewCompat
@@ -62,6 +70,7 @@ import de.marcely.testauto.AppIdentity
 import de.marcely.testauto.PlaybackPanel
 import de.marcely.testauto.R
 import de.marcely.testauto.SpoofBridge
+import de.marcely.testauto.SwipeDismissLayout
 import de.marcely.testauto.SquareImageView
 import de.marcely.testauto.messaging.CarConversations
 import java.text.DateFormat
@@ -83,7 +92,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
 
     private lateinit var area: FrameLayout
     private lateinit var surface: SurfaceView
-    private lateinit var templateHost: FrameLayout
+    private lateinit var templateHost: SwipeDismissLayout
     private lateinit var overlayHost: FrameLayout
     private lateinit var statusBox: View
     private lateinit var statusText: TextView
@@ -91,7 +100,22 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
     private lateinit var banner: TextView
 
     private var current: TemplateWrapper? = null
+    /** The view showing [current]; others in the host are on their way out. */
+    private var topView: View? = null
+    /** The screens left behind, by stack depth, to go back to without waiting for the app. */
+    private val behind = HashMap<Int, Pair<TemplateWrapper, View>>()
+    /** The tabs seen so far, by content id: switching back to one is immediate. */
+    private val tabScreens = HashMap<String, Pair<TemplateWrapper, View>>()
+    /** What [topView] was drawn for, besides its template; null to have it drawn anew. */
+    private var drawnFor: Any? = null
+    /** Until then (uptime) the app's updates wait, so that they don't disturb an animation. */
+    private var quietUntil = 0L
+    /** An update from the app that is waiting. */
+    private var waiting: TemplateWrapper? = null
+    private val showWaiting = Runnable { waiting?.let { waiting = null; show(it) } }
     private var currentDepth = 0
+    /** Where [current] was drawn with its tabs. */
+    private var renderedTabsAtBottom = false
     private var surfaceCallback: ISurfaceCallback? = null
     private var surfaceReady = false
     private var alertView: View? = null
@@ -115,8 +139,11 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
 
     // ---------------------------------------------------------------- lifecycle
 
+    private var createdWith: Any? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         de.marcely.testauto.CarRail.Settings.applyTheme(this)
+        createdWith = CarRail.Settings.creationSettings(this)
         super.onCreate(savedInstanceState)
         val resolved = MediaApp.fromIntent(this, intent)
         if (resolved == null || !resolved.isCarApp) {
@@ -153,11 +180,13 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
                 override fun onSourceClicked() = rail.showLauncher(mediaOnly = true)
                 override fun onBrowseClicked() = goBack()
                 override fun onQueueClicked() = hidePlaybackOverlay()
-                override fun canSwipeClose() = playbackOverlaid() || currentDepth > 1
-                override fun onSwipeClosed() = if (playbackOverlaid()) hidePlaybackOverlay() else playback.slideOut { host.back() }
+                // As one of the app's screens it is swiped away like any other (setupSwipeBack).
+                override fun canSwipeClose() = playbackOverlaid()
+                override fun onSwipeClosed() = hidePlaybackOverlay()
             }, templated = true)
         host = CarAppHost(this, app.component, this)
         setupSurface()
+        setupSwipeBack()
         showConnectingDelayed()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -171,10 +200,16 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
     override fun onStart() {
         super.onStart()
         if (!::host.isInitialized) return
+        if (createdWith != CarRail.Settings.creationSettings(this)) {
+            recreate()
+            return
+        }
         refreshIdentity()
         rail.refresh()
         host.configuration = carConfiguration()
         host.start()
+        // The tabs may have been moved in the settings meanwhile.
+        if (renderedTabsAtBottom != CarRail.Settings.tabsAtBottom(this)) current?.let { onTemplate(it) }
         conversations.startWatching(exclude = app.packageName)
     }
 
@@ -192,6 +227,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         app = app.copy(label = label)
         appIcon = icon
         renderer.appIcon = icon
+        forgetScreens()
         applyTaskDescription()
         findViewById<ImageView>(R.id.status_icon).setImageBitmap(icon)
         playback.bindApp(label, icon)
@@ -209,7 +245,12 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
     }
 
     override fun onStop() {
-        if (::host.isInitialized) host.stop()
+        if (::host.isInitialized) {
+            host.stop()
+            // The next connection brings new screens; what is shown can't be kept for them.
+            forgetScreens()
+            drawnFor = null
+        }
         if (::playback.isInitialized) { bindMediaController(null); playback.stop() }
         if (::conversations.isInitialized) { conversations.stopWatching(); conversations.stopSpeech() }
         super.onStop()
@@ -231,6 +272,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         if (!::playback.isInitialized) return
         rail.applyOrientation()
         playback.applyOrientation()
+        forgetScreens() // drawn for the old shape
         // Lay the current screen out again for the new shape (same template: no animation).
         current?.let { onTemplate(it) }
     }
@@ -274,8 +316,172 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
             conversations.handleBack() -> {}
             playbackOverlaid() && playback.isVisible -> if (!playback.closeOverflow()) hidePlaybackOverlay()
             alertView != null -> dismissAlert(alertView!!.tag as Alert, AlertCallback.REASON_USER_ACTION)
-            currentDepth > 1 -> host.back()
+            currentDepth > 1 -> back()
             else -> moveTaskToBack(true)
+        }
+    }
+
+    /**
+     * One screen back. The app answers in its own time, so when leaving the playback view the
+     * screen that was there before comes back right away; the app's answer then updates it.
+     */
+    private fun back() {
+        val leaving = topView
+        if (leaving != null && current?.template is MediaPlaybackTemplate) {
+            revealPrevious()?.let { previous ->
+                // From underneath: the playback view slides away from over it.
+                showPrevious(previous)
+                leaving.animate().alpha(0f).translationY(leaving.height * 0.1f).setStartDelay(0).setDuration(PUSH_MS)
+                    .setInterpolator(emphasized).withLayer().withEndAction { templateHost.removeView(leaving) }.start()
+            }
+        }
+        host.back()
+    }
+
+    /** The screen one step back, put under the current one. Null if it isn't at hand. */
+    private fun revealPrevious(): Pair<TemplateWrapper, View>? {
+        val (wrapper, old) = behind[currentDepth - 1] ?: return null
+        // The playback view is one view that moves between screens: that screen is built anew.
+        val view = if (wrapper.template is MediaPlaybackTemplate) renderer.render(wrapper.template) else old
+        restore(view)
+        templateHost.addView(view, 0, FrameLayout.LayoutParams(-1, -1))
+        return wrapper to view
+    }
+
+    /** Readies a kept screen to be shown again, undoing how it left. */
+    private fun restore(view: View) {
+        (view.parent as? android.view.ViewGroup)?.removeView(view)
+        for (v in listOfNotNull(view, renderer.body(view))) {
+            v.animate().cancel()
+            v.alpha = 1f
+            v.translationX = 0f
+            v.translationY = 0f
+        }
+        view.background = null
+        renderer.headerOf(view)?.visibility = View.VISIBLE
+        updateEqualizers(view)
+    }
+
+    private fun forgetScreens() {
+        behind.clear()
+        tabScreens.clear()
+        dropWaiting()
+    }
+
+    private fun dropWaiting() {
+        templateHost.removeCallbacks(showWaiting)
+        waiting = null
+    }
+
+    private fun holdBackUpdates() {
+        dropWaiting()
+        quietUntil = SystemClock.uptimeMillis() + PUSH_MS
+    }
+
+    /** What a screen looks like depends on, apart from its template. */
+    private fun drawingKey(): Any = listOf(resources.configuration.orientation, CarRail.Settings.tabsAtBottom(this),
+        CarRail.Settings.tabsIconsOnly(this), System.identityHashCode(appIcon), playback.hasMedia)
+
+    private fun isLoading(t: Template): Boolean = when (t) {
+        is TabTemplate -> t.isLoading || isLoading(t.tabContents.template)
+        is ListTemplate -> t.isLoading
+        is GridTemplate -> t.isLoading
+        is PaneTemplate -> t.pane.isLoading
+        is MessageTemplate -> t.isLoading
+        is SectionedItemTemplate -> t.isLoading
+        else -> false
+    }
+
+    /** The screen's kind and its bar's buttons, to tell what an app sends from what is drawn. */
+    @androidx.annotation.OptIn(androidx.car.app.annotations.ExperimentalCarApi::class)
+    private fun describe(t: Template): String {
+        fun name(a: androidx.car.app.model.Action) = CarModel.text(this, a.title)?.toString() ?: "type ${a.type}"
+        return t.javaClass.simpleName + when (t) {
+            is TabTemplate -> " endAction=${t.endAction?.let(::name)}"
+            is MediaPlaybackTemplate -> " actions=${t.header?.endHeaderActions?.map(::name)} banner=${t.banner}"
+            is ListTemplate -> " actions=${(t.header?.endHeaderActions ?: t.actionStrip?.actions)?.map(::name)}"
+            else -> ""
+        }
+    }
+
+    private fun tabOf(t: Template?) = (t as? TabTemplate)?.activeTabContentId
+
+    /** A tab seen before comes back as it was, without waiting for the app. */
+    override fun selectTab(contentId: String, tellApp: () -> Unit) {
+        val old = topView
+        val screen = tabScreens[contentId]
+        if (old != null && screen != null) {
+            keepTab()
+            val (wrapper, view) = screen
+            restore(view)
+            templateHost.addView(view, FrameLayout.LayoutParams(-1, -1))
+            fadeTabs(old, view)
+            topView = view
+            current = wrapper
+            drawnFor = drawingKey()
+            holdBackUpdates()
+        }
+        tellApp()
+    }
+
+    /** Remembers the tab that is showing, unless it is still loading. */
+    private fun keepTab() {
+        val wrapper = current ?: return
+        val view = topView ?: return
+        val id = tabOf(wrapper.template) ?: return
+        if (!isLoading(wrapper.template)) tabScreens[id] = wrapper to view
+    }
+
+    /** Makes the screen [revealPrevious] brought up the current one. */
+    private fun showPrevious(previous: Pair<TemplateWrapper, View>) {
+        behind.remove(currentDepth - 1)
+        area.setBackgroundResource(R.drawable.bg_media_panel)
+        area.clipToOutline = true
+        current = previous.first
+        topView = previous.second
+        currentDepth--
+        drawnFor = drawingKey()
+        holdBackUpdates()
+    }
+
+    // ---------------------------------------------------------------- swiping back
+
+    private var underneath: Pair<TemplateWrapper, View>? = null
+    /** The app's latest screen, if it sent one while a finger was holding the current one. */
+    private var deferred: TemplateWrapper? = null
+
+    private fun setupSwipeBack() {
+        templateHost.target = { topView }
+        templateHost.canDismiss = {
+            val template = current?.template
+            currentDepth > 1 && alertView == null && template != null && !renderer.isMapTemplate(template)
+        }
+        templateHost.onDragStart = {
+            // Screens have no background of their own: while one lies over another, it needs one.
+            topView?.background = getDrawable(R.drawable.bg_media_panel)
+            underneath = revealPrevious()
+        }
+        templateHost.onDragCancelled = {
+            underneath?.let { templateHost.removeView(it.second) }
+            underneath = null
+            topView?.background = null
+            // The playback view may have been borrowed for the screen underneath.
+            val playing = current?.takeIf { it.template is MediaPlaybackTemplate }
+            if (playing != null) drawnFor = null
+            val latest = deferred ?: playing
+            deferred = null
+            latest?.let { onTemplate(it) }
+        }
+        templateHost.onDismiss = onDismiss@{
+            val leaving = topView ?: return@onDismiss
+            val previous = underneath
+            underneath = null
+            // Whatever arrived meanwhile was for the screen being closed.
+            deferred = null
+            if (previous != null) showPrevious(previous) else topView = null
+            templateHost.flingAway(leaving) { templateHost.removeView(leaving) }
+            if (previous == null) { current = null; currentDepth--; drawnFor = null; dropWaiting() }
+            host.back()
         }
     }
 
@@ -284,13 +490,48 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
     override fun onTemplate(wrapper: TemplateWrapper) {
         statusBox.removeCallbacks(showConnecting)
         statusBox.isVisible = false
+        // Not while a finger holds the screen: it would be replaced under it.
+        if (templateHost.isBusy) { deferred = wrapper; return }
+        dropWaiting()
+        val quiet = quietUntil - SystemClock.uptimeMillis()
+        val shown = current
+        // A spinner for a screen whose content is there already: give the content time to come.
+        val hold = shown != null && drawnFor == drawingKey() && wrapper.id == shown.id &&
+            tabOf(wrapper.template) == tabOf(shown.template) && isLoading(wrapper.template) && !isLoading(shown.template)
+        if (quiet > 0 || hold) {
+            waiting = wrapper
+            templateHost.postDelayed(showWaiting, maxOf(quiet, if (hold) HOLD_SPINNER_MS else 0L))
+            return
+        }
+        show(wrapper)
+    }
+
+    private fun show(wrapper: TemplateWrapper) {
+        if (templateHost.isBusy) { deferred = wrapper; return }
         val template = wrapper.template
         val depth = wrapper.templateInfosForScreenStack.size.coerceAtLeast(1)
         val refresh = wrapper.id == current?.id
-        val old = templateHost.getChildAt(templateHost.childCount - 1)
+        val old = topView
+        val key = drawingKey()
+        // The same content again (apps resend it often): the screen stays as it is.
+        if (refresh && old != null && drawnFor == key && template == current?.template) {
+            current = wrapper
+            currentDepth = depth
+            return
+        }
+        android.util.Log.d("CarTemplate", describe(template))
         val oldTab = (current?.template as? TabTemplate)?.activeTabContentId
         val tabSwitch = old != null && template is TabTemplate && oldTab != null && template.activeTabContentId != oldTab
         val oldScroll = old?.findViewWithTag<ScrollView>(TemplateRenderer.SCROLL_TAG)?.scrollY ?: 0
+        behind.keys.removeAll { it >= depth }
+        if (depth != currentDepth) tabScreens.clear()
+        if (tabSwitch) keepTab()
+        val previous = current
+        if (!refresh && depth > currentDepth && previous != null && old != null &&
+            previous.template !is MediaPlaybackTemplate && !renderer.usesSurface(previous.template)) {
+            behind[currentDepth] = previous to old
+        }
+        renderer.complete = oldScroll > 0
         val view = renderer.render(template)
         val useSurface = renderer.usesSurface(template)
         surface.isVisible = useSurface
@@ -298,7 +539,8 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         if (renderer.isMapTemplate(template)) area.setBackgroundColor(if (useSurface) 0 else 0xFF1B1D20.toInt())
         else area.setBackgroundResource(R.drawable.bg_media_panel)
         area.clipToOutline = !useSurface
-        templateHost.addView(view, FrameLayout.LayoutParams(-1, -1))
+        templateHost.addView(view, if (refresh && old != null) templateHost.indexOfChild(old) + 1 else -1, FrameLayout.LayoutParams(-1, -1))
+        topView = view
 
         if (tabSwitch) {
             fadeTabs(old!!, view)
@@ -312,6 +554,8 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         }
         current = wrapper
         currentDepth = depth
+        drawnFor = key
+        renderedTabsAtBottom = CarRail.Settings.tabsAtBottom(this)
         if (useSurface) view.post { reportVisibleArea(view) }
     }
 
@@ -476,6 +720,11 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
 
     override fun isPlaying() = playback.isPlaying
 
+    override fun titleClick(title: CharSequence): (() -> Unit)? =
+        if (CarRail.Settings.appSwitcher(this) && title.toString() == app.label.toString()) {
+            { rail.showLauncher(mediaOnly = true) }
+        } else null
+
     override fun showPlayback() {
         val v = playback.root
         if (v.parent !== overlayHost) {
@@ -541,6 +790,8 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
 
     private fun restartHost() {
         showConnectingDelayed()
+        forgetScreens()
+        drawnFor = null
         host.stop()
         host.start()
         host.resume()
@@ -567,6 +818,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
     private val FADE_OUT_MS = 70L
     private val FADE_IN_MS = 150L
     private val PUSH_MS = 220L
+    private val HOLD_SPINNER_MS = 1200L
 
     private fun showConnectingDelayed() {
         statusBox.removeCallbacks(showConnecting)
@@ -689,7 +941,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         if (!surfaceReady || surface.width == 0) return
         try {
             cb.onSurfaceAvailable(Bundleable.create(container(holder)), noop)
-            current?.let { reportVisibleArea(templateHost.getChildAt(templateHost.childCount - 1)) }
+            current?.let { reportVisibleArea(topView) }
         } catch (_: Exception) {}
     }
 

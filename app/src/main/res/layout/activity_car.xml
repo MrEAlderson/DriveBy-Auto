@@ -20,6 +20,12 @@
         android:layout_weight="1"
         android:background="@drawable/bg_media_panel">
 
+        <!-- Swiping down closes the queue. -->
+        <de.marcely.testauto.SwipeDismissLayout
+            android:id="@+id/browse_swipe"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent">
+
         <LinearLayout
             android:id="@+id/browse"
             android:layout_width="match_parent"
@@ -340,8 +346,8 @@
             </FrameLayout>
 
             <!--
-                Portrait without the sidebar: the tabs move here, within thumb reach, as a bottom
-                navigation bar (CarActivity.placeTabs).
+                Portrait: the tabs move here, within thumb reach, as a bottom navigation bar, unless
+                the settings keep them on top (CarActivity.placeTabs).
             -->
             <LinearLayout
                 android:id="@+id/bottom_tabs"
@@ -356,6 +362,8 @@
                     android:background="@color/car_divider" />
             </LinearLayout>
         </LinearLayout>
+
+        </de.marcely.testauto.SwipeDismissLayout>
 
         <include layout="@layout/view_now_playing" />
 

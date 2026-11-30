@@ -34,4 +34,7 @@
     <dimen name="np_time_text">25sp</dimen>
     <dimen name="np_side">33dp</dimen>
     <dimen name="np_bar_height">96dp</dimen>
+    <dimen name="np_slot_gap">18dp</dimen>
+    <dimen name="np_controls_gap">20dp</dimen>
+    <dimen name="np_bottom">17dp</dimen>
 </resources>

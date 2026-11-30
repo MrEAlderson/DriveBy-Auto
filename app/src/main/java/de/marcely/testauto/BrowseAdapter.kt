@@ -10,6 +10,7 @@ import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.core.view.isVisible
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 
 /**
@@ -34,9 +35,41 @@ class BrowseAdapter(
     /** Whether playback runs, so the active queue item's bars move. */
     var playing = false
 
-    fun submit(newRows: List<Row>) {
+    /** What each row looked like when it was last handed over. */
+    private var looks: List<Look> = emptyList()
+
+    private data class Look(val key: String, val content: List<Any?>)
+
+    private fun look(row: Row) = when (row) {
+        is Row.Header -> Look("header:${row.title}", emptyList())
+        is Row.Item -> {
+            val d = row.item.description
+            val extras = d.extras
+            // Bitmaps arrive as new objects every time: their size is all that is compared.
+            Look("item:${row.item.mediaId}", listOf(row.kind, row.active, row.active && playing, row.item.flags,
+                d.title?.toString(), d.subtitle?.toString(), d.description?.toString(), d.iconUri,
+                d.iconBitmap?.width, d.iconBitmap?.height, extras.number(KEY_EXPLICIT), extras.number(KEY_DOWNLOAD_STATUS),
+                extras.number(KEY_PLAYBACK_STATUS), extras?.let {
+                    @Suppress("DEPRECATION")
+                    it.get(KEY_COMPLETION_PERCENTAGE)
+                }))
+        }
+    }
+
+    /** Shows [newRows], leaving the rows that look as before alone. False if all of them do. */
+    fun submit(newRows: List<Row>): Boolean {
+        val before = looks
+        val after = newRows.map(::look)
         rows = newRows
-        notifyDataSetChanged()
+        looks = after
+        if (before == after) return false
+        DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+            override fun getOldListSize() = before.size
+            override fun getNewListSize() = after.size
+            override fun areItemsTheSame(o: Int, n: Int) = before[o].key == after[n].key
+            override fun areContentsTheSame(o: Int, n: Int) = before[o] == after[n]
+        }, false).dispatchUpdatesTo(this)
+        return true
     }
 
     fun isFullWidth(position: Int) = rows.getOrNull(position).let {
@@ -142,7 +175,10 @@ class BrowseAdapter(
             }
             ArtLoader.load(art, d, artSize, if (item.isBrowsable) R.drawable.ic_library else R.drawable.ic_music_note, skeleton = !category)
             chevron?.isVisible = item.isBrowsable
-            itemView.setOnClickListener { onClick(item) }
+            itemView.setOnClickListener {
+                val latest = (rows.getOrNull(bindingAdapterPosition) as? Row.Item)?.item
+                onClick(latest ?: item)
+            }
         }
     }
 

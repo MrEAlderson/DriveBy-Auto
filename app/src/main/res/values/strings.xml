@@ -122,6 +122,14 @@
     <string name="setting_tabs_icons_only_title">Icons-only tabs</string>
     <string name="setting_tabs_icons_only_body">Show only icons in the tab bar, without text labels.</string>
 
+    <string name="setting_tab_position_title">Tabs in portrait</string>
+    <string name="setting_tab_position_body">Where the tab bar sits when the screen is upright. In landscape it is always at the top.</string>
+    <string name="setting_tab_position_bottom">Bottom</string>
+    <string name="setting_tab_position_top">Top</string>
+
+    <string name="setting_settings_tab_title">Settings tab</string>
+    <string name="setting_settings_tab_body">Offer an app\'s own settings among its tabs, or under \"More\".</string>
+
     <string name="setting_show_app_title_title">Show app title</string>
     <string name="setting_show_app_title_body">Display the app name in the toolbar when browsing the root page.</string>
 

@@ -6,13 +6,13 @@
 <resources>
     <!-- Four tabs share ~400dp: shorter labels instead of ellipsized ones. -->
     <dimen name="app_bar_tab_text">16sp</dimen>
-    <dimen name="app_bar_height">76dp</dimen>
+    <dimen name="app_bar_height">88dp</dimen>
     <dimen name="app_bar_start">8dp</dimen>
     <dimen name="app_bar_end">8dp</dimen>
     <dimen name="tabs_margin">4dp</dimen>
-    <dimen name="tab_pill_width">60dp</dimen>
-    <dimen name="tab_pill_height">36dp</dimen>
-    <dimen name="app_bar_tab_icon">26dp</dimen>
+    <dimen name="tab_pill_width">72dp</dimen>
+    <dimen name="tab_pill_height">44dp</dimen>
+    <dimen name="app_bar_tab_icon">30dp</dimen>
     <dimen name="grid_art_radius">18dp</dimen>
     <dimen name="grid_title_text">19sp</dimen>
     <dimen name="list_title_text">22sp</dimen>
@@ -24,8 +24,20 @@
     <dimen name="np_subtitle_text">22sp</dimen>
     <dimen name="np_time_text">20sp</dimen>
     <dimen name="np_side">24dp</dimen>
-    <dimen name="np_bar_height">80dp</dimen>
+    <dimen name="np_bar_height">88dp</dimen>
     <dimen name="np_source_margin">8dp</dimen>
     <dimen name="np_header_title_margin">8dp</dimen>
     <dimen name="np_bar_end">16dp</dimen>
+    <!-- Held upright it is worked by thumb: larger targets, further from the bottom edge. -->
+    <dimen name="touch">64dp</dimen>
+    <dimen name="fab_size">76dp</dimen>
+    <dimen name="rail_width">92dp</dimen>
+    <dimen name="rail_app">68dp</dimen>
+    <dimen name="np_slot">76dp</dimen>
+    <dimen name="np_play">88dp</dimen>
+    <dimen name="np_play_width">144dp</dimen>
+    <dimen name="np_slot_gap">8dp</dimen>
+    <dimen name="custom_action">72dp</dimen>
+    <dimen name="np_controls_gap">16dp</dimen>
+    <dimen name="np_bottom">36dp</dimen>
 </resources>
