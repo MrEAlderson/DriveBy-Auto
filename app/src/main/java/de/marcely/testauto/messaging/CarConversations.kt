@@ -167,6 +167,9 @@ class CarConversations(
         }
         view.addView(actions, LinearLayout.LayoutParams(-1, -2))
 
+        // Above the queue's sheet, which is raised a little over the playback view.
+        view.translationZ = 1f
+        view.outlineProvider = null
         overlay.addView(view, FrameLayout.LayoutParams(-1, -1))
         view.translationY = 48 * d
         view.alpha = 0f

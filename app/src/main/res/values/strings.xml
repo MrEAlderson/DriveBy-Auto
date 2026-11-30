@@ -35,6 +35,7 @@
     <string name="previous">Previous</string>
     <string name="next">Next</string>
     <string name="close">Close</string>
+    <string name="embed_needs_root">To show this inside the app, allow superuser access for it (in Magisk: Superuser tab)</string>
     <string name="access_service_label">Car Media session access</string>
     <string name="apps">Apps</string>
     <string name="voice">Voice search</string>
@@ -90,6 +91,12 @@
     <string name="setting_switcher_body">Lets you switch to other car apps from inside a mirrored app (app icon and launcher).</string>
     <string name="setting_switcher_choose">Choose apps in the switcher…</string>
     <string name="setting_switcher_dialog">Apps shown in the switcher</string>
+    <string name="setting_android_apps_title">Android apps in the switcher</string>
+    <string name="setting_android_apps_body">Add any app on this phone to the app switcher. It runs inside the car screen, below the app\'s banner. Needs root.</string>
+    <string name="setting_android_apps_choose">Choose Android apps…</string>
+    <string name="setting_android_apps_dialog">Android apps to add</string>
+    <string name="android_app_closed">%1$s was closed.</string>
+    <string name="android_app_failed">%1$s couldn\'t be shown here.</string>
     <string name="install_app">Install as app</string>
     <string name="uninstall_app">Uninstall app</string>
     <string name="installing_app">Preparing %1$s…</string>

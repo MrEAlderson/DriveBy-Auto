@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Covers the media screen while its app starts (StartupSplash). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/startup"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_media_panel"
+    android:clickable="true"
+    android:focusable="true"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:visibility="gone">
+
+    <de.marcely.testauto.SquareImageView
+        android:id="@+id/startup_icon"
+        android:layout_width="88dp"
+        android:layout_height="88dp"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop"
+        app:circle="true" />
+
+    <ProgressBar
+        android:id="@+id/startup_progress"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="96dp"
+        android:layout_height="6dp"
+        android:layout_marginTop="32dp"
+        android:indeterminate="true" />
+</LinearLayout>

@@ -59,9 +59,9 @@ class SkeletonDrawable : Drawable() {
     @Deprecated("Deprecated in Java")
     override fun getOpacity() = PixelFormat.TRANSLUCENT
 
-    private companion object {
+    companion object {
         const val BASE = 0xFF2A2B2E.toInt()
-        const val HIGHLIGHT = 0x12FFFFFF
-        const val PERIOD_MS = 1400L
+        private const val HIGHLIGHT = 0x12FFFFFF
+        private const val PERIOD_MS = 1400L
     }
 }

@@ -22,10 +22,6 @@ object CarTabs {
         v.findViewById<TextView>(R.id.tab_label).apply {
             text = label
             isVisible = showLabel
-            if (selected) {
-                setTextColor(ctx.getColor(R.color.car_tab_label))
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            }
         }
         // The press ripple lives on the icon pill; label-only tabs fall back to a borderless one.
         if (!showIcon) {
@@ -34,10 +30,31 @@ object CarTabs {
             v.setBackgroundResource(tv.resourceId)
         }
         bindIcon(v.findViewById(R.id.tab_icon))
-        v.isSelected = selected
+        mark(v, selected)
         v.contentDescription = label
         v.setOnClickListener { onClick() }
         parent.addView(v)
         return v
+    }
+
+    /** Selects [tab], one of [parent]'s, at once: before the screen it belongs to has come. */
+    fun select(parent: ViewGroup, tab: View) {
+        for (i in 0 until parent.childCount) parent.getChildAt(i).let { mark(it, it === tab) }
+    }
+
+    private fun mark(tab: View, selected: Boolean) {
+        tab.isSelected = selected
+        val label = tab.findViewById<TextView>(R.id.tab_label) ?: return
+        // As the layout has it, or marked as the one showing.
+        if (label.getTag(R.id.tab_label) == null) label.setTag(R.id.tab_label, label.textColors to label.typeface)
+        @Suppress("UNCHECKED_CAST")
+        val plain = label.getTag(R.id.tab_label) as Pair<android.content.res.ColorStateList, Typeface?>
+        if (selected) {
+            label.setTextColor(label.context.getColor(R.color.car_tab_label))
+            label.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        } else {
+            label.setTextColor(plain.first)
+            label.typeface = plain.second
+        }
     }
 }

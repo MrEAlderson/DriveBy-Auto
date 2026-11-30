@@ -16,7 +16,18 @@ import androidx.core.content.ContextCompat
  */
 object Shortcuts {
 
-    fun launchIntent(ctx: Context, app: MediaApp): Intent = when {
+    fun launchIntent(ctx: Context, app: MediaApp): Intent {
+        // A media app whose own car screen is known not to run here goes to the media library
+        // straight away. By way of a screen that only hands over, the library could keep the
+        // layout of the other orientation on an upright screen, and lie on its side.
+        if (app.carAppCategory == MediaApp.CATEGORY_MEDIA && de.marcely.testauto.carapp.CalFallback.isBroken(ctx, app)) {
+            MediaApp.classicMedia(ctx, app.packageName)?.let { return screenFor(ctx, it) }
+        }
+        return screenFor(ctx, app)
+    }
+
+    private fun screenFor(ctx: Context, app: MediaApp): Intent = when {
+        app.android -> Intent(Intent.ACTION_VIEW, app.uri, ctx, AndroidAppActivity::class.java)
         // Maps: host its real Android Auto projected screen.
         app.projection ->
             Intent(Intent.ACTION_VIEW, app.uri, ctx, de.marcely.testauto.projection.CarProjectionActivity::class.java)
@@ -41,13 +52,17 @@ object Shortcuts {
     /** Asks the launcher to pin the shortcut. Returns false if the launcher doesn't support it. */
     fun requestPin(ctx: Context, app: MediaApp): Boolean {
         val sm = manager(ctx)
-        val info = build(ctx, app)
-        if (sm.pinnedShortcuts.any { it.id == app.shortcutId }) {
-            sm.enableShortcuts(listOf(app.shortcutId))
-            sm.updateShortcuts(listOf(info))
+        val supported = sm.isRequestPinShortcutSupported
+        // Building it draws the app's icon: off the main thread.
+        ArtLoader.background {
+            val info = build(ctx, app)
+            if (sm.pinnedShortcuts.any { it.id == app.shortcutId }) {
+                sm.enableShortcuts(listOf(app.shortcutId))
+                sm.updateShortcuts(listOf(info))
+            }
+            if (supported) sm.requestPinShortcut(info, null)
         }
-        if (!sm.isRequestPinShortcutSupported) return false
-        return sm.requestPinShortcut(info, null)
+        return supported
     }
 
     /** Refreshes icons/labels of pinned shortcuts and disables those whose app was uninstalled. */
@@ -76,7 +91,7 @@ object Shortcuts {
     /** The media app's icon with a small car badge in the corner. */
     fun badgedIcon(ctx: Context, app: MediaApp): Bitmap? {
         val size = (ctx.resources.displayMetrics.density * 96).toInt()
-        val base = ArtLoader.appIcon(ctx, app.packageName, size) ?: return null
+        val base = ArtLoader.appIconBlocking(ctx, app.packageName, size) ?: return null
         val out = base.copy(Bitmap.Config.ARGB_8888, true)
         val c = Canvas(out)
         val r = size * 0.21f

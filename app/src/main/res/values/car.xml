@@ -29,9 +29,9 @@
     <!-- Glyph on the blue search square (queue page, AA 18.1). -->
     <color name="car_fab_primary_icon">#FFD3E5FF</color>
     <color name="car_search_bar">#FF3A3E46</color>
-    <color name="car_key">#FF3A3E46</color>
-    <color name="car_key_disabled">#FF2C3035</color>
-    <color name="car_key_text_disabled">#61FFFFFF</color>
+    <color name="car_key">#FF505A6B</color>
+    <color name="car_key_disabled">#08FFFFFF</color>
+    <color name="car_key_text_disabled">#33FFFFFF</color>
     <color name="car_divider">#12FFFFFF</color>
     <color name="car_scrollbar">#33FFFFFF</color>
 

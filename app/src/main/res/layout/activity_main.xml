@@ -244,6 +244,19 @@
                 android:textAllCaps="false" />
 
             <include
+                android:id="@+id/set_android_apps"
+                layout="@layout/item_setting" />
+
+            <Button
+                android:id="@+id/btn_android_apps"
+                style="@style/Widget.MaterialComponents.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="@string/setting_android_apps_choose"
+                android:textAllCaps="false" />
+
+            <include
                 android:id="@+id/set_templated"
                 layout="@layout/item_setting" />
         </LinearLayout>

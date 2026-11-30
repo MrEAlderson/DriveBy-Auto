@@ -42,7 +42,7 @@ class MessagingActivity : AppCompatActivity() {
     private lateinit var rail: CarRail
     private lateinit var conversations: CarConversations
     private lateinit var host: FrameLayout
-    private lateinit var banner: TextView
+    private val notice by lazy { de.marcely.testauto.CarBanner(findViewById(R.id.banner)) }
     private var appIcon: Bitmap? = null
     private val d by lazy { resources.displayMetrics.density }
     private fun px(v: Int) = (v * d).toInt()
@@ -72,7 +72,6 @@ class MessagingActivity : AppCompatActivity() {
         bindIdentity()
         findViewById<View>(R.id.status_box).isVisible = false
         host = findViewById(R.id.template_host)
-        banner = findViewById(R.id.banner)
         rail = CarRail(this, findViewById(R.id.root), app.packageName, onMic = null, recentSlot = null)
         conversations = CarConversations(this, findViewById(R.id.overlay_host)) { toast(it) }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -90,8 +89,12 @@ class MessagingActivity : AppCompatActivity() {
     @Suppress("DEPRECATION")
     private fun bindIdentity() {
         AppIdentity.label(this, app.packageName)?.let { app = app.copy(label = it) }
-        appIcon = ArtLoader.appIcon(this, app.packageName, px(72))
         setTaskDescription(ActivityManager.TaskDescription(getString(R.string.shortcut_label, app.label), appIcon))
+        ArtLoader.appIcon(this, app.packageName, px(72)) { icon ->
+            if (icon == null || icon === appIcon) return@appIcon
+            appIcon = icon
+            setTaskDescription(ActivityManager.TaskDescription(getString(R.string.shortcut_label, app.label), icon))
+        }
     }
 
     override fun onStart() {
@@ -141,8 +144,9 @@ class MessagingActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(px(8), 0, px(8), 0)
             addView(FrameLayout(context).apply {
-                addView(SquareImageView(context).apply { circle = true; setImageBitmap(appIcon) }, FrameLayout.LayoutParams(px(36), px(36), Gravity.CENTER))
-                setOnClickListener { rail.showLauncher(mediaOnly = false) }
+                addView(SquareImageView(context).apply { circle = true; ArtLoader.appIcon(this, app.packageName, px(72)) },
+                    FrameLayout.LayoutParams(px(36), px(36), Gravity.CENTER))
+                de.marcely.testauto.CarRail.bindAppButton(this, px(36)) { rail.showLauncher(mediaOnly = false) }
             }, LinearLayout.LayoutParams(px(56), px(56)))
             addView(TextView(context).apply {
                 text = app.label
@@ -179,8 +183,8 @@ class MessagingActivity : AppCompatActivity() {
             circle = true
             scaleType = ImageView.ScaleType.CENTER_CROP
             setBackgroundColor(getColor(R.color.car_surface2))
-            val icon = try { c.icon?.loadDrawable(context) } catch (_: Exception) { null }
-            setImageDrawable(icon ?: getDrawable(R.drawable.ic_person)?.mutate()?.apply { setTint(WHITE) })
+            val person = getDrawable(R.drawable.ic_person)?.mutate()?.apply { setTint(WHITE) }
+            c.icon?.let { ArtLoader.icon(this, it, person) } ?: setImageDrawable(person)
         }, LinearLayout.LayoutParams(px(56), px(56)).apply { marginEnd = px(20) })
         val texts = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         texts.addView(TextView(context).apply { text = c.title; textSize = 19f; setTextColor(WHITE); typeface = Typeface.DEFAULT_BOLD; maxLines = 1 })
@@ -218,13 +222,7 @@ class MessagingActivity : AppCompatActivity() {
         }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(20) })
     }
 
-    private fun toast(text: String) {
-        banner.text = text
-        banner.isVisible = true
-        banner.alpha = 0f
-        banner.animate().alpha(1f).setDuration(200).start()
-        banner.postDelayed({ banner.animate().alpha(0f).setDuration(200).withEndAction { banner.isVisible = false } }, 2500)
-    }
+    private fun toast(text: String) = notice.show(text, 2500)
 
     companion object {
         private const val WHITE = 0xFFFFFFFF.toInt()

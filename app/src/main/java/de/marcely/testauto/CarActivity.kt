@@ -33,7 +33,6 @@ import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -44,9 +43,13 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.doOnPreDraw
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import de.marcely.testauto.carapp.CarAppActivity
+import de.marcely.testauto.vdisplay.EmbeddedScreen
+import de.marcely.testauto.vdisplay.LaunchTarget
 import de.marcely.testauto.BrowseAdapter.Companion.number
 import kotlin.math.max
 
@@ -68,6 +71,10 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     private lateinit var app: MediaApp
     private lateinit var conn: MediaConnection
     private lateinit var rail: CarRail
+    /** Other activities (an app's settings, signing in) shown as a screen of this one. */
+    private lateinit var embedded: EmbeddedScreen
+    /** [embedded] is showing the app's settings, whose tab is then the selected one. */
+    private var settingsOpen = false
 
     // Browse state
     private var rootId: String? = null
@@ -87,9 +94,66 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<MediaItem>>?) = size > KEPT_PAGES
     }
     private val scrollStates = HashMap<String, android.os.Parcelable>()
+    /**
+     * A list with the entries of one page. Those of browse pages are kept, hidden: returning to
+     * one only has to bring it back, with its rows built and its scroll position as it was.
+     */
+    private class PageList(val view: RecyclerView, val adapter: BrowseAdapter, val grid: GridLayoutManager) {
+        /** The browse page whose rows these are, if they are one. */
+        var page: String? = null
+        val animator = androidx.recyclerview.widget.DefaultItemAnimator().apply {
+            addDuration = REFRESH_FADE_MS
+            removeDuration = REFRESH_FADE_MS
+            moveDuration = REFRESH_FADE_MS
+            changeDuration = REFRESH_FADE_MS
+        }
+    }
+
+    /** The list on screen (or on its way there). */
+    private lateinit var list: PageList
+    private val keptLists = object : LinkedHashMap<String, PageList>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, PageList>): Boolean {
+            if (size <= KEPT_LISTS) return false
+            if (eldest.value !== list) contentHost.removeView(eldest.value.view)
+            return true
+        }
+    }
+    private val content: RecyclerView get() = list.view
+    private val adapter: BrowseAdapter get() = list.adapter
+    private val grid: GridLayoutManager get() = list.grid
     /** The browse page whose rows are in the list, if it is one. */
-    private var shownPage: String? = null
+    private var shownPage: String?
+        get() = list.page
+        set(value) { list.page = value }
+    /** One list's entries taking over from another's. */
+    private lateinit var swap: CarMotion.Swap
+    /** Tabs being fetched ahead of their first visit. */
+    private val prefetching = HashSet<String>()
     private var mode = Mode.BROWSE
+        set(value) {
+            val left = field == Mode.QUEUE && value != Mode.QUEUE
+            field = value
+            if (left) dropQueueSheet()
+            // The queue is shown on the browse page: embedded settings step aside meanwhile.
+            if (settingsOpen) embedded.isHidden = value == Mode.QUEUE
+        }
+    /**
+     * Search, its results and the jump-to-letter list are sheets over the page they came from,
+     * which shows behind them as they come and go: as a picture of it, in [underlay].
+     */
+    private lateinit var underlay: ImageView
+    private var underSearchBar: android.graphics.Bitmap? = null
+    private var underResults: android.graphics.Bitmap? = null
+    private var underSorted: android.graphics.Bitmap? = null
+    private var sheetClosing = false
+    /** The letter keys are up; false again as soon as they start to leave. */
+    private var pickingLetter = false
+    /** Lists change without a transition of their own: a sheet is moving over them. */
+    private var instantSwitch = false
+    private enum class Drag { LETTERS, SEARCH, QUEUE, SORTED, RESULTS }
+    /** The queue is a sheet over the playback view: it is on its way up, or down. */
+    private var queueRising = false
+    private var queueClosing = false
     private var searchSupported = false
     /** The submitted query whose results are showing (Mode.SEARCH) and those results. */
     private var searchQuery: String? = null
@@ -117,14 +181,20 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     private var tabsAtBottom = false
     private lateinit var mediaArea: View
     private lateinit var pageColumn: View
+    private lateinit var browseSwipe: SwipeDismissLayout
+    private lateinit var browsePage: View
     private lateinit var btnPageUp: View
     private lateinit var btnPageDown: View
     private lateinit var btnAlphaJump: View
     private lateinit var btnAlphaFab: View
     private lateinit var alphaOverlay: View
     private lateinit var alphaGrid: android.widget.GridLayout
-    private lateinit var content: RecyclerView
-    private lateinit var loading: ProgressBar
+    private lateinit var contentHost: FrameLayout
+    private lateinit var loading: LoadingRows
+    private lateinit var startup: StartupSplash
+    /** The page whose entries are still awaited although the app has answered with none. */
+    private var awaitedPage: String? = null
+    private val giveUpAwaiting = Runnable { showMessage(getString(R.string.empty)) }
     private lateinit var messageBox: View
     private lateinit var messageText: TextView
     private lateinit var messageAction: Button
@@ -132,9 +202,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     private lateinit var errorPanel: View
     private lateinit var errorText: TextView
     private lateinit var errorAction: Button
-    private lateinit var banner: TextView
-    private val adapter = BrowseAdapter(::onItemClicked)
-    private lateinit var grid: GridLayoutManager
+    private val notice by lazy { CarBanner(findViewById(R.id.banner)) }
 
     private lateinit var playback: PlaybackPanel
     private lateinit var conversations: de.marcely.testauto.messaging.CarConversations
@@ -147,13 +215,6 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     /** Set after a voice request: show the playback view as soon as the result starts playing. */
     private var openOnPlay = false
 
-    private val hideBanner = Runnable {
-        banner.animate().alpha(0f).translationY(16 * resources.displayMetrics.density).setDuration(200)
-            .withEndAction { banner.isVisible = false }.start()
-    }
-
-    /** Android Auto's motion curve (emphasized decelerate). */
-    private val emphasized = android.view.animation.PathInterpolator(0.05f, 0.7f, 0.1f, 1f)
     /** Page transition to play on the next content: 1 push, -1 pop, 0 cross-fade, null none. */
     private var pendingTransition: Int? = null
 
@@ -169,16 +230,9 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         }
     }
 
-    /** The search bar's mic: dictation fills the query and submits it, as in Android Auto. */
-    private val dictation = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-        val query = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-            ?: return@registerForActivityResult
-        searchField.setText(query)
-        runSearch(query)
-    }
-
-    /** Live results while typing, debounced. */
-    private val liveSearch = Runnable { searchLive(searchField.text.toString()) }
+    /** The search bar and dictation, as on every car screen. */
+    private val search = CarSearch(this)
+    private lateinit var bar: CarSearch.Bar
 
     // ---------------------------------------------------------------- lifecycle
 
@@ -198,11 +252,20 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         setContentView(R.layout.activity_car)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setupWindow()
+        startup = StartupSplash(findViewById(R.id.startup), MediaAccent.forApp(this, app.packageName).strong)
         bindViews()
         rail = CarRail(this, findViewById(R.id.root), app.packageName, ::startVoice)
         conversations = de.marcely.testauto.messaging.CarConversations(this, findViewById(R.id.media_area)) {
             Toast.makeText(this, it, Toast.LENGTH_SHORT).show()
         }
+        embedded = EmbeddedScreen(findViewById(R.id.media_area))
+        embedded.onClosed = {
+            if (settingsOpen) {
+                settingsOpen = false
+                bindTabs()
+            }
+        }
+        embedded.onNoRoot = { Toast.makeText(this, R.string.embed_needs_root, Toast.LENGTH_LONG).show() }
         applyTaskDescription()
         conn = MediaConnection(this, app, this)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -224,7 +287,6 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         rail.refresh()
         // The tabs may have been moved in the settings meanwhile.
         if (placeTabs()) bindTabs()
-        updateMediaArea(playback.isVisible)
         conn.start()
         conversations.startWatching(exclude = null)
     }
@@ -235,6 +297,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
             subscribedId = null
             rootId = null
             rootChildren = null
+            prefetching.clear()
             conn.stop()
             playback.stop()
             conversations.stopWatching()
@@ -243,12 +306,22 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         super.onStop()
     }
 
+    override fun onDestroy() {
+        // Not on stop: what is embedded stays open while the screen is in the background.
+        if (::embedded.isInitialized) embedded.close(animate = false)
+        super.onDestroy()
+    }
+
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         if (!::playback.isInitialized) return
         rail.applyOrientation()
         playback.applyOrientation()
-        updateMediaArea(playback.isVisible)
+        // Hidden pages, and the pictures of pages, were made for the old shape.
+        dropKeptLists()
+        underSearchBar = null
+        underResults = null
+        underSorted = null
         // Rotation doesn't re-inflate: re-read the sizes that values-port changes.
         findViewById<View>(R.id.toolbar).setPaddingRelative(resources.getDimensionPixelSize(R.dimen.app_bar_start), 0,
             resources.getDimensionPixelSize(R.dimen.app_bar_end), 0)
@@ -259,14 +332,15 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         placeTabs()
         bindTabs()
         updatePaging()
-        if (alphaOverlay.isVisible) content.post { showAlphaJump() }
+        if (pickingLetter) content.post { showAlphaJump() }
+        scheduleTabBuild()
     }
 
     /** The buttons the layout sizes, again: values-port has larger ones. */
     private fun applyButtonSizes() {
         fun size(v: View, px: Int) { v.layoutParams = v.layoutParams.apply { width = px; height = px } }
         val touch = resources.getDimensionPixelSize(R.dimen.touch)
-        listOf(btnBack, btnApp, btnPageUp, btnPageDown).forEach { size(it, touch) }
+        listOf(btnBack, findViewById<View>(R.id.btn_folder_back), btnApp, btnPageUp, btnPageDown).forEach { size(it, touch) }
         val fab = resources.getDimensionPixelSize(R.dimen.fab_size)
         listOf(btnSearch, btnNowPlaying, btnAlphaFab).forEach { size(it, fab) }
     }
@@ -342,7 +416,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
 
     @Suppress("DEPRECATION")
     private fun applyTaskDescription() {
-        val icon = appIcon()
+        val icon = shownIcon
         // The Bitmap constructor is deprecated but is the only public way to show another app's icon in recents.
         setTaskDescription(ActivityManager.TaskDescription(getString(R.string.shortcut_label, app.label), icon))
     }
@@ -350,29 +424,37 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     /** The user may have changed the app's name or icon inside the app meanwhile. */
     private fun refreshIdentity() {
         val label = AppIdentity.label(this, app.packageName) ?: return
-        val icon = appIcon()
-        if (label == app.label && icon === shownIcon) return
-        app = app.copy(label = label)
-        applyTaskDescription()
-        bindAppIcon(icon)
-        playback.bindApp(label, icon)
-        updateToolbar()
+        if (label != app.label) {
+            app = app.copy(label = label)
+            applyTaskDescription()
+            playback.bindApp(label, shownIcon)
+            updateToolbar()
+        }
+        loadAppIcon()
     }
-
-    private fun appIcon() = ArtLoader.appIcon(this, app.packageName, (resources.displayMetrics.density * 48).toInt())
 
     private var shownIcon: android.graphics.Bitmap? = null
 
-    private fun bindAppIcon(icon: android.graphics.Bitmap?) {
-        shownIcon = icon
-        findViewById<ImageView>(R.id.app_icon).setImageBitmap(icon)
-        findViewById<ImageView>(R.id.error_icon).setImageBitmap(icon)
+    /** Loaded off the main thread: the header shows a skeleton until it is there. */
+    private fun loadAppIcon() {
+        ArtLoader.appIcon(this, app.packageName, (resources.displayMetrics.density * 48).toInt()) { icon ->
+            if (icon == null || icon === shownIcon) return@appIcon
+            val first = shownIcon == null
+            shownIcon = icon
+            startup.setIcon(icon)
+            for (id in intArrayOf(R.id.app_icon, R.id.error_icon)) {
+                val view = findViewById<ImageView>(id)
+                if (first) ArtLoader.fadeIn(view, android.graphics.drawable.BitmapDrawable(resources, icon), fromSkeleton = true)
+                else view.setImageBitmap(icon)
+            }
+            applyTaskDescription()
+            playback.bindApp(app.label, icon)
+        }
     }
 
     private fun bindViews() {
-        val appIcon = appIcon()
-        bindAppIcon(appIcon)
-        playback = PlaybackPanel(this, findViewById(R.id.now_playing), app.packageName, app.label, appIcon,
+        findViewById<ImageView>(R.id.app_icon).setImageDrawable(SkeletonDrawable())
+        playback = PlaybackPanel(this, findViewById(R.id.now_playing), app.packageName, app.label, null,
             { conn.controller }, object : PlaybackPanel.Callbacks {
                 override fun onSourceClicked() = rail.showLauncher(mediaOnly = true)
                 override fun onBrowseClicked() = setNowPlayingVisible(false)
@@ -380,10 +462,16 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
                 override fun canSwipeClose() = true
                 override fun onSwipeClosed() = setNowPlayingVisible(false)
             })
+        playback.onQueueLoaded = { redrawQueueIfChanged() }
+        loadAppIcon()
 
         headerTitle = findViewById(R.id.header_title)
-        searchField = findViewById(R.id.search_field)
         searchBar = findViewById(R.id.search_bar)
+        bar = search.bind(searchBar).apply {
+            onType = ::searchLive
+            onSubmit = ::runSearch
+        }
+        searchField = bar.field
         fabs = findViewById(R.id.fabs)
         btnBack = findViewById(R.id.btn_back)
         btnApp = findViewById(R.id.btn_app)
@@ -395,7 +483,6 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         bottomTabs = findViewById(R.id.bottom_tabs)
         placeTabs()
         mediaArea = findViewById(R.id.media_area)
-        mediaArea.clipToOutline = true
         pageColumn = findViewById(R.id.page_column)
         btnPageUp = findViewById(R.id.btn_page_up)
         btnPageDown = findViewById(R.id.btn_page_down)
@@ -403,7 +490,8 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         btnAlphaFab = findViewById(R.id.btn_alpha_fab)
         alphaOverlay = findViewById(R.id.alpha_overlay)
         alphaGrid = findViewById(R.id.alpha_grid)
-        content = findViewById(R.id.content)
+        contentHost = findViewById(R.id.content_host)
+        swap = CarMotion.Swap(contentHost)
         loading = findViewById(R.id.loading)
         messageBox = findViewById(R.id.message_box)
         messageText = findViewById(R.id.message_text)
@@ -412,48 +500,25 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         errorPanel = findViewById(R.id.error_panel)
         errorText = findViewById(R.id.error_text)
         errorAction = findViewById(R.id.error_action)
-        banner = findViewById(R.id.banner)
 
-        grid = GridLayoutManager(this, 4).apply {
-            spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
-                override fun getSpanSize(position: Int) = if (adapter.isFullWidth(position)) spanCount else 1
-            }
-        }
-        content.layoutManager = grid
-        content.adapter = adapter
-        content.addItemDecoration(adapter.Divider(this))
-        content.setHasFixedSize(true)
-        // Changed rows are simply redrawn; the stock animator would cross-fade (flicker) them.
-        content.itemAnimator = null
-        content.addOnLayoutChangeListener { v, l, _, r, _, ol, _, or, _ ->
-            if (r - l != or - ol) {
-                val min = resources.getDimensionPixelSize(R.dimen.grid_cell_min)
-                val span = max(2, (v.width - v.paddingLeft - v.paddingRight) / min)
-                // Changing it inside this layout pass would not take effect until the next one.
-                if (span != grid.spanCount) v.post { grid.spanCount = span }
-            }
-        }
+        list = newList()
+        list.view.visibility = View.VISIBLE
 
-        findViewById<SwipeDismissLayout>(R.id.browse_swipe).apply {
-            val page = findViewById<View>(R.id.browse)
-            target = { page }
-            canDismiss = { mode == Mode.QUEUE && !searchBar.isVisible && !alphaOverlay.isVisible && sortedBase == null }
-            onDismiss = {
-                flingAway(page) {
-                    goBack()
-                    page.translationY = 0f
-                    // What comes next may be the playback view rising over it, or the page itself.
-                    page.alpha = 0f
-                    page.animate().alpha(1f).setStartDelay(0).setDuration(FADE_IN_MS).start()
-                }
-            }
+        browseSwipe = findViewById(R.id.browse_swipe)
+        browsePage = findViewById(R.id.browse)
+        underlay = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_START
+            isVisible = false
         }
+        (mediaArea as FrameLayout).addView(underlay, 0, FrameLayout.LayoutParams(-1, -1))
+        setupSheetDrag()
 
         btnBack.setOnClickListener { goBack() }
-        btnApp.setOnClickListener { rail.showLauncher(mediaOnly = true) }
-        if (!CarRail.Settings.appSwitcher(this)) { btnApp.isClickable = false; btnApp.background = null }
+        findViewById<View>(R.id.btn_folder_back).setOnClickListener { goBack() }
+        CarRail.bindAppButton(btnApp as FrameLayout, resources.getDimensionPixelSize(R.dimen.app_header_icon)) {
+            rail.showLauncher(mediaOnly = true)
+        }
         btnSearch.setOnClickListener { setSearchVisible(true) }
-        findViewById<View>(R.id.btn_search_mic).setOnClickListener { startDictation() }
         btnNowPlaying.setOnClickListener { setNowPlayingVisible(true) }
         btnPageUp.setOnClickListener { pageBy(-1) }
         btnPageDown.setOnClickListener { pageBy(1) }
@@ -461,22 +526,270 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         btnAlphaFab.setOnClickListener { showAlphaJump() }
         applyContentPadding()
         alphaOverlay.setOnClickListener { }
-        content.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) = updatePaging()
-        })
-        searchField.setOnEditorActionListener { _, actionId, event ->
-            val enter = actionId == EditorInfo.IME_NULL && event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN
-            if (actionId == EditorInfo.IME_ACTION_SEARCH || enter) { runSearch(searchField.text.toString()); true } else false
+    }
+
+    // ---------------------------------------------------------------- sheets
+
+    /** What dragging down would close now. */
+    private fun dragKind(): Drag? = when {
+        pickingLetter -> Drag.LETTERS
+        searchBar.isVisible -> Drag.SEARCH
+        mode == Mode.QUEUE -> Drag.QUEUE
+        sortedBase != null -> Drag.SORTED
+        mode == Mode.SEARCH -> Drag.RESULTS
+        else -> null
+    }
+
+    private fun setupSheetDrag() = browseSwipe.run {
+        var dragged: Drag? = null
+        target = { if (pickingLetter) alphaOverlay else browsePage }
+        canDismiss = { dragKind() != null && !queueRising && !queueClosing && !sheetClosing }
+        // The letter keys lie over the list, which doesn't scroll under them.
+        scrollingBlocks = { !pickingLetter }
+        // What it goes back to shows behind a sheet as it is dragged away.
+        onDragStart = {
+            dragged = dragKind()
+            when (dragged) {
+                Drag.QUEUE -> showPlaybackUnderneath()
+                Drag.SEARCH -> showUnderlay(underSearchBar)
+                Drag.RESULTS -> showUnderlay(underResults)
+                Drag.SORTED -> showUnderlay(underSorted)
+                // The page is right there under the keys.
+                Drag.LETTERS, null -> {}
+            }
         }
-        searchField.addTextChangedListener(object : android.text.TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: android.text.Editable?) {
-                if (!searchBar.isVisible) return
-                searchField.removeCallbacks(liveSearch)
-                searchField.postDelayed(liveSearch, LIVE_SEARCH_DELAY_MS)
+        onDragCancelled = {
+            when (dragged) {
+                Drag.QUEUE -> if (mode == Mode.QUEUE && !queueClosing) coverPlayback()
+                Drag.SEARCH, Drag.RESULTS, Drag.SORTED -> settleSheet()
+                Drag.LETTERS, null -> {}
+            }
+        }
+        onDismiss = {
+            when (val kind = dragged) {
+                Drag.QUEUE -> {
+                    queueClosing = true
+                    flingAway(browsePage) {
+                        if (mode == Mode.QUEUE) finishQueue()
+                        // Left some other way (a tab tap) while on its way out: the page must show.
+                        else dropQueueSheet()
+                    }
+                }
+                Drag.LETTERS -> {
+                    pickingLetter = false
+                    updateToolbar()
+                    flingAway(alphaOverlay) { if (!pickingLetter) hideAlphaOverlay(animate = false) }
+                }
+                Drag.SEARCH, Drag.RESULTS, Drag.SORTED -> {
+                    sheetClosing = true
+                    if (kind == Drag.SEARCH) bar.hideKeyboard()
+                    flingAway(browsePage) {
+                        switchInstantly {
+                            when (kind) {
+                                Drag.SEARCH -> restoreFromSearchBar()
+                                Drag.RESULTS -> leaveResults()
+                                else -> leaveSorted()
+                            }
+                        }
+                        settleSheet()
+                    }
+                }
+                null -> settle()
+            }
+        }
+    }
+
+    /** A picture of the browser as it is now. */
+    private fun snapshot(): android.graphics.Bitmap? {
+        if (browsePage.width <= 0 || browsePage.height <= 0) return null
+        return try {
+            android.graphics.Bitmap.createBitmap(browsePage.width, browsePage.height, android.graphics.Bitmap.Config.ARGB_8888)
+                .also { browsePage.draw(android.graphics.Canvas(it)) }
+        } catch (_: Throwable) {
+            // E.g. a picture that can only be drawn by the GPU: the plain panel shows instead.
+            null
+        }
+    }
+
+    /** Puts [picture] behind the browse page, which turns opaque to move over it. */
+    private fun showUnderlay(picture: android.graphics.Bitmap?) {
+        underlay.setImageBitmap(picture)
+        underlay.isVisible = true
+        browsePage.setBackgroundResource(R.drawable.bg_sheet)
+    }
+
+    private fun settleSheet() {
+        sheetClosing = false
+        underlay.isVisible = false
+        underlay.setImageDrawable(null)
+        browsePage.translationY = 0f
+        browsePage.alpha = 1f
+        if (mode == Mode.QUEUE) browsePage.setBackgroundResource(R.drawable.bg_sheet)
+        else browsePage.background = null
+    }
+
+    /** The browse page, showing something new, rises over [under]. */
+    private fun enterSheet(under: android.graphics.Bitmap?) {
+        if (browsePage.height <= 0) return
+        showUnderlay(under)
+        CarMotion.sheetIn(browsePage, CarMotion.Sheet.PAGE) { settleSheet() }
+    }
+
+    /** The browse page sinks away over [under]; then [change] brings the real one back. */
+    private fun leaveSheet(under: android.graphics.Bitmap?, change: () -> Unit) {
+        if (sheetClosing) return
+        browsePage.animate().cancel()
+        sheetClosing = true
+        showUnderlay(under)
+        CarMotion.sheetOut(browsePage, CarMotion.Sheet.PAGE) {
+            switchInstantly(change)
+            settleSheet()
+        }
+    }
+
+    private inline fun switchInstantly(change: () -> Unit) {
+        instantSwitch = true
+        try {
+            change()
+        } finally {
+            instantSwitch = false
+        }
+    }
+
+    // ---------------------------------------------------------------- page lists
+
+    /** A new, still hidden list. */
+    private fun newList(): PageList {
+        val view = layoutInflater.inflate(R.layout.view_browse_list, contentHost, false) as RecyclerView
+        lateinit var made: PageList
+        // Entries of a list on its way out no longer belong to the page.
+        val adapter = BrowseAdapter { if (list === made) onItemClicked(it) }
+        // With the right number of columns from the first layout on, where the width is known.
+        val grid = GridLayoutManager(this, spans(contentHost.width - view.paddingLeft - view.paddingRight))
+        grid.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+            override fun getSpanSize(position: Int) = if (adapter.isFullWidth(position)) grid.spanCount else 1
+        }
+        made = PageList(view, adapter, grid)
+        view.layoutManager = grid
+        view.adapter = adapter
+        view.addItemDecoration(adapter.Divider(this))
+        view.setHasFixedSize(true)
+        // Changed rows are simply redrawn, except when fresh content replaces cached (showContent).
+        view.itemAnimator = null
+        view.addOnLayoutChangeListener { v, l, _, r, _, ol, _, or, _ ->
+            if (r - l != or - ol) {
+                val span = spans(v.width - v.paddingLeft - v.paddingRight)
+                // Changing it inside this layout pass would not take effect until the next one.
+                if (span != grid.spanCount) v.post { grid.spanCount = span }
+            }
+        }
+        view.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                if (rv !== content) return
+                // Also called from inside a layout pass (e.g. the queue opening at the playing
+                // track). Views changed there can be left without a layout from then on, such as
+                // the now-playing button when it comes back.
+                if (rv.isInLayout) rv.post { updatePaging() } else updatePaging()
             }
         })
+        // Not even laid out until shown: building its rows must not stall a fade under way.
+        view.visibility = View.GONE
+        contentHost.addView(view)
+        return made
+    }
+
+    private fun spans(width: Int) =
+        if (width <= 0) 4 else max(2, width / resources.getDimensionPixelSize(R.dimen.grid_cell_min))
+
+    /**
+     * Puts [next] on screen. With a [transition] (push 1, pop -1, tab 0) it takes over from the
+     * one before in a fade, else it just takes its place.
+     */
+    private fun switchList(next: PageList, transition: Int?) {
+        val direction = transition.takeUnless { instantSwitch }
+        val old = list
+        if (old === next) return
+        if (sortedBase != null) {
+            // A list left in its jump-to-letter order isn't the page as it was: not kept.
+            old.page?.let { id ->
+                keptLists.remove(id)
+                sortedScroll?.let { scrollStates[id] = it }
+            }
+            old.page = null
+            sortedBase = null
+            sortedKey = null
+            sortedScroll = null
+            updateToolbar()
+        } else {
+            old.page?.let { id -> old.grid.onSaveInstanceState()?.let { scrollStates[id] = it } }
+        }
+        old.view.stopScroll()
+        val view = next.view
+        view.setPaddingRelative(old.view.paddingStart, old.view.paddingTop, old.view.paddingEnd, old.view.paddingBottom)
+        view.animate().cancel()
+        swap.cancel()
+        list = next
+        // One left again before it ever showed has nothing to fade out.
+        if (old.view.visibility != View.VISIBLE) retire(old.view)
+        if (direction == null) {
+            view.alpha = 1f
+            view.translationX = 0f
+            view.visibility = View.VISIBLE
+            view.bringToFront()
+            otherLists().forEach(::retire)
+            return
+        }
+        // Empty ones have nothing to show leaving.
+        otherLists().filter { (it as RecyclerView).adapter?.itemCount == 0 }.forEach(::retire)
+        swap.start(
+            leaving = otherLists(), arriving = view,
+            dim = next.page != null,
+            hidden = view.visibility != View.VISIBLE,
+            show = {
+                view.visibility = View.VISIBLE
+                view.bringToFront()
+            },
+            retire = ::retire, isCurrent = { list === next }, onShown = ::updatePaging,
+        )
+    }
+
+    /** Whether the current list is fully there, with no transition under way. */
+    private fun listSettled() = !swap.isWaiting && content.visibility == View.VISIBLE && content.alpha == 1f
+
+    /** What can be read in [rows]. */
+    private fun texts(rows: List<BrowseAdapter.Row>) = rows.map {
+        when (it) {
+            is BrowseAdapter.Row.Header -> it.title
+            is BrowseAdapter.Row.Item -> "${it.item.description.title}\n${it.item.description.subtitle}"
+        }
+    }
+
+    /** The lists still showing besides the current one. */
+    private fun otherLists() = (0 until contentHost.childCount).map { contentHost.getChildAt(it) }
+        .filter { it !== content && it.visibility == View.VISIBLE }
+
+    private fun retire(view: View) {
+        if (view === content) return
+        view.animate().cancel()
+        if (keptLists.values.none { it.view === view }) {
+            contentHost.removeView(view)
+            return
+        }
+        view.visibility = View.INVISIBLE
+        view.alpha = 1f
+        view.translationX = 0f
+    }
+
+    private fun dropKeptLists() {
+        val views = keptLists.values.map { it.view }
+        keptLists.clear()
+        views.filter { it !== content }.forEach { contentHost.removeView(it) }
+    }
+
+    /** Takes the entries away, for the spinner or a message. */
+    private fun clearEntries(direction: Int?) {
+        if (list.page == null && adapter.itemCount == 0) return
+        switchList(newList(), direction)
     }
 
     // ---------------------------------------------------------------- connection callbacks
@@ -500,6 +813,8 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         rootId = null
         rootChildren = null
         pages.clear()
+        prefetching.clear()
+        dropKeptLists()
         scrollStates.clear()
         tabs = emptyList()
         hasMoreTab = false
@@ -524,13 +839,17 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         nowPlayingEq.playing = isPlaying()
         bindError(state)
         // Apps report their state often; only redraw the queue when what it shows changes.
-        if (mode == Mode.QUEUE && !searchBar.isVisible && queueShown != queueKey()) showQueue()
+        redrawQueueIfChanged()
         updateMediaVisibility()
     }
 
     override fun onMetadata(metadata: MediaMetadataCompat?) {
         playback.bindMetadata(metadata)
         updateMediaVisibility()
+    }
+
+    private fun redrawQueueIfChanged() {
+        if (mode == Mode.QUEUE && !searchBar.isVisible && queueShown != queueKey()) showQueue()
     }
 
     // ---------------------------------------------------------------- browsing
@@ -557,6 +876,8 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
             hasMoreTab = more
             bindTabs()
             rootChildren = children
+            // Once the selected tab has been asked for (below), which needs no second request.
+            content.post { prefetchTabs() }
             if (!tabsChanged && stack.isNotEmpty()) {
                 // A flat root (no tabs, e.g. AIMP) is itself the visible page: redraw it when it's
                 // showing, or Back to it would keep the spinner forever.
@@ -581,11 +902,53 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         }
     }
 
+    /** Fetches the tabs not visited yet, so that the first visit doesn't have to wait either. */
+    private fun prefetchTabs() {
+        for (id in tabs.mapNotNull { it.mediaId }) {
+            if (id == subscribedId || id == stack.lastOrNull()?.id || pages.containsKey(id) || !prefetching.add(id)) continue
+            conn.prefetch(id) { children ->
+                prefetching.remove(id)
+                if (children.isNotEmpty() && !pages.containsKey(id)) pages[id] = children
+                scheduleTabBuild()
+            }
+        }
+        scheduleTabBuild()
+    }
+
+    private val buildTabs = Runnable { buildNextTab() }
+
+    private fun scheduleTabBuild() {
+        contentHost.removeCallbacks(buildTabs)
+        contentHost.postDelayed(buildTabs, BUILD_PAUSE_MS)
+    }
+
+    /**
+     * Builds the list of one fetched tab, hidden: the first visit then only has to show it, with
+     * nothing to hold up its transition. One at a time, and not while something is moving.
+     */
+    private fun buildNextTab() {
+        if (contentHost.width <= 0 || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return
+        val tab = tabs.firstOrNull { val id = it.mediaId; id != null && id != shownPage && id in pages && !keptLists.containsKey(id) } ?: return
+        if (!listSettled()) {
+            scheduleTabBuild()
+            return
+        }
+        val id = tab.mediaId ?: return
+        val made = newList()
+        made.page = id
+        made.view.setPaddingRelative(content.paddingStart, content.paddingTop, content.paddingEnd, content.paddingBottom)
+        made.adapter.submit(BrowseAdapter.buildRows(pages[id].orEmpty(), rootStyle.overriddenBy(tab.description.extras)))
+        // Laid out (which is what builds the rows), but not drawn.
+        made.view.visibility = View.INVISIBLE
+        keptLists[id] = made
+        scheduleTabBuild()
+    }
+
     private val pageCallback = object : MediaBrowserCompat.SubscriptionCallback() {
         override fun onChildrenLoaded(parentId: String, children: MutableList<MediaItem>) {
+            pages[parentId] = children.toList()
             val page = stack.lastOrNull() ?: return
             if (parentId != page.id || mode != Mode.BROWSE) return
-            pages[parentId] = children.toList()
             renderPage(page, children)
         }
 
@@ -597,6 +960,10 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     }
 
     private fun selectTab(index: Int, force: Boolean = false) {
+        // Their own tab, tapped again: they stay as they are.
+        if (!force && settingsOpen && settingsTab() && index == tabs.size) return
+        // A tab tap leads away from embedded settings, also the tap on the tab underneath them.
+        if (!force) embedded.close()
         if (!force && index == selectedTab && stack.size == 1 && mode == Mode.BROWSE && sortedBase == null && !searchBar.isVisible) return
         if (settingsTab() && index == tabs.size) {
             if (!force) { openSettings(); return }
@@ -608,36 +975,37 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         if (!force && index == selectedTab) {
             tabs.getOrNull(index)?.mediaId?.let {
                 scrollStates.remove(it)
+                keptLists.remove(it)
                 if (shownPage == it) shownPage = null
             }
         }
         selectedTab = index
         preSearchRows = null
         // A tab tap (even on the selected tab) ends the jump-to-letter view.
-        if (!force) { sortedBase = null; sortedKey = null; sortedScroll = null }
+        if (!force && sortedBase != null) {
+            shownPage?.let { keptLists.remove(it) }
+            shownPage = null
+            sortedBase = null
+            sortedKey = null
+            sortedScroll = null
+        }
         val page = if (hasMoreTab && index == tabs.size) {
             Page(MORE_ID, getString(R.string.tabs_overflow), rootStyle)
         } else {
             val tab = tabs.getOrNull(index) ?: return
             Page(tab.mediaId ?: return, tab.description.title ?: "", rootStyle.overriddenBy(tab.description.extras))
         }
-        pendingTransition = 0
+        // Re-selected while it is showing (e.g. after a reconnect): only its changes fade.
+        val showing = force && mode == Mode.BROWSE && content.isVisible && shownPage == page.id
+        pendingTransition = if (showing) null else 0
         stack.clear()
         mode = Mode.BROWSE
         searchQuery = null
         setSearchVisible(false)
+        stack.addLast(page)
+        openPage(page, push = false)
         // The tab bar answers the tap at once.
         bindTabs()
-        content.animate().cancel()
-        if (force || !content.isVisible) {
-            openPage(page, push = true)
-            return
-        }
-        // A tab change: the old entries fade out before the new ones come.
-        content.animate().alpha(0f).translationX(0f).setStartDelay(0).setDuration(FADE_OUT_MS).withLayer().withEndAction {
-            // Unless something else was opened in the meantime.
-            if (stack.isEmpty() && mode == Mode.BROWSE) openPage(page, push = true)
-        }.start()
     }
 
     private fun openPage(page: Page, push: Boolean) {
@@ -653,7 +1021,8 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         val kept = if (id == rootId && tabs.isEmpty()) rootChildren else pages[id]
         if (kept != null) renderPage(page, kept) else showLoading()
         // Apps don't answer a repeated subscription to the same id: drop it so the page reloads.
-        if (subscribedId == id && id != rootId) conn.unsubscribe(id)
+        val fetching = prefetching.remove(id)
+        if ((subscribedId == id || fetching) && id != rootId) conn.unsubscribe(id)
         subscribedId = id
         if (id == rootId) conn.subscribe(id, rootCallback) else conn.subscribe(id, pageCallback)
     }
@@ -662,15 +1031,16 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         headerTitle.text = page.title
         updateToolbar()
         if (children.isEmpty()) {
-            showMessage(getString(R.string.empty))
+            awaitEntries(page.id)
             return
         }
         // Returning to a page (or its tab) finds it where it was left.
         val returning = pendingTransition == 0 || pendingTransition == -1
         val entering = pendingTransition != null
-        showContent(BrowseAdapter.buildRows(children, page.style), scrollToTop = entering || shownPage != page.id)
-        if (returning && sortedBase == null) scrollStates[page.id]?.let { grid.onRestoreInstanceState(it) }
-        shownPage = page.id
+        val refresh = !entering && shownPage == page.id
+        val keptPlace = showContent(BrowseAdapter.buildRows(children, page.style),
+            scrollToTop = entering || shownPage != page.id, refresh = refresh, page = page.id)
+        if (returning && !keptPlace && sortedBase == null) scrollStates[page.id]?.let { grid.onRestoreInstanceState(it) }
     }
 
     /** Android Auto's "More" tab: the root items that got no tab of their own, then Settings. */
@@ -689,7 +1059,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
                 .build()
             rows += BrowseAdapter.Row.Item(MediaItem(desc, MediaItem.FLAG_BROWSABLE), BrowseAdapter.Kind.LIST)
         }
-        if (rows.isEmpty()) showMessage(getString(R.string.empty)) else showContent(rows)
+        if (rows.isEmpty()) showMessage(getString(R.string.empty)) else showContent(rows, page = MORE_ID)
     }
 
     private fun android.graphics.drawable.Drawable.toBitmap(px: Int): android.graphics.Bitmap {
@@ -703,15 +1073,43 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         (settingsIntent != null || app.settingsService != null)
 
     private fun openSettings() {
+        val title = getString(R.string.settings)
         val own = MediaApp.settingsOf(app)
         if (own != null) {
-            startActivity(Shortcuts.launchIntent(this, own))
+            val screen = Shortcuts.launchIntent(this, own)
+            val inside = Intent(screen).putExtra(CarAppActivity.EXTRA_EMBEDDED, true)
+            embedded.show(title, LaunchTarget.Explicit(inside), below = fabs) { startActivity(screen) }
+            markSettingsOpen()
             return
         }
-        try { settingsIntent?.send() } catch (_: PendingIntent.CanceledException) {}
+        // Settings leave the app bar, the tabs and the floating buttons where they are.
+        openEmbedded(title, settingsIntent ?: return, below = fabs) {}
+        markSettingsOpen()
+    }
+
+    private fun markSettingsOpen() {
+        // Not where they went off to open on their own.
+        if (!embedded.isShowing) return
+        settingsOpen = true
+        bindTabs()
+    }
+
+
+    /**
+     * Opens what an app's [PendingIntent] starts inside this screen, or on its own where that
+     * isn't possible. [onCanceled] runs if the app has withdrawn it.
+     */
+    private fun openEmbedded(title: CharSequence, intent: PendingIntent, below: View?, onCanceled: () -> Unit) {
+        val send = {
+            try { intent.send() } catch (_: PendingIntent.CanceledException) { onCanceled() }
+        }
+        // Only activities have something to show.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !intent.isActivity) send()
+        else embedded.show(title, LaunchTarget.Pending(intent), below, send)
     }
 
     private fun onItemClicked(item: MediaItem) {
+        if (queueClosing || sheetClosing) return
         when {
             item.mediaId == SETTINGS_ID -> openSettings()
             mode == Mode.QUEUE -> {
@@ -738,25 +1136,22 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     }
 
     private fun goBack() {
+        // A sheet on its way out: what Back would act on is about to change.
+        if (sheetClosing) return
         when {
-            alphaOverlay.isVisible -> hideAlphaJump()
+            pickingLetter -> hideAlphaJump()
             rail.isLauncherShowing -> rail.hideLauncher()
+            // Settings may lie under the playback view or the queue, which then come first.
+            (!settingsOpen || (!playback.isVisible && mode != Mode.QUEUE)) && embedded.handleBack() -> {}
             conversations.handleBack() -> {}
             searchBar.isVisible -> closeSearchBar()
+            // Before the playback view: it shows under the queue while that moves.
+            mode == Mode.QUEUE -> closeQueue()
             playback.isVisible && playback.closeOverflow() -> {}
             playback.isVisible -> setNowPlayingVisible(false)
-            sortedBase != null -> leaveSorted()
-            // The queue belongs to the playback view it was opened from.
-            mode == Mode.QUEUE && hasMedia() -> setNowPlayingVisible(true)
-            mode != Mode.BROWSE -> {
-                setSearchVisible(false)
-                pendingTransition = -1
-                mode = Mode.BROWSE
-                searchQuery = null
-                preSearchRows = null
-                reopenPage()
-                bindTabs()
-            }
+            sortedBase != null -> leaveSheet(underSorted) { leaveSorted() }
+            mode == Mode.SEARCH -> leaveSheet(underResults) { leaveResults() }
+            mode != Mode.BROWSE -> leaveResults()
             stack.size > 1 -> {
                 stack.removeLast()
                 pendingTransition = -1
@@ -766,12 +1161,28 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         }
     }
 
+    /** From the search results back to the page that was searched from. */
+    private fun leaveResults() {
+        setSearchVisible(false)
+        pendingTransition = -1
+        mode = Mode.BROWSE
+        searchQuery = null
+        preSearchRows = null
+        reopenPage()
+        bindTabs()
+    }
+
     /** Root: app icon + tabs (or app name). Deeper / search / queue: back arrow + title. */
     private fun updateToolbar() {
         val searching = searchBar.isVisible
-        val picking = alphaOverlay.isVisible
-        // Android Auto keeps the app icon and tabs over a tab page's letter-sorted view; a tab tap leaves it.
-        val deep = mode != Mode.BROWSE || stack.size > 1 || searching || picking
+        val picking = pickingLetter
+        // The letter-sorted list gets the back arrow too, to get out of it.
+        val deep = mode != Mode.BROWSE || searching || picking || sortedBase != null
+        // A folder leaves the app bar, with its icon and tabs, as it is: its way back and name go
+        // in a row of their own.
+        val inFolder = !deep && stack.size > 1
+        findViewById<View>(R.id.folder_bar).isVisible = inFolder
+        if (inFolder) findViewById<TextView>(R.id.folder_title).text = stack.last().title
         btnBack.isVisible = deep
         btnApp.isVisible = !deep
         if (tabsAtBottom) {
@@ -791,7 +1202,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         headerTitle.text = when {
             picking -> getString(R.string.alpha_jump)
             mode == Mode.SEARCH -> getString(R.string.search_results_title, searchQuery.orEmpty())
-            mode == Mode.QUEUE -> conn.controller?.queueTitle ?: getString(R.string.queue)
+            mode == Mode.QUEUE -> playback.queueTitle ?: getString(R.string.queue)
             !deep && (tabCount() == 0 || tabsAtBottom) -> if (showTitle) app.label else ""
             else -> stack.lastOrNull()?.title ?: if (showTitle) app.label else ""
         }
@@ -815,8 +1226,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     private fun updateFabs() {
         val showNowPlaying = hasMedia() && mode != Mode.QUEUE
         btnNowPlaying.isVisible = showNowPlaying
-        val d = resources.displayMetrics.density
-        btnSearch.translationY = if (showNowPlaying) 0f else 73f * d
+        updateAlphaFab()
 
         btnSearch.setBackgroundResource(R.drawable.bg_fab_secondary)
         btnSearch.imageTintList = ColorStateList.valueOf(getColor(R.color.car_fab_icon))
@@ -830,6 +1240,8 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     /** Tabs share the app bar evenly: icon above label, a pill marks the selected one. */
     private fun bindTabs() {
         tabBar.removeAllViews()
+        // Opened from a "Settings" tab, that one is selected; from within "More", "More" stays.
+        val current = if (settingsOpen && settingsTab()) tabs.size else selectedTab
         val size = resources.getDimensionPixelSize(R.dimen.app_bar_tab_icon)
         // Like Android Auto, icons are shown only if every tab has one.
         val hasIcons = tabs.all { it.description.iconBitmap != null || it.description.iconUri != null }
@@ -839,10 +1251,10 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         for (i in 0 until tabCount()) {
             val tab = tabs.getOrNull(i)
             val label = tab?.description?.title ?: getString(if (settingsTab()) R.string.settings else R.string.tabs_overflow)
-            CarTabs.add(tabBar, label, selected = i == selectedTab && mode == Mode.BROWSE, showIcon = icons, showLabel = !iconsOnly,
+            CarTabs.add(tabBar, label, selected = i == current && mode == Mode.BROWSE, showIcon = icons, showLabel = !iconsOnly,
                 bindIcon = {
                     if (tab == null) it.setImageResource(if (settingsTab()) R.drawable.ic_settings else R.drawable.ic_more)
-                    else ArtLoader.load(it, tab.description, size, R.drawable.ic_library, skeleton = false)
+                    else ArtLoader.load(it, tab.description, size, R.drawable.ic_library)
                 }) { selectTab(i) }
         }
         updateToolbar()
@@ -855,22 +1267,34 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         content.smoothScrollBy(0, dir * (step * 0.9f).toInt())
     }
 
+    /** Whether the page is one long enough for the paging column or the floating A-Z button. */
+    private fun isLongPage() = mode == Mode.BROWSE && !searchBar.isVisible &&
+        adapter.rows.count { it is BrowseAdapter.Row.Item } >= PAGING_MIN_ITEMS
+
+    /** Respects the "show A-Z button" setting. */
+    private fun canJump(long: Boolean) = CarRail.Settings.showAzButton(this) && long && sections().size >= 2
+
+    /**
+     * Set together with the page it belongs to, not with the rest of [updatePaging] after the
+     * layout: coming a frame late, it blinked when the search closed.
+     */
+    private fun updateAlphaFab(jump: Boolean = canJump(isLongPage())) {
+        btnAlphaFab.isVisible = !settingsOpen && isNarrow() && jump
+    }
+
     private fun updatePaging() {
         val up = content.canScrollVertically(-1)
         val down = content.canScrollVertically(1)
         // Android Auto: long browse pages get the paging column with the A-Z button; short pages
         // and search results only a thin scrollbar.
-        val items = adapter.rows.count { it is BrowseAdapter.Row.Item }
-        val long = mode == Mode.BROWSE && !searchBar.isVisible && items >= PAGING_MIN_ITEMS
+        val long = isLongPage()
         // Narrow screens scroll by touch; the column would cost a fifth of the width. The A-Z jump
         // moves to the floating buttons there.
         val column = long && !isNarrow()
         pageColumn.isVisible = column
         content.isVerticalScrollBarEnabled = !column
-        // Respect the "show A-Z button" setting.
-        val azEnabled = CarRail.Settings.showAzButton(this)
-        val jump = azEnabled && sections().size >= 2
-        btnAlphaFab.isVisible = long && isNarrow() && jump
+        val jump = canJump(long)
+        updateAlphaFab(jump)
         // Room to scroll the last row clear of the floating buttons (a third one when A-Z is there).
         val d = resources.displayMetrics.density
         val bottom = (52 * d).toInt() + 2 * resources.getDimensionPixelSize(R.dimen.fab_size) + if (btnAlphaFab.isVisible) resources.getDimensionPixelSize(R.dimen.fab_size) + (17 * d).toInt() else 0
@@ -890,11 +1314,14 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
 
     /** Android Auto's "Jump to letter" page: a key per section, dimmed when nothing starts with it. */
     private fun showAlphaJump() {
+        // The page as it was, for the way back from the sorted list. (Not taken again when the
+        // keys are only laid out anew, or opened from that list.)
+        if (!pickingLetter && sortedBase == null) underSorted = snapshot()
         val present = sections()
         alphaGrid.removeAllViews()
         val d = resources.displayMetrics.density
         // The keys start where the page's content starts (at the screen edge margin when narrow).
-        val start = if (isNarrow()) (16 * d).toInt() else (content.left + content.paddingLeft + 12 * d).toInt()
+        val start = if (isNarrow()) (16 * d).toInt() else (contentHost.left + content.paddingLeft + 12 * d).toInt()
         val gap = resources.getDimensionPixelSize(R.dimen.alpha_key_gap)
         // Seven keys per row must fit the width: shrink them on narrow screens.
         val edge = (16 * d).toInt()
@@ -906,7 +1333,9 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
                 text = if (section == BrowseAdapter.DIGITS) getString(R.string.alpha_jump_digits) else section
                 gravity = Gravity.CENTER
                 textSize = if (isNarrow()) 20f else 24f
-                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+                val available = section in present
+                typeface = android.graphics.Typeface.create(if (available) "sans-serif" else "sans-serif-light",
+                    if (available) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
                 setTextColor(getColorStateList(R.color.alpha_key_text))
                 background = getDrawable(R.drawable.bg_alpha_key)
                 isEnabled = section in present
@@ -927,12 +1356,41 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
             resolveLayoutDirection(alphaGrid.layoutDirection)
         }
         alphaGrid.requestLayout()
-        alphaOverlay.isVisible = true
+        showAlphaOverlay()
         updateToolbar()
     }
 
+    private fun showAlphaOverlay() {
+        if (pickingLetter) return
+        pickingLetter = true
+        alphaOverlay.animate().cancel()
+        if (!alphaOverlay.isVisible) {
+            alphaOverlay.alpha = 0f
+            alphaOverlay.translationY = 48 * resources.displayMetrics.density
+            alphaOverlay.isVisible = true
+        }
+        alphaOverlay.animate().alpha(1f).translationY(0f).setStartDelay(0).setDuration(CarMotion.Sheet.PAGE.inMs)
+            .setInterpolator(CarMotion.EMPHASIZED).withLayer().start()
+    }
+
+    /** The keys sink away, uncovering the list. */
+    private fun hideAlphaOverlay(animate: Boolean) {
+        pickingLetter = false
+        alphaOverlay.animate().cancel()
+        val gone = {
+            alphaOverlay.isVisible = false
+            alphaOverlay.alpha = 1f
+            alphaOverlay.translationY = 0f
+        }
+        if (!animate || !alphaOverlay.isVisible) {
+            gone()
+            return
+        }
+        CarMotion.sheetOut(alphaOverlay, CarMotion.Sheet.PAGE) { gone() }
+    }
+
     private fun hideAlphaJump() {
-        alphaOverlay.isVisible = false
+        hideAlphaOverlay(animate = true)
         updateToolbar()
     }
 
@@ -941,11 +1399,13 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
      * to the picked one; Back returns to the page as it was.
      */
     private fun jumpTo(section: String) {
-        alphaOverlay.isVisible = false
+        if (!pickingLetter) return
+        hideAlphaOverlay(animate = true)
         if (sortedBase == null) {
             sortedBase = adapter.rows
             sortedScroll = grid.onSaveInstanceState()
             sortedKey = pageKey()
+            content.itemAnimator = null
             adapter.submit(BrowseAdapter.alphabetical(adapter.rows))
         }
         val pos = adapter.rows.indexOfFirst { it is BrowseAdapter.Row.Header && it.title == section }
@@ -958,6 +1418,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         val base = sortedBase ?: return
         sortedBase = null
         sortedKey = null
+        content.itemAnimator = null
         adapter.submit(base)
         sortedScroll?.let { grid.onRestoreInstanceState(it) }
         sortedScroll = null
@@ -990,68 +1451,50 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
      *    switch to text input instead.
      */
     private fun setSearchVisible(visible: Boolean) {
-        val imm = getSystemService(InputMethodManager::class.java)
-        searchField.removeCallbacks(liveSearch)
+        bar.cancelTyping()
         if (visible) {
             if (searchBar.isVisible) return
+            // Closed first: the picture taken below is of the page that search leads back to.
+            if (settingsOpen && mode != Mode.QUEUE) embedded.close(animate = false)
             setNowPlayingVisible(false)
+            hideAlphaOverlay(animate = false)
+            val under = snapshot()
+            underSearchBar = under
+            // Opened over earlier results, those still lead back to where they were searched from.
+            if (mode != Mode.SEARCH) underResults = under
             if (mode == Mode.BROWSE && adapter.rows.isNotEmpty()) {
-                preSearchRows = adapter.rows
+                preSearchRows = sortedBase ?: adapter.rows
             }
-            alphaOverlay.isVisible = false
             searchBar.isVisible = true
             searchField.text = null
-            pendingTransition = 0
-            showContent(emptyList())
-            applySearchMode(imm)
-        } else {
+            pendingTransition = null
+            switchInstantly { showContent(emptyList()) }
+            updateToolbar()
+            enterSheet(under)
+            bar.open()
+            return
+        } else if (searchBar.isVisible) {
             searchBar.isVisible = false
-            imm.hideSoftInputFromWindow(searchField.windowToken, 0)
+            bar.hideKeyboard()
         }
         updateToolbar()
     }
 
-    /**
-     * Configures the search bar's keyboard / mic button according to the current [CarRail.Settings.SearchMode]
-     * and launches dictation when the mode calls for it.
-     */
-    private fun applySearchMode(imm: InputMethodManager) {
-        val mode = CarRail.Settings.searchMode(this)
-        val micBtn = findViewById<android.widget.ImageButton>(R.id.btn_search_mic)
-        when (mode) {
-            CarRail.Settings.SearchMode.TEXT -> {
-                // Classic behaviour: show keyboard, mic button for optional dictation.
-                micBtn.setImageResource(R.drawable.ic_mic)
-                micBtn.setOnClickListener { startDictation() }
-                searchField.requestFocus()
-                imm.showSoftInput(searchField, 0)
-            }
-            CarRail.Settings.SearchMode.VOICE,
-            CarRail.Settings.SearchMode.VOICE_WHILE_DRIVING -> {
-                // Swap: show keyboard icon so the user can switch to text; start dictation now.
-                micBtn.setImageResource(R.drawable.ic_keyboard)
-                micBtn.setOnClickListener {
-                    // Keyboard button: switch to text input.
-                    micBtn.setImageResource(R.drawable.ic_mic)
-                    micBtn.setOnClickListener { startDictation() }
-                    searchField.requestFocus()
-                    imm.showSoftInput(searchField, 0)
-                }
-                // For VOICE_WHILE_DRIVING we still jump straight into dictation.
-                startDictation()
-            }
-        }
+    /** Back from the search bar: it sinks away from what was showing before it opened. */
+    private fun closeSearchBar() {
+        bar.cancelTyping()
+        bar.hideKeyboard()
+        leaveSheet(underSearchBar) { restoreFromSearchBar() }
     }
 
-    /** Back from the search bar: what was showing before it opened. */
-    private fun closeSearchBar() {
+    private fun restoreFromSearchBar() {
         setSearchVisible(false)
         pendingTransition = -1
         when {
             mode == Mode.SEARCH -> showContent(searchRows)
             mode == Mode.QUEUE -> showQueue()
             preSearchRows != null -> {
-                showContent(preSearchRows!!)
+                showContent(preSearchRows!!, page = stack.lastOrNull()?.id?.takeIf { mode == Mode.BROWSE })
                 preSearchRows = null
             }
             else -> reopenPage()
@@ -1067,7 +1510,8 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
             selectTab(selectedTab.coerceIn(0, tabCount() - 1), force = true)
             return
         }
-        stack.lastOrNull()?.let { openPage(it, push = false) } ?: showMessage(getString(R.string.empty))
+        // Without a page, the library hasn't arrived yet.
+        stack.lastOrNull()?.let { openPage(it, push = false) } ?: showLoading()
     }
 
     private fun searchLive(query: String) {
@@ -1117,31 +1561,31 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         }
     }
 
-    private fun startDictation() {
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-        try {
-            dictation.launch(intent)
-        } catch (_: ActivityNotFoundException) {
-            Toast.makeText(this, R.string.voice_unavailable, Toast.LENGTH_SHORT).show()
-        }
-    }
-
     /** What the queue page was last drawn from. */
     private var queueShown: Any? = null
 
-    private fun queueKey(queue: List<android.support.v4.media.session.MediaSessionCompat.QueueItem> = conn.controller?.queue.orEmpty()): Any =
-        Triple(state?.activeQueueItemId, isPlaying(), queue.map { it.queueId to it.description.title?.toString() })
+    private fun queueKey(): Any = listOf(state?.activeQueueItemId, isPlaying(), playback.queueTitle?.toString(),
+        playback.queue.map { it.queueId to it.description.title?.toString() })
 
     private fun showQueue() {
-        // Fetched from the media app each time it is asked for: once is enough.
-        val queue = conn.controller?.queue.orEmpty()
-        queueShown = queueKey(queue)
-        setNowPlayingVisible(false)
-        if (mode != Mode.QUEUE) pendingTransition = 1
+        // The panel's copy: asking the media app for it here would hold up the main thread.
+        val queue = playback.queue
+        queueShown = queueKey()
+        val opening = mode != Mode.QUEUE
+        val rise = opening && playback.isVisible
+        if (opening) {
+            // The sheet brings its entries with it: a list of its own, without a transition.
+            pendingTransition = null
+            switchList(newList(), null)
+        }
         mode = Mode.QUEUE
         setSearchVisible(false)
-        headerTitle.text = conn.controller?.queueTitle ?: getString(R.string.queue)
+        if (opening) {
+            openQueueSheet(rise)
+            // In case it changed without saying so; redraws if it did.
+            playback.refreshQueue()
+        }
+        headerTitle.text = playback.queueTitle ?: getString(R.string.queue)
         updateToolbar()
         bindTabs()
         if (queue.isEmpty()) {
@@ -1188,23 +1632,98 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     private fun setNowPlayingVisible(visible: Boolean) {
         if (visible) {
             rail.hideLauncher()
-            if (mode == Mode.QUEUE) {
-                // The browser goes back to its page underneath.
-                mode = Mode.BROWSE
-                reopenPage()
-                bindTabs()
-            }
+            startup.dismiss()
+        }
+        if (mode == Mode.QUEUE) {
+            // The playback view is under the queue: showing it means taking the queue away.
+            if (visible) closeQueue()
+            return
         }
         playback.setVisible(visible)
-        updateMediaArea(visible)
     }
 
-    private fun updateMediaArea(nowPlayingVisible: Boolean) {
-        if (!::mediaArea.isInitialized) return
-        mediaArea.clipToOutline = !nowPlayingVisible
-        val lp = mediaArea.layoutParams as? android.view.ViewGroup.MarginLayoutParams ?: return
-        lp.setMargins(0, 0, 0, 0)
-        mediaArea.layoutParams = lp
+    // ---------------------------------------------------------------- queue sheet
+
+    /** Raises the browse page, which shows the queue, over the playback view. */
+    private fun openQueueSheet(rise: Boolean) {
+        browseSwipe.translationZ = QUEUE_Z
+        browsePage.setBackgroundResource(R.drawable.bg_sheet)
+        playback.closeOverflow()
+        if (!rise || browsePage.height == 0) {
+            coverPlayback()
+            return
+        }
+        showPlaybackUnderneath()
+        queueRising = true
+        CarMotion.sheetIn(browsePage, CarMotion.Sheet.QUEUE) {
+            queueRising = false
+            coverPlayback()
+        }
+    }
+
+    /** Slides the queue down, back to the playback view it was opened from. */
+    private fun closeQueue() {
+        if (queueClosing) return
+        if (!hasMedia() || browsePage.height == 0) {
+            finishQueue()
+            return
+        }
+        // The way up, if still under way, ends here.
+        browsePage.animate().cancel()
+        queueRising = false
+        queueClosing = true
+        showPlaybackUnderneath()
+        CarMotion.sheetOut(browsePage, CarMotion.Sheet.QUEUE) { finishQueue() }
+    }
+
+    /** The queue is out of sight: the browser goes back to its page, under the playback view. */
+    private fun finishQueue() {
+        val toPlayback = hasMedia()
+        setSearchVisible(false)
+        // The page comes back where it was left.
+        pendingTransition = -1
+        mode = Mode.BROWSE
+        searchQuery = null
+        preSearchRows = null
+        if (toPlayback) showPlaybackUnderneath()
+        reopenPage()
+        bindTabs()
+        if (!toPlayback) {
+            browsePage.alpha = 0f
+            browsePage.animate().alpha(1f).setStartDelay(0).setDuration(CarMotion.IN_MS).start()
+        }
+    }
+
+    /** Puts the browse page back in its place, below the playback view. */
+    private fun dropQueueSheet() {
+        browsePage.animate().cancel()
+        queueRising = false
+        queueClosing = false
+        browsePage.translationY = 0f
+        browsePage.alpha = 1f
+        browsePage.background = null
+        browseSwipe.translationZ = 0f
+        underlay.isVisible = false
+        sheetClosing = false
+        coverPlayback()
+    }
+
+    /** Brings the playback view up in place, without motion of its own. */
+    private fun showPlaybackUnderneath() {
+        if (!hasMedia()) return
+        playback.root.animate().cancel()
+        playback.root.alpha = 1f
+        playback.root.translationY = 0f
+        playback.root.visibility = View.VISIBLE
+    }
+
+    /** Hidden while the queue covers it, but kept laid out for the way back. */
+    private fun coverPlayback() {
+        if (!playback.isVisible) return
+        playback.root.animate().cancel()
+        playback.root.alpha = 1f
+        playback.root.translationY = 0f
+        playback.root.visibility = View.INVISIBLE
     }
 
     private fun isPlaying() = playback.isPlaying
@@ -1230,6 +1749,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         val fatal = state?.state == PlaybackStateCompat.STATE_ERROR && !msg.isNullOrBlank()
         errorPanel.isVisible = fatal
         if (fatal) {
+            startup.dismiss()
             errorText.text = msg
             val extras = state.extras
             val label = extras?.getString("android.media.extras.ERROR_RESOLUTION_ACTION_LABEL")
@@ -1237,9 +1757,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
             val pi = extras?.getParcelable<PendingIntent>("android.media.extras.ERROR_RESOLUTION_ACTION_INTENT")
             if (label != null && pi != null) {
                 errorAction.text = label
-                errorAction.setOnClickListener {
-                    try { pi.send() } catch (_: PendingIntent.CanceledException) { openMediaApp() }
-                }
+                errorAction.setOnClickListener { openEmbedded(label, pi, below = null) { openMediaApp() } }
             } else {
                 errorAction.text = getString(R.string.open_app, app.label)
                 errorAction.setOnClickListener { openMediaApp() }
@@ -1248,55 +1766,88 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         }
         // Non-fatal errors only flash a short message, once per distinct message.
         if (!msg.isNullOrBlank() && msg != lastBanner) {
-            banner.text = msg
-            banner.isVisible = true
-            banner.alpha = 0f
-            banner.translationY = 16 * resources.displayMetrics.density
-            banner.animate().alpha(1f).translationY(0f).setDuration(220).setInterpolator(emphasized).start()
-            banner.removeCallbacks(hideBanner)
-            banner.postDelayed(hideBanner, BANNER_MS)
+            notice.show(msg, BANNER_MS)
         }
         lastBanner = msg
     }
 
     // ---------------------------------------------------------------- view state helpers
 
-    private fun showLoading() {
-        loading.isVisible = true
-        messageBox.isVisible = false
-        content.isVisible = false
+    /**
+     * Apps may answer with no entries while still loading, and send them a moment later: until
+     * then it keeps looking like loading, and only after a while like an empty page.
+     */
+    private fun awaitEntries(page: String) {
+        // Another empty answer must not start the wait over.
+        if (awaitedPage == page) return
+        showLoading()
+        awaitedPage = page
+        contentHost.postDelayed(giveUpAwaiting, EMPTY_GRACE_MS)
     }
 
-    private fun showContent(rows: List<BrowseAdapter.Row>, scrollToTop: Boolean = true, animate: Boolean = true) {
+    private fun stopAwaiting() {
+        awaitedPage = null
+        contentHost.removeCallbacks(giveUpAwaiting)
+    }
+
+    private fun showLoading() {
+        stopAwaiting()
+        messageBox.isVisible = false
+        clearEntries(if (pendingTransition != null) 0 else null)
+        loading.isVisible = true
+    }
+
+    /**
+     * @param refresh the same page with newer content: the entries that differ cross-fade.
+     * @param page the browse page [rows] are, whose list is then kept for the next visit.
+     * @return true if that page's list was still there, scrolled as it was left.
+     */
+    private fun showContent(
+        rows: List<BrowseAdapter.Row>,
+        scrollToTop: Boolean = true,
+        animate: Boolean = true,
+        refresh: Boolean = false,
+        page: String? = null,
+    ): Boolean {
+        stopAwaiting()
+        startup.dismiss()
         loading.isVisible = false
         messageBox.isVisible = false
-        content.isVisible = true
-        // A faded-out page that gets no entrance of its own must not stay invisible.
-        if (pendingTransition == null && content.alpha == 0f) content.alpha = 1f
+        if (!animate) pendingTransition = null
         if (sortedBase != null && sortedKey == pageKey()) {
             // The app refreshed the page while its jump-to-letter view is showing: stay sorted.
             sortedBase = rows
+            content.itemAnimator = null
             adapter.submit(BrowseAdapter.alphabetical(rows))
             content.post { updatePaging() }
             pendingTransition = null
-            return
+            return true
         }
-        if (sortedBase != null) { sortedBase = null; sortedKey = null; sortedScroll = null; updateToolbar() }
-        else shownPage?.let { id -> grid.onSaveInstanceState()?.let { scrollStates[id] = it } }
-        shownPage = null
+        val direction = pendingTransition
+        var keptPlace = false
+        // Another page gets its own list; rows that are no page must not go into a page's list.
+        val another = if (page != null) shownPage != page else direction != null || shownPage != null
+        if (another) {
+            val kept = page?.let { keptLists[it] }
+            keptPlace = kept != null && kept.page == page
+            val next = if (keptPlace) kept!! else newList()
+            next.page = page
+            if (page != null) keptLists[page] = next
+            switchList(next, direction)
+        } else {
+            if (sortedBase != null) { sortedBase = null; sortedKey = null; sortedScroll = null; updateToolbar() }
+            if (page != null) keptLists[page] = list
+        }
+        // Cross-fading entries that read the same (apps hand out new ids or art addresses on every
+        // load), or ones still on their way in, would look like the transition playing again.
+        content.itemAnimator = if (refresh && listSettled() && texts(adapter.rows) != texts(rows)) list.animator else null
         val changed = adapter.submit(rows)
-        if (scrollToTop && (changed || pendingTransition != null)) content.scrollToPosition(0)
+        updateAlphaFab()
+        // A list that comes back stays put, unless the page is entered anew (a push).
+        if (scrollToTop && !(keptPlace && direction != 1) && (changed || direction != null)) content.scrollToPosition(0)
         content.post { updatePaging() }
-        if (!animate) pendingTransition = null
-        pendingTransition?.let { dir ->
-            // Push slides in from the end, pop from the start, tab switches fade.
-            content.animate().cancel()
-            content.alpha = 0f
-            content.translationX = dir * 48 * resources.displayMetrics.density
-            content.animate().alpha(1f).translationX(0f).setStartDelay(0).setDuration(if (dir == 0) FADE_IN_MS else PUSH_MS)
-                .setInterpolator(emphasized).withLayer().start()
-        }
         pendingTransition = null
+        return keptPlace
     }
 
     private fun showMessage(
@@ -1304,8 +1855,10 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         action: Pair<String, () -> Unit>? = null,
         action2: Pair<String, () -> Unit>? = null,
     ) {
+        stopAwaiting()
+        startup.dismiss()
+        clearEntries(0)
         loading.isVisible = false
-        content.isVisible = false
         messageBox.isVisible = true
         messageText.text = text
         for ((btn, a) in listOf(messageAction to action, messageAction2 to action2)) {
@@ -1331,15 +1884,21 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         const val KEY_SETTINGS_INTENT = "androidx.media.BrowserRoot.Extras.APPLICATION_PREFERENCES_USING_CAR_APP_LIBRARY_INTENT"
         const val AUTO_OPEN_WINDOW_MS = 5000L
         const val BANNER_MS = 5000L
+        /** How long a page without entries counts as still loading. */
+        const val EMPTY_GRACE_MS = 4000L
         const val KEPT_PAGES = 24
-        const val FADE_OUT_MS = 70L
-        const val FADE_IN_MS = 150L
+        /** Between building one hidden tab and the next, so that input gets its turn. */
+        const val BUILD_PAUSE_MS = 120L
         const val PUSH_MS = 220L
+        /** Pages whose lists stay built: the tabs and a few levels below. */
+        const val KEPT_LISTS = 7
+        const val REFRESH_FADE_MS = 220L
+        /** Over the playback view, under the launcher, the error panel and the banner. */
+        const val QUEUE_Z = 0.5f
         const val NO_QUEUE_ID = -1L
         /** Below this many items Android Auto shows a scrollbar instead of the paging/A-Z column. */
         const val PAGING_MIN_ITEMS = 10
         /** Below this width the browse page drops its paging column. */
         const val NARROW_DP = 560
-        const val LIVE_SEARCH_DELAY_MS = 300L
     }
 }

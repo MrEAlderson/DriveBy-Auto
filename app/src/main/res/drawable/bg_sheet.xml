@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Behind a screen that slides over another: the panel's colour. Square, as it is no panel of
+     its own; where the panel's corners are rounded, the screen's frame does that. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="?attr/carPanelColor" />
+</shape>

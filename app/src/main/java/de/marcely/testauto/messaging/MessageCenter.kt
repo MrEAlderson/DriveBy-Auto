@@ -57,7 +57,7 @@ object MessageCenter {
             isGroup = isGroup,
             messages = messages,
             canReply = canReply,
-            bindIcon = { v -> icon?.let { i -> try { v.setImageDrawable(i.loadDrawable(ctx)) } catch (_: Exception) {} } },
+            bindIcon = { v -> icon?.let { de.marcely.testauto.ArtLoader.icon(v, it, v.drawable) } },
             markRead = { markRead(ctx) },
             reply = { text, done -> done(reply(ctx, text)) },
         )

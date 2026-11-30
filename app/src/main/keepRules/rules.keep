@@ -14,3 +14,6 @@
 # With packageScope (build.gradle.kts), R8 moves renamed library classes out of their package while
 # package-private parents stay behind: IllegalAccessError at app start. Shrinking alone is fine.
 -dontobfuscate
+
+# Started by name through app_process (vdisplay/RootBridge).
+-keep class de.marcely.testauto.vdisplay.RootHelper { *; }

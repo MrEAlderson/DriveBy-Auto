@@ -32,6 +32,8 @@ import kotlin.math.min
 class SwipeDismissLayout @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context, attrs) {
     /** Asked when a touch starts. */
     var canDismiss: () -> Boolean = { false }
+    /** Whether a list under the finger that isn't at its top keeps the drag; asked with [canDismiss]. */
+    var scrollingBlocks: () -> Boolean = { true }
     /** The drag ended past the threshold; [target] is still at its dragged position. */
     var onDismiss: () -> Unit = {}
     /** What the drag moves: this panel, or one of its children. */
@@ -78,7 +80,7 @@ class SwipeDismissLayout @JvmOverloads constructor(context: Context, attrs: Attr
                 dragging = false
                 armed = false
                 val scrolling = scrollable(this, ev.x, ev.y)
-                rejected = !canDismiss() || scrolling?.canScrollVertically(-1) == true
+                rejected = !canDismiss() || (scrollingBlocks() && scrolling?.canScrollVertically(-1) == true)
                 // A list claims the drag at the touch slop, so we must not wait longer than it
                 // does. Elsewhere a little more is asked for, against taps that slide.
                 slop = if (scrolling != null) touchSlop else touchSlop * 1.5f

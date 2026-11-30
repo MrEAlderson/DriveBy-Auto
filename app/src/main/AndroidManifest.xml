@@ -82,6 +82,17 @@
             android:theme="@style/Theme.TestAuto.Car"
             android:windowSoftInputMode="adjustNothing" />
 
+        <!-- An ordinary Android app on a virtual display, below the car's banner. -->
+        <activity
+            android:name=".AndroidAppActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
+            android:documentLaunchMode="intoExisting"
+            android:exported="false"
+            android:launchMode="standard"
+            android:screenOrientation="fullUser"
+            android:theme="@style/Theme.TestAuto.Car"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- Hosts Car App Library apps (messaging, navigation, POI, IoT, weather, settings…). -->
         <activity
             android:name=".carapp.CarAppActivity"

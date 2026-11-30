@@ -14,9 +14,12 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaControllerCompat
+import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
@@ -28,6 +31,7 @@ import android.widget.TextView
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import de.marcely.testauto.BrowseAdapter.Companion.number
+import kotlin.math.abs
 import kotlin.math.max
 
 /**
@@ -72,6 +76,13 @@ class PlaybackPanel(
 
     private val res = ctx.resources
     private var appLabel: CharSequence = ""
+    // The header icon's state: declared up here because init already binds it.
+    private var launcherIcon: Bitmap? = null
+    private var attribution: Drawable? = null
+    private var logoKnown = false
+    private var appIconShown = false
+    /** Not [root]'s own post: for templated apps it isn't attached until first shown. */
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private val d = res.displayMetrics.density
     private val emphasized = PathInterpolator(0.05f, 0.7f, 0.1f, 1f)
 
@@ -104,7 +115,7 @@ class PlaybackPanel(
     var metadata: MediaMetadataCompat? = null
         private set
     private var userSeeking = false
-    private var remoteRes: Resources? = null
+    @Volatile private var remoteRes: Resources? = null
     private var controlsSignature: String? = null
     private var playButton: ImageButton? = null
     private var overflowActions: List<PlaybackStateCompat.CustomAction> = emptyList()
@@ -145,10 +156,8 @@ class PlaybackPanel(
             if (r - l != or - ol) root.post { controlsSignature = null; bindControls() }
         }
         // The source switcher can be turned off in the settings.
-        val switcher = CarRail.Settings.appSwitcher(ctx)
-        root.findViewById<View>(R.id.np_source).apply {
-            isClickable = switcher
-            if (switcher) setOnClickListener { callbacks.onSourceClicked() } else background = null
+        CarRail.bindAppButton(root.findViewById(R.id.np_source), res.getDimensionPixelSize(R.dimen.np_app_icon)) {
+            callbacks.onSourceClicked()
         }
         root.findViewById<View>(R.id.np_browse).setOnClickListener { callbacks.onBrowseClicked() }
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -158,7 +167,13 @@ class PlaybackPanel(
             override fun onStartTrackingTouch(sb: SeekBar) { userSeeking = true }
             override fun onStopTrackingTouch(sb: SeekBar) {
                 userSeeking = false
-                controller()?.transportControls?.seekTo(sb.progress.toLong())
+                val transport = controller()?.transportControls ?: return
+                // Held there until the app says it has got there: until then it still reports
+                // the old position, and the bar would jump back to that.
+                seekTarget = sb.progress.toLong()
+                soughtAt = SystemClock.elapsedRealtime()
+                transport.seekTo(sb.progress.toLong())
+                updateProgress()
             }
         })
         ready = true
@@ -292,29 +307,107 @@ class PlaybackPanel(
         info.layoutParams = lp
     }
 
-    /** Swiping the art sideways skips tracks (left: next, right: previous), where the app allows it. */
+    /** -1: swiped left (to the next track), 1: right (to the previous one). */
+    private var swipeDirection = 0
+    private var swipeValidUntil = 0L
+    private var artLeaving = false
+    /** No other track came of the swipe (e.g. "previous" restarted this one): the cover returns. */
+    private val returnArt = Runnable { settleArt() }
+
+    private fun settleArt() {
+        art.animate().translationX(0f).alpha(1f).scaleX(1f).scaleY(1f).setDuration(250).setInterpolator(emphasized)
+            .withEndAction { art.translationZ = 0f }.start()
+    }
+
+    /** The cover follows a sideways drag; let go far enough (or flung) it skips, where the app allows it. */
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     private fun setupArtSwipe() {
-        val detector = android.view.GestureDetector(ctx, object : android.view.GestureDetector.SimpleOnGestureListener() {
-            override fun onDown(e: android.view.MotionEvent) = true
-            override fun onFling(e1: android.view.MotionEvent?, e2: android.view.MotionEvent, vx: Float, vy: Float): Boolean {
-                val dx = e2.x - (e1?.x ?: return false)
-                if (kotlin.math.abs(dx) < 48 * d || kotlin.math.abs(vx) < kotlin.math.abs(vy)) return false
-                val actions = state?.actions ?: 0L
-                val t = controller()?.transportControls ?: return false
-                val next = dx < 0
-                val allowed = actions and (if (next) PlaybackStateCompat.ACTION_SKIP_TO_NEXT else PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS) != 0L
-                if (!allowed) return false
-                // A short nudge in the swipe direction acknowledges the gesture.
-                val dir = if (next) -1 else 1
-                art.animate().translationX(dir * 32 * d).alpha(0.6f).setDuration(120).withEndAction {
-                    art.animate().translationX(0f).alpha(1f).setDuration(200).setInterpolator(emphasized).start()
-                }.start()
-                if (next) t.skipToNext() else t.skipToPrevious()
-                return true
+        val slop = android.view.ViewConfiguration.get(ctx).scaledTouchSlop
+        var downX = 0f
+        var downY = 0f
+        var offset = 0f
+        var dragging = false
+        var velocity: VelocityTracker? = null
+
+        fun allowed(direction: Float): Boolean {
+            val needed = if (direction < 0) PlaybackStateCompat.ACTION_SKIP_TO_NEXT else PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS
+            return (state?.actions ?: 0L) and needed != 0L && controller() != null
+        }
+        // In screen coordinates: the view moves under the finger.
+        fun track(e: MotionEvent) {
+            val copy = MotionEvent.obtain(e)
+            copy.setLocation(e.rawX, e.rawY)
+            velocity?.addMovement(copy)
+            copy.recycle()
+        }
+
+        art.setOnTouchListener { view, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    if (artLeaving) return@setOnTouchListener false
+                    downX = e.rawX
+                    downY = e.rawY
+                    offset = 0f
+                    dragging = false
+                    velocity?.recycle()
+                    velocity = VelocityTracker.obtain()
+                    track(e)
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    track(e)
+                    val dx = e.rawX - downX
+                    if (!dragging && abs(dx) > slop && abs(dx) > abs(e.rawY - downY)) {
+                        dragging = true
+                        downX = e.rawX
+                        // A sideways drag is the cover's: swiping the view closed is off for it.
+                        view.parent.requestDisallowInterceptTouchEvent(true)
+                        art.removeCallbacks(returnArt)
+                        resetArt()
+                        // Over the texts it passes, not under them.
+                        art.translationZ = d
+                    }
+                    if (dragging) {
+                        val moved = e.rawX - downX
+                        // Where it can't skip, it only gives a little.
+                        offset = if (allowed(moved)) moved else moved * 0.2f
+                        art.translationX = offset
+                        art.alpha = 1f - 0.4f * (abs(offset) / max(1, art.width)).coerceAtMost(1f)
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (dragging) {
+                        track(e)
+                        velocity?.computeCurrentVelocity(1000)
+                        val speed = velocity?.xVelocity ?: 0f
+                        val fast = abs(speed) > 600 * d
+                        val along = speed * offset > 0
+                        val far = abs(offset) > art.width * SWIPE_SHARE
+                        // Flicking back always cancels.
+                        val skip = e.actionMasked == MotionEvent.ACTION_UP && allowed(offset) &&
+                            (if (fast) along && (far || abs(offset) > 32 * d) else far)
+                        if (skip) skipBySwipe(if (offset < 0) -1 else 1) else settleArt()
+                    }
+                    dragging = false
+                    velocity?.recycle()
+                    velocity = null
+                }
             }
-        })
-        art.setOnTouchListener { _, e -> detector.onTouchEvent(e) }
+            true
+        }
+    }
+
+    private fun skipBySwipe(direction: Int) {
+        artLeaving = true
+        art.animate().translationX(direction * art.width * 0.7f).alpha(0f).setDuration(140)
+            .setInterpolator(android.view.animation.LinearInterpolator())
+            .withEndAction {
+                artLeaving = false
+                swipeDirection = direction
+                swipeValidUntil = SystemClock.uptimeMillis() + SWIPE_VALID_MS
+                art.postDelayed(returnArt, ART_RETURN_MS)
+                val t = controller()?.transportControls
+                if (direction < 0) t?.skipToNext() else t?.skipToPrevious()
+            }.start()
     }
 
     /** Decode size for the art: portrait art can be nearly as wide as the screen. */
@@ -364,7 +457,7 @@ class PlaybackPanel(
 
     private fun bindHeaderActions() {
         val t = template
-        val hasQueue = t == null && controller()?.queue?.isNotEmpty() == true
+        val hasQueue = t == null && queue.isNotEmpty()
         if (hasQueue == boundQueue) return
         boundQueue = hasQueue
         headerActions.removeAllViews()
@@ -384,14 +477,36 @@ class PlaybackPanel(
     /** The header's app icon: the app's monochrome logo if it has one, unless its launcher icon was changed. */
     fun bindApp(label: CharSequence, icon: Bitmap?) {
         appLabel = label
-        val attribution = attributionIcon()
+        launcherIcon = icon
+        root.findViewById<View>(R.id.np_app_icon).contentDescription = label
+        showAppIcon(arrived = false)
+        // The logo is a picture of the app's: loaded off the main thread.
+        ArtLoader.background {
+            val logo = attributionIcon()
+            main.post {
+                val arrived = !logoKnown || (logo == null && launcherIcon == null)
+                logoKnown = true
+                attribution = logo
+                showAppIcon(arrived)
+            }
+        }
+    }
+
+    private fun showAppIcon(arrived: Boolean) {
+        val logo = attribution
         root.findViewById<SquareImageView>(R.id.np_app_icon).apply {
-            contentDescription = label
-            circle = attribution == null
-            scaleType = if (attribution == null) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
-            if (attribution == null) setImageBitmap(icon) else setImageDrawable(attribution)
-            val size = res.getDimensionPixelSize(if (attribution == null) R.dimen.np_app_icon else R.dimen.np_attribution_icon)
+            circle = logo == null
+            scaleType = if (logo == null) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
+            val size = res.getDimensionPixelSize(if (logo == null) R.dimen.np_app_icon else R.dimen.np_attribution_icon)
             layoutParams = layoutParams.apply { width = size; height = size }
+            val picture = logo ?: launcherIcon?.let { android.graphics.drawable.BitmapDrawable(res, it) }
+            // Which of the two it is isn't known yet.
+            if (!logoKnown || picture == null) {
+                if (!appIconShown) setImageDrawable(SkeletonDrawable())
+                return
+            }
+            if (arrived && !appIconShown) ArtLoader.fadeIn(this, picture, fromSkeleton = true) else setImageDrawable(picture)
+            appIconShown = true
         }
     }
 
@@ -417,10 +532,45 @@ class PlaybackPanel(
     // ---------------------------------------------------------------- session updates
 
     fun onControllerChanged(c: MediaControllerCompat?) {
+        refreshQueue()
         bindHeaderActions()
         updateAccent()
         controlsSignature = null
         bindControls()
+    }
+
+    /** The session's queue as last fetched. */
+    var queue: List<MediaSessionCompat.QueueItem> = emptyList()
+        private set
+    var queueTitle: CharSequence? = null
+        private set
+    /** Called when [queue] has been fetched. */
+    var onQueueLoaded: (() -> Unit)? = null
+    private var queueSession: Any? = null
+    private var queueRequest = 0
+
+    /** Fetches the queue off the main thread: long ones take a while to come over. */
+    fun refreshQueue() {
+        val c = controller()
+        val session: Any? = c?.sessionToken
+        if (session != queueSession) {
+            queueSession = session
+            queue = emptyList()
+            queueTitle = null
+        }
+        val request = ++queueRequest
+        if (c == null) return
+        ArtLoader.background {
+            val items = try { c.queue.orEmpty() } catch (_: Exception) { emptyList() }
+            val title = try { c.queueTitle } catch (_: Exception) { null }
+            main.post {
+                if (request != queueRequest) return@post
+                queue = items
+                queueTitle = title
+                bindHeaderActions()
+                onQueueLoaded?.invoke()
+            }
+        }
     }
 
     fun bindState(s: PlaybackStateCompat?) {
@@ -439,16 +589,10 @@ class PlaybackPanel(
         updateAccent()
         val desc = m?.description
         val trackKey = desc?.mediaId ?: desc?.title?.toString()
-        if (trackKey != lastTrackKey && lastTrackKey != null && root.isVisible) {
-            // New track: art and metadata ease in, like Android Auto's playback view.
-            art.alpha = 0f; art.scaleX = 0.94f; art.scaleY = 0.94f
-            art.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(350).setInterpolator(emphasized).start()
-            info.alpha = 0f; info.translationX = 24 * d
-            info.animate().alpha(1f).translationX(0f).setDuration(350).setInterpolator(emphasized).start()
-        }
-        if (trackKey != lastTrackKey || artDeadline == 0L) {
+        if (trackKey != lastTrackKey) {
+            if (lastTrackKey != null) animateTrackChange()
+            seekTarget = null
             artShown = false
-            artDeadline = SystemClock.uptimeMillis() + ART_GRACE_MS
         }
         lastTrackKey = trackKey
         title.text = desc?.title
@@ -458,24 +602,31 @@ class PlaybackPanel(
         // Android Auto 18 shows title and artist only.
         album.isVisible = false
         explicit.isVisible = m?.getLong(BrowseAdapter.KEY_EXPLICIT) == 1L
-        val bitmap = m?.getBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART)
-            ?: m?.getBitmap(MediaMetadataCompat.METADATA_KEY_ART)
-            ?: desc?.iconBitmap
-        val uri = desc?.iconUri
-            ?: m?.getString(MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI)?.takeIf { it.isNotBlank() }?.let(android.net.Uri::parse)
-            ?: m?.getString(MediaMetadataCompat.METADATA_KEY_ART_URI)?.takeIf { it.isNotBlank() }?.let(android.net.Uri::parse)
+        val bitmaps = listOfNotNull(
+            m?.getBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART),
+            m?.getBitmap(MediaMetadataCompat.METADATA_KEY_ART),
+            desc?.iconBitmap)
+        // Apps send a picture of a music note while the cover is on its way: not shown.
+        val bitmap = bitmaps.firstOrNull { !ArtLoader.isStandIn(it) }
+        val uris = listOfNotNull(
+            desc?.iconUri,
+            m?.getString(MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI)?.takeIf { it.isNotBlank() }?.let(android.net.Uri::parse),
+            m?.getString(MediaMetadataCompat.METADATA_KEY_ART_URI)?.takeIf { it.isNotBlank() }?.let(android.net.Uri::parse))
+        // A drawable out of the app itself is never a track's cover.
+        val uri = uris.firstOrNull { !it.scheme.equals(android.content.ContentResolver.SCHEME_ANDROID_RESOURCE, true) }
+        android.util.Log.d("PlaybackArt", "bitmaps=" +
+            bitmaps.map { "${it.width}x${it.height}" + if (ArtLoader.isStandIn(it)) " stand-in" else "" } + " uris=$uris")
         // Apps often publish a track before its picture; an update without one doesn't take it away again.
         if (bitmap != null || uri != null || !artShown) {
-            art.removeCallbacks(artFallback)
             // Android Auto colours the player from the artwork (Material palette seeded by the art).
-            ArtLoader.load(art, bitmap, uri, artLoadSize(), R.drawable.ic_music_note) { b ->
+            ArtLoader.load(art, bitmap, uri, artLoadSize(), ArtLoader.SKELETON, ArtLoader::isStandIn) { b ->
                 artSeed = null
-                if (b == null) { updateAccent(); awaitArt(); return@load }
+                if (b == null) { updateAccent(); return@load }
                 artShown = true
-                val key = trackKey
+                val key = lastTrackKey
                 MediaAccent.seedFromArt(b) { seed -> if (lastTrackKey == key) { artSeed = seed; updateAccent() } }
             }
-            ArtLoader.load(bg, bitmap, uri, res.getDimensionPixelSize(R.dimen.np_art), 0)
+            ArtLoader.load(bg, bitmap, uri, res.getDimensionPixelSize(R.dimen.np_art), 0, ArtLoader::isStandIn)
         }
         val length = m?.getLong(MediaMetadataCompat.METADATA_KEY_DURATION) ?: 0L
         seek.max = max(0L, length).toInt()
@@ -489,16 +640,47 @@ class PlaybackPanel(
 
     /** The current track's picture is showing. */
     private var artShown = false
-    /** Until then (uptime) a missing picture counts as still loading. */
-    private var artDeadline = 0L
-    private val artFallback = Runnable { art.setImageResource(R.drawable.ic_music_note) }
 
-    /** No picture (yet): the loading skeleton, and only after a while the generic note. */
-    private fun awaitArt() {
-        val wait = artDeadline - SystemClock.uptimeMillis()
-        if (wait <= 0) return
-        art.setImageDrawable(SkeletonDrawable())
-        art.postDelayed(artFallback, wait)
+    /**
+     * After a swipe the new track's cover and texts come in from the side the swipe leads to.
+     * Otherwise (buttons, the next track starting) the texts just change and the cover eases in.
+     */
+    private fun animateTrackChange() {
+        val direction = if (SystemClock.uptimeMillis() < swipeValidUntil) swipeDirection else 0
+        swipeValidUntil = 0
+        art.removeCallbacks(returnArt)
+        info.animate().cancel()
+        info.alpha = 1f
+        info.translationX = 0f
+        if (!root.isVisible) {
+            if (!artLeaving) resetArt()
+            return
+        }
+        if (direction != 0) {
+            info.alpha = 0f
+            info.translationX = -direction * 48 * d
+            info.animate().alpha(1f).translationX(0f).setDuration(350).setInterpolator(emphasized).start()
+        }
+        // A cover still on its way out finishes that first: its end sends the skip.
+        if (artLeaving) return
+        resetArt()
+        art.alpha = 0f
+        if (direction != 0) {
+            art.translationX = -direction * art.width * 0.35f
+        } else {
+            art.scaleX = 0.94f
+            art.scaleY = 0.94f
+        }
+        art.animate().alpha(1f).translationX(0f).scaleX(1f).scaleY(1f).setDuration(350).setInterpolator(emphasized).start()
+    }
+
+    private fun resetArt() {
+        art.animate().cancel()
+        art.alpha = 1f
+        art.translationX = 0f
+        art.translationZ = 0f
+        art.scaleX = 1f
+        art.scaleY = 1f
     }
 
     fun stop() = root.removeCallbacks(ticker)
@@ -508,20 +690,21 @@ class PlaybackPanel(
     /** The playback view rises over whatever is below it, as in Android Auto. */
     fun setVisible(visible: Boolean) {
         root.animate().cancel()
-        val shift = root.height.takeIf { it > 0 }?.let { it * 0.1f } ?: (48 * d)
+        val sheet = CarMotion.Sheet.PLAYER
+        // Before its first layout it has no height to take a share of.
+        val height = root.height.takeIf { it > 0 } ?: (480 * d).toInt()
         if (visible && (!root.isVisible || root.alpha < 1f || root.translationY != 0f)) {
             root.isVisible = true
-            root.alpha = 0f
-            root.translationY = shift
-            root.animate().alpha(1f).translationY(0f).setDuration(280).setInterpolator(emphasized).withLayer().start()
+            CarMotion.sheetIn(root, sheet, height)
         } else if (!visible && root.isVisible) {
             overflow.isVisible = false
             // Already dragged down: leave through the bottom instead of sinking a little.
-            val end = if (root.translationY > 0f) root.height.toFloat() else shift
-            root.animate().alpha(0f).translationY(end).setDuration(160).withLayer()
-                // Decelerating: it has to move from the first frame, or the tap seems ignored.
-                .setInterpolator(emphasized)
-                .withEndAction { root.isVisible = false; root.alpha = 1f; root.translationY = 0f }.start()
+            val end = if (root.translationY > 0f) height.toFloat() else height * sheet.shift
+            CarMotion.sheetOut(root, sheet, height, to = end) {
+                root.isVisible = false
+                root.alpha = 1f
+                root.translationY = 0f
+            }
         }
     }
 
@@ -545,11 +728,24 @@ class PlaybackPanel(
 
     // ---------------------------------------------------------------- progress
 
+    /** Where the user sought to, and when, while the app hasn't caught up; null otherwise. */
+    private var seekTarget: Long? = null
+    private var soughtAt = 0L
+
     private fun currentPosition(): Long {
         val s = state ?: return 0
+        val now = SystemClock.elapsedRealtime()
+        val playing = s.state == PlaybackStateCompat.STATE_PLAYING
         var p = s.position
-        if (s.state == PlaybackStateCompat.STATE_PLAYING && s.lastPositionUpdateTime > 0) {
-            p += ((SystemClock.elapsedRealtime() - s.lastPositionUpdateTime) * s.playbackSpeed).toLong()
+        if (playing && s.lastPositionUpdateTime > 0) {
+            p += ((now - s.lastPositionUpdateTime) * s.playbackSpeed).toLong()
+        }
+        seekTarget?.let { target ->
+            // Where it should be by now if the seek went through.
+            val expected = target + if (playing) ((now - soughtAt) * s.playbackSpeed).toLong() else 0L
+            // The app is there, or it has had long enough: its word counts again.
+            if (abs(p - expected) < SEEK_TOLERANCE_MS || now - soughtAt > SEEK_PATIENCE_MS) seekTarget = null
+            else p = expected
         }
         val length = metadata?.getLong(MediaMetadataCompat.METADATA_KEY_DURATION) ?: 0
         return if (length > 0) p.coerceIn(0, length) else max(0, p)
@@ -558,7 +754,7 @@ class PlaybackPanel(
     private fun updateProgress() {
         if (userSeeking) return
         val p = currentPosition()
-        seek.setProgress(p.toInt(), seek.isShown)
+        seek.setProgress(p.toInt(), false)
         pos.text = formatTime(p)
     }
 
@@ -684,8 +880,14 @@ class PlaybackPanel(
             Control.Play -> controlButton(R.drawable.ic_pause, R.string.play_pause, playH, play = true) {
                 if (isPlaying) t()?.pause() else t()?.play()
             }.also { playButton = it; tintPlay(it) }
-            Control.Prev -> controlButton(R.drawable.ic_skip_prev, R.string.previous, slotSize) { t()?.skipToPrevious() }
-            Control.Next -> controlButton(R.drawable.ic_skip_next, R.string.next, slotSize) { t()?.skipToNext() }
+            Control.Prev -> controlButton(R.drawable.ic_skip_prev, R.string.previous, slotSize) {
+                swipeValidUntil = 0
+                t()?.skipToPrevious()
+            }
+            Control.Next -> controlButton(R.drawable.ic_skip_next, R.string.next, slotSize) {
+                swipeValidUntil = 0
+                t()?.skipToNext()
+            }
             Control.Overflow -> controlButton(R.drawable.ic_more, R.string.more_actions, slotSize) { toggleOverflow() }
             is Control.Custom -> customButton(slot.action, slotSize)
         }
@@ -718,7 +920,7 @@ class PlaybackPanel(
         val pad = (size * 0.18f).toInt()
         setPadding(pad, pad, pad, pad)
         background = ctx.getDrawable(R.drawable.bg_round_button)
-        setImageDrawable(remoteDrawable(a.icon) ?: ctx.getDrawable(R.drawable.ic_more))
+        bindActionIcon(this, a.icon)
         setOnClickListener { controller()?.transportControls?.sendCustomAction(a, a.extras) }
     }
 
@@ -736,6 +938,20 @@ class PlaybackPanel(
         if (overflowActions.isEmpty()) overflow.isVisible = false
     }
 
+    private val actionIcons = HashMap<Int, Drawable.ConstantState>()
+
+    /** A custom action's icon is the media app's: loaded off the main thread, then faded in. */
+    private fun bindActionIcon(button: ImageButton, resId: Int) {
+        actionIcons[resId]?.let { button.setImageDrawable(it.newDrawable(res)); return }
+        ArtLoader.background {
+            val icon = remoteDrawable(resId)
+            main.post {
+                icon?.constantState?.let { actionIcons[resId] = it }
+                ArtLoader.fadeIn(button, icon ?: ctx.getDrawable(R.drawable.ic_more)!!, fromSkeleton = false)
+            }
+        }
+    }
+
     private fun remoteDrawable(resId: Int): Drawable? = try {
         val r = remoteRes ?: ctx.packageManager.getResourcesForApplication(packageName).also { remoteRes = it }
         r.getDrawable(resId, null)?.mutate()?.apply { setTint(ctx.getColor(R.color.np_text)) }
@@ -748,8 +964,16 @@ class PlaybackPanel(
     companion object {
         /** Portrait: the share of the width the cover takes at most. */
         private const val PORTRAIT_ART = 0.86f
-        /** How long a track may take to come up with a picture before the generic note shows. */
-        private const val ART_GRACE_MS = 5000L
+        /** Dragged beyond this share of its width the cover skips when let go. */
+        private const val SWIPE_SHARE = 0.3f
+        /** How long after a swipe a track change still counts as the swipe's doing. */
+        private const val SWIPE_VALID_MS = 4000L
+        /** How close the app's position must come to count as having sought. */
+        private const val SEEK_TOLERANCE_MS = 2500L
+        /** The longest the sought position is shown over what the app reports. */
+        private const val SEEK_PATIENCE_MS = 4000L
+        /** How long the swiped-away cover waits for the next track before it returns. */
+        private const val ART_RETURN_MS = 900L
         /** Custom actions on the right of the control row (AA 18 shows four with YT Music). */
         private const val MAX_RIGHT = 4
         /** Portrait: as many large buttons as fit the width of a narrow phone. */

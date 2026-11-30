@@ -121,22 +121,25 @@ object CarModel {
         }
         val ctx = view.context.applicationContext
         val key = cacheKey(icon.icon)
-        fun show(d: Drawable?) {
-            val tint = icon.tint?.let { color(it) } ?: defaultTint
-            view.setImageDrawable(d?.let { if (tint != null) it.mutate().apply { setTint(tint) } else it })
-            onLoaded(view.drawable)
+        val tint = icon.tint?.let { color(it) } ?: defaultTint
+        fun show(d: Drawable?, arrived: Boolean = false) {
+            val shown = d?.let { if (tint != null) it.mutate().apply { setTint(tint) } else it }
+            // Glyphs (tinted) fade in from nothing, pictures from their skeleton.
+            if (arrived && shown != null) de.marcely.testauto.ArtLoader.fadeIn(view, shown, fromSkeleton = tint == null)
+            else view.setImageDrawable(shown)
+            onLoaded(shown)
         }
         // Seen before: show it at once, so that re-rendering a screen doesn't blink.
         key?.let { loaded.get(it) }?.let { show(it.newDrawable(view.resources)); return }
         // A bitmap that is already here needs no loading.
         val type = runCatching { icon.icon?.type }.getOrNull()
         if (type == IconCompat.TYPE_BITMAP || type == IconCompat.TYPE_ADAPTIVE_BITMAP) { show(load(ctx, icon.icon)); return }
-        view.setImageDrawable(null)
+        view.setImageDrawable(if (tint == null) de.marcely.testauto.SkeletonDrawable() else null)
         pool.execute {
             val d = load(ctx, icon.icon)
             main.post {
                 if (key != null) d?.constantState?.let { loaded.put(key, it) }
-                if (view.tag === icon) show(d)
+                if (view.tag === icon) show(d, arrived = true)
             }
         }
     }
@@ -160,7 +163,53 @@ object CarModel {
 
     private fun standardOrLoaded(ctx: Context, icon: CarIcon): Drawable? =
         standard(ctx, icon.type)?.mutate()?.apply { setTint(color(icon.tint)) }
-            ?: load(ctx, icon.icon)?.let { d -> icon.tint?.let { d.mutate().apply { setTint(color(it)) } } ?: d }
+            ?: icon.icon?.let { within(ctx, it, icon.tint?.let { tint -> color(tint) }) }
+
+    /**
+     * An icon that sits within a text. Most are another app's files: unless it was read before,
+     * what comes back is empty for now, and filled in once it has been read off the main thread.
+     */
+    private fun within(ctx: Context, icon: IconCompat, tint: Int?): Drawable? {
+        fun tinted(d: Drawable) = if (tint == null) d else d.mutate().apply { setTint(tint) }
+        val key = cacheKey(icon)
+        key?.let { loaded.get(it) }?.let { return tinted(it.newDrawable(ctx.resources)) }
+        val type = runCatching { icon.type }.getOrNull()
+        // A bitmap is here already.
+        if (type == IconCompat.TYPE_BITMAP || type == IconCompat.TYPE_ADAPTIVE_BITMAP) return load(ctx, icon)?.let(::tinted)
+        val later = PendingIcon()
+        val app = ctx.applicationContext
+        pool.execute {
+            val d = load(app, icon)
+            main.post {
+                if (d == null) return@post
+                if (key != null) d.constantState?.let { loaded.put(key, it) }
+                later.fill(tinted(d))
+            }
+        }
+        return later
+    }
+
+    /** The place of a picture still being read. */
+    private class PendingIcon : android.graphics.drawable.DrawableWrapper(null) {
+        private val waiting = ArrayList<() -> Unit>()
+
+        fun fill(picture: Drawable) {
+            picture.bounds = bounds
+            drawable = picture
+            waiting.forEach { it() }
+            waiting.clear()
+        }
+
+        fun whenFilled(then: () -> Unit) {
+            if (drawable == null) waiting += then
+        }
+    }
+
+    /** Runs [redraw] when pictures [text] is still waiting for have arrived. */
+    fun whenIconsArrive(text: CharSequence?, redraw: () -> Unit) {
+        val spans = (text as? Spanned)?.getSpans(0, text.length, ImageSpan::class.java) ?: return
+        for (span in spans) (span.drawable as? PendingIcon)?.whenFilled(redraw)
+    }
 
     private fun standard(ctx: Context, type: Int): Drawable? = when (type) {
         CarIcon.TYPE_BACK -> ctx.getDrawable(R.drawable.ic_back)

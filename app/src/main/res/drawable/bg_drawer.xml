@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app switcher's drawer: a sheet with rounded top corners rising from the bottom. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="@color/car_surface2" />
+    <corners android:topLeftRadius="@dimen/panel_radius" android:topRightRadius="@dimen/panel_radius" />
+</shape>

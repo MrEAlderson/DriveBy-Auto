@@ -13,6 +13,7 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
@@ -21,9 +22,12 @@ import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
+import de.marcely.testauto.LoadingRows
 import android.widget.RadioButton
 import android.widget.ScrollView
+import androidx.core.view.doOnPreDraw
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.car.app.OnDoneCallback
@@ -78,7 +82,9 @@ import androidx.car.app.navigation.model.TravelEstimate
 import androidx.core.view.isVisible
 import com.google.android.material.button.MaterialButton
 import androidx.appcompat.widget.SwitchCompat
+import de.marcely.testauto.CarMotion
 import de.marcely.testauto.CarRail
+import de.marcely.testauto.CarSearch
 import de.marcely.testauto.CarTabs
 import de.marcely.testauto.MediaAccent
 import de.marcely.testauto.HeaderAction
@@ -111,8 +117,15 @@ class TemplateRenderer(
         fun showPlayback()
         /** A tap on the tab [contentId]; [tellApp] reports it to the app. */
         fun selectTab(contentId: String, tellApp: () -> Unit)
+        /** A tap on the tab [contentId] from inside a folder. */
+        fun leaveFolder(contentId: String, tellApp: () -> Unit)
         /** What a tap on a header title does: something only for the app's own name. */
         fun titleClick(title: CharSequence): (() -> Unit)?
+        /** The app's icon was tapped: show the app switcher. */
+        fun openSwitcher()
+        val appLabel: CharSequence
+        /** The search bar's behaviour, shared by every car screen. */
+        val search: CarSearch
         /** Whether the app's media session has something to show / is playing. */
         fun hasMedia(): Boolean
         fun isPlaying(): Boolean
@@ -131,11 +144,56 @@ class TemplateRenderer(
     fun isMapTemplate(t: Template) = usesSurface(t) || t is PlaceListMapTemplate
 
     /** Renders [t]; a screen this host can't draw shows a message instead of crashing. */
-    fun render(t: Template): View = try {
-        renderOrThrow(t)
+    /** @param within for a folder: the tab screen it was opened from, whose bars stay around it. */
+    fun render(t: Template, within: TabTemplate? = null): View = try {
+        whenBuilt { renderOrThrow(t).let { if (within == null) it else inFolder(it, t, within) } }
     } catch (e: Exception) {
         android.util.Log.w("TemplateRenderer", "can't render ${t.javaClass.simpleName}", e)
         centeredText(ctx.getString(R.string.cal_render_failed, t.javaClass.simpleName, e.javaClass.simpleName))
+    }
+
+    /** Parts of a screen that are still on their way. */
+    private class Building {
+        var waiting = 0
+        var ready: (() -> Unit)? = null
+
+        fun arrived() {
+            if (--waiting == 0) ready?.invoke()
+        }
+    }
+
+    private var building: Building? = null
+
+    /**
+     * Buttons of the playback view's top bar, while a screen opened from it is drawn: apps repeat
+     * them there, though they are what led there (or lie a swipe away).
+     */
+    var playerActions: List<Action> = emptyList()
+
+    /** The same button: it reads and looks the same. */
+    private fun isPlayerAction(a: Action) = a.type == Action.TYPE_CUSTOM && playerActions.any {
+        it.type == a.type && it.title?.toString() == a.title?.toString() && it.icon == a.icon
+    }
+    private val builds = java.util.WeakHashMap<View, Building>()
+
+    private fun whenBuilt(build: () -> View): View {
+        val outer = building
+        val own = outer ?: Building()
+        building = own
+        return try {
+            build().also { if (outer == null && own.waiting > 0) builds[it] = own }
+        } finally {
+            building = outer
+        }
+    }
+
+    /** True while [view] (as [render] returned it) still has rows to come. */
+    fun isIncomplete(view: View) = (builds[view]?.waiting ?: 0) > 0
+
+    /** Runs [action] when nothing of [view] is missing any more. */
+    fun onComplete(view: View, action: () -> Unit) {
+        val pending = builds[view]
+        if (pending == null || pending.waiting <= 0) action() else pending.ready = action
     }
 
     /** Templates drawn as a card over a map get a small header instead of the full-width one. */
@@ -191,17 +249,16 @@ class TemplateRenderer(
 
     private fun list(t: ListTemplate): View = page(header(t.header, t.title, t.headerAction, t.actionStrip)) {
         if (t.isLoading) return@page spinner()
-        val body = column().apply { setPadding(px(16), 0, px(16), px(16)) }
+        val rows = LazyRows()
         val single = t.singleList
         if (single != null) {
-            body.addView(itemList(single))
+            rows.add(listEntries(single))
         } else {
             for (section in t.sectionedLists) {
-                body.addView(sectionHeader(CarModel.text(ctx, section.header)))
-                body.addView(itemList(section.itemList))
+                rows.add(listOf(entry { sectionHeader(CarModel.text(ctx, section.header)) }) + listEntries(section.itemList))
             }
         }
-        withFabs(scroll(body), t.actions)
+        withFabs(lazyList(rows), t.actions)
     }
 
     private fun grid(t: GridTemplate): View = page(header(t.header, t.title, t.headerAction, t.actionStrip)) {
@@ -209,10 +266,10 @@ class TemplateRenderer(
         val list = t.singleList ?: return@page spinner()
         val items = list.items.filterIsInstance<GridItem>()
         if (items.isEmpty()) return@page centeredText(CarModel.text(ctx, list.noItemsMessage))
-        val body = column().apply { setPadding(px(16), 0, px(16), px(16)) }
-        body.addView(gridRows(items, gridCell(t.itemSize), t.itemImageShape == 2))
+        val rows = LazyRows()
+        rows.add(gridEntries(items, gridCell(t.itemSize), t.itemImageShape == 2))
         notifyVisible(list, items.size)
-        withFabs(scroll(body), t.actions)
+        withFabs(lazyList(rows), t.actions)
     }
 
     private fun pane(t: PaneTemplate): View = page(header(t.header, t.title, t.headerAction, t.actionStrip)) {
@@ -240,10 +297,11 @@ class TemplateRenderer(
                 CarModel.icon(this, image, appIcon)
             }
             if (portrait) {
-                content.addView(view, lp(-1, 0, 1f).apply { setMargins(px(16), px(8), px(16), px(16)) })
+                val inset = ((ctx.resources.displayMetrics.widthPixels - railWidth()) * PANE_IMAGE_INSET).toInt()
+                content.addView(view, lp(-1, 0, 1f).apply { setMargins(inset, px(8), inset, px(16)) })
             } else {
-                // As tall as the space above the buttons, up to a third of the width.
-                val size = (ctx.resources.displayMetrics.widthPixels - railWidth()) / 3
+                // As tall as the space above the buttons, up to this share of the width.
+                val size = ((ctx.resources.displayMetrics.widthPixels - railWidth()) * PANE_IMAGE_SHARE).toInt()
                 view.maxWidth = size
                 view.maxHeight = size
                 content.addView(view, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = px(16); bottomMargin = px(16) })
@@ -300,47 +358,86 @@ class TemplateRenderer(
         }
     }
 
+    /** The media library's search bar over the app's results. */
     private fun search(t: SearchTemplate): View {
-        val field = EditText(ctx).apply {
-            background = ctx.getDrawable(R.drawable.bg_pill)
-            setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0)
-            compoundDrawablePadding = px(12)
-            compoundDrawableTintList = ColorStateList.valueOf(text2)
-            setPadding(px(18), 0, px(18), 0)
-            hint = t.searchHint
-            setText(t.initialSearchText)
-            setTextColor(white)
-            setHintTextColor(text2)
-            textSize = 18f
-            isSingleLine = true
-            imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_EXTRACT_UI
-            val cb = t.searchCallbackDelegate
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun afterTextChanged(s: Editable?) { cb.sendSearchTextChanged(s.toString(), callbacks.done()) }
-            })
-            setOnEditorActionListener { v, id, _ ->
-                if (id == EditorInfo.IME_ACTION_SEARCH) { cb.sendSearchSubmitted(v.text.toString(), callbacks.done()); hideKeyboard(v); true } else false
+        val res = ctx.resources
+        val top = toolbar().apply {
+            layoutParams = lp(-1, res.getDimensionPixelSize(R.dimen.np_bar_height))
+            setPaddingRelative(res.getDimensionPixelSize(R.dimen.app_bar_start), 0, res.getDimensionPixelSize(R.dimen.app_bar_end), 0)
+            t.headerAction?.let { action ->
+                val button = headerActionView(action)
+                if (action.type == Action.TYPE_BACK) {
+                    button.setPadding(px(11), px(11), px(11), px(11))
+                    (button as? ImageButton)?.scaleType = ImageView.ScaleType.FIT_CENTER
+                    val touch = res.getDimensionPixelSize(R.dimen.touch)
+                    addView(button, lp(touch, touch).apply { marginStart = px(-8) })
+                } else addView(button)
             }
         }
-        val bar = toolbar().apply {
-            t.headerAction?.let { addView(headerActionView(it)) }
-            addView(field, lp(0, px(48), 1f).apply { marginStart = px(8); marginEnd = px(8) })
-            t.actionStrip?.actions?.forEach { addView(actionView(it, toolbar = true)) }
-        }
-        if (t.isShowKeyboardByDefault) field.post { field.requestFocus(); showKeyboard(field) }
-        return page(bar) {
-            when {
-                t.isLoading -> spinner()
-                t.itemList != null -> scroll(itemList(t.itemList!!).apply { setPadding(px(16), 0, px(16), px(16)) })
-                else -> View(ctx)
-            }
+        val view = LayoutInflater.from(ctx).inflate(R.layout.view_search_bar, top, false)
+        top.addView(view)
+        t.actionStrip?.actions?.forEach { top.addView(actionView(it, toolbar = true)) }
+        val bar = callbacks.search.bind(view)
+        view.tag = bar
+        t.searchHint?.let { bar.field.hint = it }
+        // Before the bar is on screen: it is the app's own text, not typing.
+        view.visibility = View.INVISIBLE
+        bar.field.setText(t.initialSearchText)
+        bar.field.setSelection(bar.field.text.length)
+        view.visibility = View.VISIBLE
+        bindSearch(bar, t)
+        // Once the screen is in: a bar still on its way can't take the keyboard.
+        if (t.isShowKeyboardByDefault) view.postDelayed({ if (view.isAttachedToWindow) bar.open() }, CarMotion.SWAP_MS)
+        return page(top) { searchResults(t) }
+    }
+
+    private fun bindSearch(bar: CarSearch.Bar, t: SearchTemplate) {
+        val delegate = t.searchCallbackDelegate
+        bar.onType = { delegate.sendSearchTextChanged(it, callbacks.done()) }
+        bar.onSubmit = { delegate.sendSearchSubmitted(it, callbacks.done()) }
+    }
+
+    private fun searchResults(t: SearchTemplate): View {
+        val items = t.itemList
+        return when {
+            t.isLoading -> spinner()
+            items != null -> lazyList(LazyRows().apply { add(listEntries(items)) })
+            else -> View(ctx)
         }
     }
 
+    /**
+     * Puts [t]'s results into [page], a search screen already showing: the bar stays, with what
+     * is typed and the keyboard. False if [page] isn't one.
+     */
+    fun updateSearch(page: View, t: SearchTemplate): Boolean {
+        val bar = findSearchBar(page) ?: return false
+        bindSearch(bar, t)
+        val old = body(page)
+        val parent = old.parent as? LinearLayout ?: return false
+        // While the app is still looking, what is there stays.
+        if (t.isLoading && !isLoading(old)) return true
+        val position = parent.indexOfChild(old)
+        val scrolled = scrollState(page)
+        val fresh = whenBuilt { searchResults(t) }
+        parent.removeViewAt(position)
+        parent.addView(fresh, position, lp(-1, 0, 1f))
+        if (scrolled != null) restoreScroll(page, scrolled)
+        return true
+    }
+
+    private fun findSearchBar(v: View): CarSearch.Bar? = (v.tag as? CarSearch.Bar)
+        ?: (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { findSearchBar(g.getChildAt(it)) } }
+
+    /** The bars around a tab screen's entries. */
+    private class Bars(val above: List<View>, val below: List<View>)
+
+    /**
+     * [t]'s bars. In a folder opened from it ([inFolder]), any tab leads out of the folder, the
+     * selected one too.
+     */
     @OptIn(ExperimentalCarApi::class)
-    private fun tabs(t: TabTemplate): View {
+    private fun tabBars(t: TabTemplate, inFolder: Boolean): Bars {
         val res = ctx.resources
         val bottom = CarRail.Settings.tabsAtBottom(ctx)
         val bar = toolbar().apply {
@@ -349,23 +446,29 @@ class TemplateRenderer(
             // Newer apps may leave the header action out; the getter then throws.
             val start = runCatching { t.headerAction }.getOrNull() ?: Action.APP_ICON
             // A bottom bar is for the tabs: no app icon among them.
-            if (start.type == Action.TYPE_APP_ICON) { if (!bottom) addView(FrameLayout(ctx).apply {
-                val size = res.getDimensionPixelSize(R.dimen.app_header_icon)
-                addView(SquareImageView(ctx).apply { circle = true; setImageBitmap(appIcon) }, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
-            }, lp(px(56), px(56))) } else addView(headerActionView(start))
+            if (start.type == Action.TYPE_APP_ICON) {
+                if (!bottom) addView(appButton(res.getDimensionPixelSize(R.dimen.app_header_icon)), lp(px(56), px(56)))
+            } else addView(headerActionView(start))
             val strip = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+            val own = TabStrip()
+            strip.tag = own
             val iconsOnly = CarRail.Settings.tabsIconsOnly(ctx)
             for (tab in t.tabs) {
                 val selected = tab.contentId == t.activeTabContentId
-                CarTabs.add(strip, CarModel.text(ctx, tab.title), selected, showIcon = true, showLabel = !iconsOnly,
+                lateinit var added: View
+                added = CarTabs.add(strip, CarModel.text(ctx, tab.title), selected, showIcon = true, showLabel = !iconsOnly,
                     bindIcon = {
                         tab.icon.tint?.let { tint -> it.imageTintList = ColorStateList.valueOf(CarModel.color(tint)) }
                         CarModel.icon(it, tab.icon, appIcon)
                     }) {
-                    if (!selected) callbacks.selectTab(tab.contentId) {
-                        t.tabCallbackDelegate.sendTabSelected(tab.contentId, callbacks.done())
+                    val tell = { t.tabCallbackDelegate.sendTabSelected(tab.contentId, callbacks.done()) }
+                    if (inFolder) callbacks.leaveFolder(tab.contentId) { tell() }
+                    else if (!added.isSelected) {
+                        CarTabs.select(strip, added)
+                        callbacks.selectTab(tab.contentId) { tell() }
                     }
                 }
+                if (selected) own.tab = added
             }
             addView(strip, lp(0, -1, 1f).apply { marginStart = res.getDimensionPixelSize(R.dimen.tabs_margin) })
             // Car API 9: a button of the app's own at the end of the tab bar.
@@ -379,10 +482,35 @@ class TemplateRenderer(
                     .apply { marginStart = px(4) })
             }
         }
-        val body = {
-            if (t.isLoading) spinner()
+        if (!bottom) return Bars(listOf(bar), emptyList())
+        // The tab bar has no room for the app's icon, which is the way to the switcher.
+        val start = runCatching { t.headerAction }.getOrNull() ?: Action.APP_ICON
+        val banner = if (start.type != Action.TYPE_APP_ICON || !CarRail.Settings.appSwitcher(ctx)) null
+        else toolbar().apply {
+            layoutParams = lp(-1, res.getDimensionPixelSize(R.dimen.np_bar_height))
+            setPaddingRelative(res.getDimensionPixelSize(R.dimen.app_bar_start), 0, res.getDimensionPixelSize(R.dimen.app_bar_end), 0)
+            addView(appButton(res.getDimensionPixelSize(R.dimen.app_header_icon)), lp(px(56), px(56)))
+            addView(textView(if (CarRail.Settings.showAppTitle(ctx)) callbacks.appLabel else "", 0f, white).apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, res.getDimension(R.dimen.np_title_text))
+                maxLines = 1
+                setOnClickListener { callbacks.openSwitcher() }
+            }, lp(0, -2, 1f).apply { marginStart = res.getDimensionPixelSize(R.dimen.np_source_margin) })
+        }
+        val barHeight = bar.layoutParams.height
+        val barWithDivider = column().apply {
+            addView(View(ctx).apply { setBackgroundColor(ctx.getColor(R.color.car_divider)) }, lp(-1, px(1)))
+            addView(bar, lp(-1, barHeight))
+            layoutParams = lp(-1, barHeight + px(1))
+        }
+        return Bars(listOfNotNull(banner), listOf(barWithDivider))
+    }
+
+    private fun tabs(t: TabTemplate): View {
+        val bars = tabBars(t, inFolder = false)
+        val content = body@{
+            if (t.isLoading) return@body spinner()
             // Tab content templates carry no header of their own; render their body only.
-            else when (val inner = t.tabContents.template) {
+            when (val inner = t.tabContents.template) {
                 is ListTemplate -> (list(inner) as ViewGroup).let { stripHeader(it) }
                 is GridTemplate -> (grid(inner) as ViewGroup).let { stripHeader(it) }
                 is MessageTemplate -> (message(inner) as ViewGroup).let { stripHeader(it) }
@@ -390,15 +518,62 @@ class TemplateRenderer(
                 else -> render(inner)
             }
         }
-        if (!bottom) return page(bar, body = body)
-        val barHeight = bar.layoutParams.height
-        val barWithDivider = column().apply {
-            addView(View(ctx).apply { setBackgroundColor(ctx.getColor(R.color.car_divider)) }, lp(-1, px(1)))
-            addView(bar, lp(-1, barHeight))
-            layoutParams = lp(-1, barHeight + px(1))
-        }
+        val entries = content()
         // With nothing above them, the entries keep a little off the top edge.
-        return page(barWithDivider, atBottom = true) { body().apply { setPadding(paddingLeft, px(12), paddingRight, paddingBottom) } }
+        if (bars.above.isEmpty()) entries.setPadding(entries.paddingLeft, px(12), entries.paddingRight, entries.paddingBottom)
+        return framed(column().apply { addView(entries, lp(-1, 0, 1f)) }, bars)
+    }
+
+    private fun framed(page: LinearLayout, bars: Bars): LinearLayout {
+        bars.above.asReversed().forEach { it.tag = HEADER_TAG; page.addView(it, 0, lp(-1, it.layoutParams.height)) }
+        bars.below.forEach { it.tag = HEADER_TAG; page.addView(it, lp(-1, it.layoutParams.height)) }
+        return page
+    }
+
+    /**
+     * [page], a folder drawn for [t], between the bars of the tab screen [within]: the app's icon
+     * and the tabs stay where they are, with the folder's own back button and title under them.
+     */
+    private fun inFolder(page: View, t: Template, within: TabTemplate): View {
+        val framed = (page as? LinearLayout)?.takeIf { headersOf(it).isNotEmpty() }
+            ?: column().apply { addView(page, lp(-1, 0, 1f)) }
+        // A folder still loading often doesn't say its name yet: its place is held.
+        if (isLoading(page) && titleOf(t) == null) {
+            headersOf(framed).forEach(framed::removeView)
+            val height = ctx.resources.getDimensionPixelSize(R.dimen.np_bar_height)
+            framed.addView(LoadingRows(ctx).apply { header = true; tag = HEADER_TAG }, 0, lp(-1, height))
+        }
+        return framed(framed, tabBars(within, inFolder = true))
+    }
+
+    private fun titleOf(t: Template): CarText? = when (t) {
+        is ListTemplate -> t.header?.title ?: t.title
+        is GridTemplate -> t.header?.title ?: t.title
+        is PaneTemplate -> t.header?.title ?: t.title
+        is MessageTemplate -> t.header?.title ?: t.title
+        is SectionedItemTemplate -> t.header?.title
+        else -> null
+    }?.takeUnless { it.isEmpty }
+
+    /** A page's tab strip, which knows the tab that page is. */
+    private class TabStrip {
+        var tab: View? = null
+    }
+
+    /**
+     * Selects [page]'s own tab again. A tap selects the tapped one at once, on the page that is
+     * showing, which is still the other tab's: kept and shown again, it must not claim to be that.
+     */
+    fun resetTabSelection(page: View) {
+        val own = page.tag as? TabStrip
+        if (own != null && page is ViewGroup) own.tab?.let { CarTabs.select(page, it) }
+        else if (page is ViewGroup) for (i in 0 until page.childCount) resetTabSelection(page.getChildAt(i))
+    }
+
+    /** The app's icon, [size] pixels wide. With the app switcher on, it opens it and says so. */
+    private fun appButton(size: Int) = FrameLayout(ctx).apply {
+        addView(SquareImageView(ctx).apply { circle = true; setImageBitmap(appIcon) }, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
+        CarRail.bindAppButton(this, size) { callbacks.openSwitcher() }
     }
 
     private fun signIn(t: SignInTemplate): View = page(header(null, t.title, t.headerAction, t.actionStrip)) {
@@ -458,49 +633,119 @@ class TemplateRenderer(
     /** Sections of rows or grid items whose contents the app streams in on request. */
     private fun sectioned(t: SectionedItemTemplate): View = page(header(t.header, null, null, null)) {
         if (t.isLoading) return@page spinner()
-        val body = column().apply { setPadding(px(16), 0, px(16), px(16)) }
+        val rows = LazyRows()
         for (section in t.sections) {
-            CarModel.text(ctx, section.title)?.let { body.addView(sectionHeader(it)) }
-            val holder = column()
-            body.addView(holder)
-            loadSection(section, holder)
+            CarModel.text(ctx, section.title)?.let { title -> rows.add(listOf(entry { sectionHeader(title) })) }
+            loadSection(section, rows)
         }
-        withFabs(scroll(body), t.actions)
+        withFabs(lazyList(rows), t.actions)
     }
 
-    private fun loadSection(section: Section<*>, holder: LinearLayout) {
+    private fun loadSection(section: Section<*>, rows: LazyRows) {
         val delegate = section.itemsDelegate
         val size = delegate.size
         if (size == 0) {
-            holder.addView(emptyText(CarModel.text(ctx, section.noItemsMessage)))
+            rows.add(listOf(entry { emptyText(CarModel.text(ctx, section.noItemsMessage)) }))
             return
         }
-        holder.addView(spinner(), lp(-1, px(96)))
+        val place = rows.add(listOf(entry { spinner().apply { layoutParams = lp(-1, px(96)) } }))
+        val screen = building?.also { it.waiting++ }
+        val compact = compactHeaders
         delegate.requestItemRange(0, size - 1, object : OnDoneCallback {
             override fun onSuccess(response: Bundleable?) {
                 val items = try { response?.get() as? List<*> } catch (_: Exception) { null } ?: return
                 activity.runOnUiThread {
-                    holder.removeAllViews()
-                    when (section) {
-                        is GridSection -> holder.addView(gridRows(items.filterIsInstance<GridItem>(), gridCell(section.itemSize),
-                            section.itemImageShape == GridSection.ITEM_IMAGE_SHAPE_CIRCLE))
-                        else -> {
-                            val selectable = (section as? RowSection)?.isSelectionGroup == true
-                            val initial = (section as? RowSection)?.initialSelectedIndex ?: -1
-                            items.forEachIndexed { i, item ->
-                                holder.addView(when (item) {
-                                    is Row -> row(item, null, i, radio = if (selectable) i == initial else null)
-                                    is ConversationItem -> conversation(item)
-                                    is GridItem -> gridItem(item, false)
-                                    else -> View(ctx)
-                                })
-                            }
-                        }
+                    val outer = compactHeaders
+                    compactHeaders = compact
+                    try {
+                        rows.replace(place, sectionEntries(section, items))
+                    } finally {
+                        compactHeaders = outer
                     }
                     section.onItemVisibilityChangedDelegate?.sendItemVisibilityChanged(0, size - 1, callbacks.done())
+                    screen?.arrived()
                 }
             }
         })
+    }
+
+    private fun sectionEntries(section: Section<*>, items: List<*>): List<() -> View> {
+        if (section is GridSection) return gridEntries(items.filterIsInstance<GridItem>(), gridCell(section.itemSize),
+            section.itemImageShape == GridSection.ITEM_IMAGE_SHAPE_CIRCLE)
+        val selectable = (section as? RowSection)?.isSelectionGroup == true
+        val initial = (section as? RowSection)?.initialSelectedIndex ?: -1
+        return items.mapIndexed { i, item ->
+            entry {
+                when (item) {
+                    is Row -> row(item, null, i, radio = if (selectable) i == initial else null)
+                    is ConversationItem -> conversation(item)
+                    is GridItem -> gridItem(item, false)
+                    else -> View(ctx)
+                }
+            }
+        }
+    }
+
+    /** What builds an entry of a list, later, the way this screen is being drawn. */
+    private fun entry(make: () -> View): () -> View {
+        val compact = compactHeaders
+        return {
+            val outer = compactHeaders
+            compactHeaders = compact
+            try {
+                make()
+            } catch (e: Exception) {
+                android.util.Log.w("TemplateRenderer", "can't render an entry", e)
+                View(ctx)
+            } finally {
+                compactHeaders = outer
+            }
+        }
+    }
+
+    /** [list]'s entries, or its message where it has none. */
+    private fun listEntries(list: ItemList?): List<() -> View> {
+        if (list == null) return emptyList()
+        val items = list.items
+        if (items.isEmpty()) return listOf(entry { emptyText(CarModel.text(ctx, list.noItemsMessage)) })
+        notifyVisible(list, items.size)
+        return items.mapIndexed { i, item ->
+            entry {
+                when (item) {
+                    is Row -> row(item, list, i)
+                    is ConversationItem -> conversation(item)
+                    is GridItem -> gridItem(item, false)
+                    else -> textView(item.toString(), 14f, text2)
+                }
+            }
+        }
+    }
+
+    /** The media library's list (its look and scrollbar), showing [rows]. */
+    private fun lazyList(rows: LazyRows) =
+        (LayoutInflater.from(ctx).inflate(R.layout.view_browse_list, null, false) as RecyclerView).apply {
+            layoutManager = LinearLayoutManager(ctx)
+            adapter = rows
+            itemAnimator = null
+            setPadding(px(16), 0, px(16), px(16))
+            // Entries just scrolled past stay built.
+            setItemViewCacheSize(8)
+            tag = SCROLL_TAG
+        }
+
+    /** Where [page] is scrolled to, for [restoreScroll]; null at the top. */
+    fun scrollState(page: View): android.os.Parcelable? = when (val list = page.findViewWithTag<View>(SCROLL_TAG)) {
+        is RecyclerView -> list.layoutManager?.takeIf { list.canScrollVertically(-1) }?.onSaveInstanceState()
+        is ScrollView -> list.scrollY.takeIf { it > 0 }?.let { y -> android.os.Bundle().apply { putInt("y", y) } }
+        else -> null
+    }
+
+    /** Puts a newer version of a page where [state] says, before it is first drawn. */
+    fun restoreScroll(page: View, state: android.os.Parcelable) {
+        when (val list = page.findViewWithTag<View>(SCROLL_TAG)) {
+            is RecyclerView -> list.layoutManager?.onRestoreInstanceState(state)
+            is ScrollView -> (state as? android.os.Bundle)?.let { b -> list.doOnPreDraw { list.scrollTo(0, b.getInt("y")) } }
+        }
     }
 
     /**
@@ -797,18 +1042,18 @@ class TemplateRenderer(
     private fun railWidth() =
         if (!isPortrait() && CarRail.Settings.showRail(ctx)) ctx.resources.getDimensionPixelSize(R.dimen.rail_width) else 0
 
-    private fun gridRows(items: List<GridItem>, minCell: Int, circle: Boolean): View {
+    private fun gridEntries(items: List<GridItem>, minCell: Int, circle: Boolean): List<() -> View> {
         val availDp = (ctx.resources.displayMetrics.widthPixels - railWidth()) / dp - 32
         val cols = max(2, (availDp / minCell).toInt())
-        val body = column()
-        addProgressively(body, items.chunked(cols), FIRST_GRID_ROWS) { _, rowItems ->
-            LinearLayout(ctx).apply {
-                orientation = LinearLayout.HORIZONTAL
-                rowItems.forEach { addView(gridItem(it, circle), lp(0, -2, 1f)) }
-                repeat(cols - rowItems.size) { addView(View(ctx), lp(0, 0, 1f)) }
+        return items.chunked(cols).map { rowItems ->
+            entry {
+                LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    rowItems.forEach { addView(gridItem(it, circle), lp(0, -2, 1f)) }
+                    repeat(cols - rowItems.size) { addView(View(ctx), lp(0, 0, 1f)) }
+                }
             }
         }
-        return body
     }
 
     /** Build whole lists at once: wanted when a scroll position is about to be restored. */
@@ -827,12 +1072,13 @@ class TemplateRenderer(
         add(if (complete) items.size else first)
         if (next == items.size) return
         val compact = compactHeaders
+        val portion = max(1, first / 4)
         parent.postDelayed(object : Runnable {
             override fun run() {
                 val outer = compactHeaders
                 compactHeaders = compact
-                try { add(first) } finally { compactHeaders = outer }
-                if (next < items.size) parent.post(this)
+                try { add(portion) } finally { compactHeaders = outer }
+                if (next < items.size) parent.postOnAnimation(this)
             }
         }, REST_DELAY_MS)
     }
@@ -889,7 +1135,7 @@ class TemplateRenderer(
     private fun header(h: Header?, title: CarText?, headerAction: Action?, strip: ActionStrip?): View? {
         val start = h?.startHeaderAction ?: headerAction
         val t = CarModel.text(ctx, h?.title ?: title)
-        val end = h?.endHeaderActions ?: strip?.actions.orEmpty()
+        val end = (h?.endHeaderActions ?: strip?.actions.orEmpty()).filterNot(::isPlayerAction)
         if (start == null && t == null && end.isEmpty()) return null
         if (compactHeaders) return toolbar().apply {
             if (start != null) addView(headerActionView(start))
@@ -932,9 +1178,7 @@ class TemplateRenderer(
     )
 
     private fun headerActionView(a: Action): View = when (a.type) {
-        Action.TYPE_APP_ICON -> FrameLayout(ctx).apply {
-            addView(SquareImageView(ctx).apply { circle = true; setImageBitmap(appIcon) }, FrameLayout.LayoutParams(px(36), px(36), Gravity.CENTER))
-        }.also { it.layoutParams = lp(px(56), px(56)) }
+        Action.TYPE_APP_ICON -> appButton(px(36)).also { it.layoutParams = lp(px(56), px(56)) }
         Action.TYPE_BACK -> iconButton(R.drawable.ic_back) { a.onClickDelegate?.sendClick(callbacks.done()) ?: callbacks.onBack() }
         else -> actionView(a, toolbar = true)
     }
@@ -977,20 +1221,47 @@ class TemplateRenderer(
     }
 
     /** Android Auto's floating buttons, bottom end. Now-playing shows only while there is media. */
+    /**
+     * Notes [content]'s floating buttons with it, for the screen to show over the pages
+     * ([fabsOf]): inside the page they would move with it in every transition.
+     */
     private fun withFabs(content: View, actions: List<Action>): View {
         val shown = actions.filter { it.type != Action.TYPE_MEDIA_PLAYBACK || callbacks.hasMedia() }
         if (shown.isEmpty()) return content
-        return FrameLayout(ctx).apply {
-            addView(content)
-            addView(LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL
-                val size = ctx.resources.getDimensionPixelSize(R.dimen.fab_size)
-                // The now-playing button sits below the others.
-                shown.sortedBy { it.type == Action.TYPE_MEDIA_PLAYBACK }.forEachIndexed { i, a ->
-                    addView(fab(a), lp(size, size).apply { if (i > 0) topMargin = px(17) })
-                }
-            }, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, px(16), px(16)) })
+        content.setTag(R.id.fabs, LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            val size = ctx.resources.getDimensionPixelSize(R.dimen.fab_size)
+            // The now-playing button sits below the others.
+            shown.sortedBy { it.type == Action.TYPE_MEDIA_PLAYBACK }.forEachIndexed { i, a ->
+                addView(fab(a), lp(size, size).apply { if (i > 0) topMargin = px(17) })
+            }
+        })
+        return content
+    }
+
+    /** The floating buttons of [page], if it has any. */
+    fun fabsOf(page: View): View? = (page.getTag(R.id.fabs) as? View)
+        // Not into lists: their entries have none, and may be many.
+        ?: (page as? ViewGroup)?.takeIf { it !is RecyclerView }?.let { g ->
+            (0 until g.childCount).firstNotNullOfOrNull { fabsOf(g.getChildAt(it)) }
         }
+
+    /** The height of the bars above [page]'s entries. */
+    fun topBarHeight(page: View): Int {
+        val bars = headersOf(page)
+        if (bars.isEmpty()) return 0
+        val group = page as ViewGroup
+        val content = group.indexOfChild(body(page))
+        return bars.filter { group.indexOfChild(it) < content }.sumOf { max(0, it.layoutParams.height) }
+    }
+
+    /** The height of the bars along [page]'s bottom edge. */
+    fun bottomBarHeight(page: View): Int {
+        val bars = headersOf(page)
+        if (bars.isEmpty()) return 0
+        val group = page as ViewGroup
+        val content = group.indexOfChild(body(page))
+        return bars.filter { group.indexOfChild(it) > content }.sumOf { max(0, it.layoutParams.height) }
     }
 
     private fun fab(a: Action): View {
@@ -1054,13 +1325,15 @@ class TemplateRenderer(
 
     /** A page without its header or tab bar (the whole view if it has neither): the part that fades. */
     fun body(v: View): View {
-        val header = headerOf(v) ?: return v
+        val bars = headersOf(v)
+        if (bars.isEmpty()) return v
         val page = v as ViewGroup
-        return if (page.childCount != 2) v else page.getChildAt(if (page.getChildAt(0) === header) 1 else 0)
+        return (0 until page.childCount).map(page::getChildAt).filter { it !in bars }.singleOrNull() ?: v
     }
 
-    fun headerOf(v: View): View? =
-        (v as? ViewGroup)?.let { page -> (0 until page.childCount).map(page::getChildAt).find { it.tag == HEADER_TAG } }
+    /** The page's header and tab bar. */
+    fun headersOf(v: View): List<View> =
+        (v as? ViewGroup)?.let { page -> (0 until page.childCount).map(page::getChildAt).filter { it.tag == HEADER_TAG } }.orEmpty()
 
     fun isLoading(v: View) = v.findViewWithTag<View>(LOADING_TAG) != null
 
@@ -1111,7 +1384,7 @@ class TemplateRenderer(
 
     private fun spinner() = FrameLayout(ctx).apply {
         tag = LOADING_TAG
-        addView(ProgressBar(ctx).apply { indeterminateTintList = ColorStateList.valueOf(white) }, FrameLayout.LayoutParams(px(56), px(56), Gravity.CENTER))
+        addView(LoadingRows(ctx), FrameLayout.LayoutParams(-1, -1))
     }
 
     private fun centeredText(text: CharSequence?) = FrameLayout(ctx).apply {
@@ -1123,6 +1396,8 @@ class TemplateRenderer(
 
     private fun textView(text: CharSequence?, sp: Float, color: Int) = TextView(ctx).apply {
         this.text = text
+        // Set again, which redraws it, once pictures within it have been read.
+        CarModel.whenIconsArrive(text) { if (this.text.toString() == text.toString()) this.text = text }
         textSize = sp
         setTextColor(color)
         ellipsize = android.text.TextUtils.TruncateAt.END
@@ -1140,8 +1415,10 @@ class TemplateRenderer(
         const val SCROLL_TAG = "car_scroll"
         private const val HEADER_TAG = "car_header"
         private const val LOADING_TAG = "car_loading"
-        private const val FIRST_ROWS = 10
-        private const val FIRST_GRID_ROWS = 4
+        private const val FIRST_ROWS = 8
+        /** A pane's picture: its largest share of the width, or (upright) the room left beside it. */
+        private const val PANE_IMAGE_SHARE = 0.26f
+        private const val PANE_IMAGE_INSET = 0.17f
         /** After the screen's entrance. */
         private const val REST_DELAY_MS = 260L
     }

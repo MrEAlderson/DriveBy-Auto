@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Android Auto search bar: grey pill, search icon, query, dictation mic. Every car screen with a
+    search uses this one, driven by CarSearch. It fills the rest of its toolbar.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/search_bar"
+    android:layout_width="0dp"
+    android:layout_height="@dimen/search_bar_height"
+    android:layout_marginStart="8dp"
+    android:layout_weight="1"
+    android:background="@drawable/bg_search_bar"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="20dp"
+    android:paddingEnd="8dp">
+
+    <ImageView
+        android:layout_width="30dp"
+        android:layout_height="30dp"
+        android:importantForAccessibility="no"
+        android:src="@drawable/ic_search"
+        app:tint="@color/car_text" />
+
+    <EditText
+        android:id="@+id/search_field"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_marginStart="18dp"
+        android:layout_weight="1"
+        android:background="@null"
+        android:hint="@string/search_hint"
+        android:imeOptions="actionSearch|flagNoExtractUi"
+        android:importantForAutofill="no"
+        android:inputType="text"
+        android:maxLines="1"
+        android:textColor="@color/car_text"
+        android:textColorHint="@color/car_text2"
+        android:textSize="24sp" />
+
+    <ImageButton
+        android:id="@+id/btn_search_mic"
+        android:layout_width="52dp"
+        android:layout_height="52dp"
+        android:background="@drawable/bg_round_button"
+        android:contentDescription="@string/search_voice"
+        android:padding="11dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_mic"
+        app:tint="@color/car_text" />
+</LinearLayout>

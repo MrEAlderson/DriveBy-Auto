@@ -1,7 +1,12 @@
 package de.marcely.testauto
 
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Outline
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.util.AttributeSet
 import android.view.View
 import android.view.ViewOutlineProvider
@@ -35,6 +40,29 @@ class SquareImageView @JvmOverloads constructor(
             }
         }
         clipToOutline = true
+    }
+
+    /**
+     * Outline clipping only happens when the GPU draws. Drawn into a bitmap (the browser's
+     * picture behind the search sheet) the corners have to be cut here.
+     */
+    override fun draw(canvas: Canvas) {
+        val r = if (circle) min(width, height) / 2f else cornerRadius
+        if (canvas.isHardwareAccelerated || r <= 0f) {
+            super.draw(canvas)
+            return
+        }
+        val layer = canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
+        super.draw(canvas)
+        // Erases what lies outside the rounded shape, with smooth edges (a path clip has none).
+        val outside = Path().apply {
+            addRoundRect(0f, 0f, width.toFloat(), height.toFloat(), r, r, Path.Direction.CW)
+            fillType = Path.FillType.INVERSE_WINDING
+        }
+        canvas.drawPath(outside, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+        })
+        canvas.restoreToCount(layer)
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {

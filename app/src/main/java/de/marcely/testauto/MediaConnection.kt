@@ -106,14 +106,12 @@ class MediaConnection(
         retries = 0
         spoofDisabled = false
         registerSessionsListener()
-        if (!SpoofBridge.active(ctx)) { connectBrowser(); return }
         // The module only spoofs inside apps in its scope. Add this app on first use (root), so any
         // Android Auto media app works without per-app setup; already-scoped apps are left alone.
         val generation = ++startGeneration
-        Thread {
-            ModuleScope.ensure(app.packageName)
-            main.post { if (started && generation == startGeneration) connectBrowser() }
-        }.start()
+        ModuleScope.ensureThen(ctx, app.packageName) {
+            if (started && generation == startGeneration) connectBrowser()
+        }
     }
 
     private var startGeneration = 0
@@ -133,6 +131,17 @@ class MediaConnection(
 
     fun unsubscribe(parentId: String) {
         browser?.takeIf { it.isConnected }?.let { try { it.unsubscribe(parentId) } catch (_: Exception) {} }
+    }
+
+    /** Asks for [parentId]'s children once, ahead of their being shown. */
+    fun prefetch(parentId: String, onChildren: (List<MediaBrowserCompat.MediaItem>) -> Unit) {
+        val b = browser?.takeIf { it.isConnected } ?: return
+        b.subscribe(parentId, object : MediaBrowserCompat.SubscriptionCallback() {
+            override fun onChildrenLoaded(parentId: String, children: MutableList<MediaBrowserCompat.MediaItem>) {
+                try { b.unsubscribe(parentId, this) } catch (_: Exception) {}
+                onChildren(children.toList())
+            }
+        })
     }
 
     fun search(query: String, callback: MediaBrowserCompat.SearchCallback): Boolean {

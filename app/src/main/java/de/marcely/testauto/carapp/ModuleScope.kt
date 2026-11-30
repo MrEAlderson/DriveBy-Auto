@@ -20,6 +20,25 @@ object ModuleScope {
     /** Packages already ensured in this process, so each app costs at most one root call. */
     private val ensured = HashSet<String>()
 
+    private val main by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+
+    /**
+     * What every screen does before it talks to [pkg]: where the module stands in for Android
+     * Auto, the app must be in its scope, or it knows this app by its real name. Some apps then
+     * still show their screens but ignore playback commands, which only Android Auto may give.
+     * [then] runs on the main thread, at once where the module plays no part.
+     */
+    fun ensureThen(context: android.content.Context, pkg: String, then: () -> Unit) {
+        if (!de.marcely.testauto.SpoofBridge.active(context)) {
+            then()
+            return
+        }
+        Thread {
+            ensure(pkg)
+            main.post { then() }
+        }.start()
+    }
+
     /**
      * Makes sure [pkg] is in the module scope (and [disabledService], a car service the caller
      * found disabled, gets enabled), without touching it if nothing is missing. Only a changed app

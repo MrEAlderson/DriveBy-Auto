@@ -91,58 +91,51 @@
                     android:orientation="horizontal"
                     android:visibility="gone" />
 
-                <!-- Android Auto search bar: grey pill, search icon, query, dictation mic. -->
-                <LinearLayout
-                    android:id="@+id/search_bar"
+                <include
+                    layout="@layout/view_search_bar"
                     android:layout_width="0dp"
                     android:layout_height="@dimen/search_bar_height"
                     android:layout_marginStart="8dp"
                     android:layout_weight="1"
-                    android:background="@drawable/bg_search_bar"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingStart="20dp"
-                    android:paddingEnd="8dp"
-                    android:visibility="gone">
-
-                    <ImageView
-                        android:layout_width="30dp"
-                        android:layout_height="30dp"
-                        android:importantForAccessibility="no"
-                        android:src="@drawable/ic_search"
-                        app:tint="@color/car_text" />
-
-                    <EditText
-                        android:id="@+id/search_field"
-                        android:layout_width="0dp"
-                        android:layout_height="match_parent"
-                        android:layout_marginStart="18dp"
-                        android:layout_weight="1"
-                        android:background="@null"
-                        android:hint="@string/search_hint"
-                        android:imeOptions="actionSearch|flagNoExtractUi"
-                        android:importantForAutofill="no"
-                        android:inputType="text"
-                        android:maxLines="1"
-                        android:textColor="@color/car_text"
-                        android:textColorHint="@color/car_text2"
-                        android:textSize="24sp" />
-
-                    <ImageButton
-                        android:id="@+id/btn_search_mic"
-                        android:layout_width="52dp"
-                        android:layout_height="52dp"
-                        android:background="@drawable/bg_round_button"
-                        android:contentDescription="@string/search_voice"
-                        android:padding="11dp"
-                        android:scaleType="fitCenter"
-                        android:src="@drawable/ic_mic"
-                        app:tint="@color/car_text" />
-                </LinearLayout>
+                    android:visibility="gone" />
 
             </LinearLayout>
 
+            <!-- In a folder: the way back and its name, under the app bar, which stays. -->
+            <LinearLayout
+                android:id="@+id/folder_bar"
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/np_bar_height"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="@dimen/app_bar_start"
+                android:paddingEnd="@dimen/app_bar_end"
+                android:visibility="gone">
+
+                <ImageButton
+                    android:id="@+id/btn_folder_back"
+                    style="@style/CarIconButton"
+                    android:layout_marginStart="-8dp"
+                    android:padding="11dp"
+                    android:scaleType="fitCenter"
+                    android:contentDescription="@string/back"
+                    android:src="@drawable/ic_back" />
+
+                <TextView
+                    android:id="@+id/folder_title"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/np_source_margin"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/car_text"
+                    android:textSize="@dimen/np_title_text" />
+            </LinearLayout>
+
+            <!-- Between the app bar and any bottom tabs. -->
             <FrameLayout
+                android:id="@+id/browse_body"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_weight="1">
@@ -207,19 +200,12 @@
                             app:tint="@color/car_text2" />
                     </LinearLayout>
 
-                    <androidx.recyclerview.widget.RecyclerView
-                        android:id="@+id/content"
+                    <!-- One list per page (view_browse_list), cross-fading from one to the next. -->
+                    <FrameLayout
+                        android:id="@+id/content_host"
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
-                        android:layout_weight="1"
-                        android:clipToPadding="false"
-                        android:overScrollMode="never"
-                        android:scrollbarStyle="outsideOverlay"
-                        android:scrollbarThumbVertical="@drawable/scrollbar_thumb"
-                        android:scrollbars="vertical"
-                        android:paddingStart="16dp"
-                        android:paddingEnd="24dp"
-                        android:paddingBottom="180dp" />
+                        android:layout_weight="1" />
                 </LinearLayout>
 
                 <!--
@@ -244,7 +230,6 @@
                         android:layout_marginBottom="17dp"
                         android:background="@drawable/bg_fab_secondary"
                         android:contentDescription="@string/alpha_jump"
-                        android:elevation="6dp"
                         android:fontFamily="sans-serif-medium"
                         android:gravity="center"
                         android:text="@string/alpha_jump_short"
@@ -258,7 +243,6 @@
                         android:layout_height="@dimen/fab_size"
                         android:background="@drawable/bg_fab_secondary"
                         android:contentDescription="@string/search_hint"
-                        android:elevation="6dp"
                         android:padding="15dp"
                         android:scaleType="fitCenter"
                         android:src="@drawable/ic_search_fab"
@@ -272,7 +256,6 @@
                         android:layout_marginTop="17dp"
                         android:background="@drawable/bg_fab_now_playing"
                         android:contentDescription="@string/now_playing"
-                        android:elevation="6dp"
                         android:visibility="gone">
 
                         <de.marcely.testauto.EqualizerView
@@ -303,12 +286,10 @@
                         android:columnCount="7" />
                 </FrameLayout>
 
-                <ProgressBar
+                <de.marcely.testauto.LoadingRows
                     android:id="@+id/loading"
-                    android:layout_width="56dp"
-                    android:layout_height="56dp"
-                    android:layout_gravity="center"
-                    android:indeterminateTint="@color/car_text" />
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent" />
 
                 <LinearLayout
                     android:id="@+id/message_box"
@@ -365,11 +346,14 @@
 
         </de.marcely.testauto.SwipeDismissLayout>
 
+        <include layout="@layout/view_startup" />
+
         <include layout="@layout/view_now_playing" />
 
         <!-- Fatal playback error (STATE_ERROR): Android Auto replaces the app area with it. -->
         <LinearLayout
             android:id="@+id/error_panel"
+            android:translationZ="1px"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:background="?attr/carPanelColor"
@@ -410,6 +394,7 @@
         <!-- Non-fatal error: a transient banner, like Android Auto's toast. -->
         <TextView
             android:id="@+id/banner"
+            android:translationZ="1px"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom|center_horizontal"

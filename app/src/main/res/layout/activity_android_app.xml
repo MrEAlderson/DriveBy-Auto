@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    An ordinary Android app as one of the car's apps: the rail, then a banner (the app's logo and
+    name, which open the app switcher) over the virtual display it runs on.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/car_bg"
+    android:orientation="horizontal">
+
+    <include layout="@layout/view_car_rail" />
+
+    <FrameLayout
+        android:id="@+id/app_area"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:background="@drawable/bg_media_panel">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:id="@+id/banner_bar"
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/np_bar_height"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="@dimen/app_bar_start"
+                android:paddingEnd="@dimen/app_bar_end">
+
+                <FrameLayout
+                    android:id="@+id/btn_app"
+                    android:layout_width="@dimen/touch"
+                    android:layout_height="@dimen/touch"
+                    android:background="@drawable/bg_round_button"
+                    android:contentDescription="@string/apps">
+
+                    <de.marcely.testauto.SquareImageView
+                        android:id="@+id/app_icon"
+                        android:layout_width="@dimen/app_header_icon"
+                        android:layout_height="@dimen/app_header_icon"
+                        android:layout_gravity="center"
+                        android:importantForAccessibility="no"
+                        android:scaleType="centerCrop"
+                        app:circle="true" />
+                </FrameLayout>
+
+                <TextView
+                    android:id="@+id/header_title"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/np_source_margin"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/car_text"
+                    android:textSize="@dimen/np_title_text" />
+            </LinearLayout>
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+
+                <!-- The virtual display goes in here. -->
+                <FrameLayout
+                    android:id="@+id/display_host"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent" />
+
+                <ProgressBar
+                    android:id="@+id/loading"
+                    android:layout_width="56dp"
+                    android:layout_height="56dp"
+                    android:layout_gravity="center"
+                    android:indeterminateTint="@color/car_text"
+                    android:visibility="gone" />
+
+                <!-- The app was closed, or couldn't be shown. -->
+                <LinearLayout
+                    android:id="@+id/message_box"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="24dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/message_text"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:maxWidth="560dp"
+                        android:textColor="@color/car_text"
+                        android:textSize="20sp" />
+
+                    <Button
+                        android:id="@+id/message_action"
+                        style="@style/CarPillButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="20dp" />
+
+                    <Button
+                        android:id="@+id/message_action2"
+                        style="@style/CarPillButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/open_app_plain" />
+                </LinearLayout>
+            </FrameLayout>
+        </LinearLayout>
+
+        <include layout="@layout/view_launcher" />
+    </FrameLayout>
+</LinearLayout>

@@ -10,6 +10,7 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.view.doOnPreDraw
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -31,6 +32,10 @@ class CarRail(
     private val onMic: (() -> Unit)?,
     /** Which recent slot this screen occupies: "nav", "media" or null (not shown as recent). */
     recentSlot: String? = if (currentPackage == MediaApp.MAPS_PACKAGE) "nav" else "media",
+    /** The screen is shown inside another one, which has the rail already. */
+    private val hidden: Boolean = false,
+    /** [currentPackage] is shown as an Android app, not through its car screen. */
+    private val currentIsAndroidApp: Boolean = false,
 ) {
     private val launcher: View = root.findViewById(R.id.launcher)
     private val grid: RecyclerView = root.findViewById(R.id.launcher_grid)
@@ -42,11 +47,23 @@ class CarRail(
     private var apps: List<MediaApp> = emptyList()
     private var shown: List<MediaApp> = emptyList()
 
-    val isLauncherShowing: Boolean get() = launcher.isVisible
+    private val scrim: View = root.findViewById(R.id.launcher_scrim)
+    private val sheet: SwipeDismissLayout = root.findViewById(R.id.launcher_sheet)
+
+    /** False again as soon as the drawer starts to leave. */
+    var isLauncherShowing = false
+        private set
 
     init {
         launcherButton.setOnClickListener { if (isLauncherShowing) hideLauncher() else showLauncher(mediaOnly = false) }
-        root.findViewById<View>(R.id.btn_launcher_back)?.setOnClickListener { hideLauncher() }
+        scrim.setOnClickListener { hideLauncher() }
+        sheet.canDismiss = { isLauncherShowing }
+        sheet.onDismiss = {
+            isLauncherShowing = false
+            launcherButton.isSelected = false
+            scrim.animate().alpha(0f).setDuration(SHEET_OUT_MS).start()
+            sheet.flingAway(sheet) { if (!isLauncherShowing) resetLauncher() }
+        }
         root.findViewById<View>(R.id.rail_mic).apply {
             isVisible = onMic != null
             setOnClickListener { hideLauncher(); onMic?.invoke() }
@@ -56,12 +73,14 @@ class CarRail(
         grid.addOnLayoutChangeListener { v, l, _, r, _, ol, _, or, _ ->
             if (r - l != or - ol) {
                 val cell = (128 * v.resources.displayMetrics.density).toInt()
-                (grid.layoutManager as GridLayoutManager).spanCount = max(3, (v.width - v.paddingLeft - v.paddingRight) / cell)
+                val span = max(3, (v.width - v.paddingLeft - v.paddingRight) / cell)
+                // Changing it inside this layout pass would not take effect until the next one.
+                v.post { (grid.layoutManager as GridLayoutManager).spanCount = span }
             }
         }
         if (recentSlot != null) Recents.mark(activity, recentSlot, currentPackage)
         // The sidebar can be switched off in the settings; the launcher stays reachable via the app icon.
-        root.findViewById<View>(R.id.rail).isVisible = Settings.showRail(activity)
+        root.findViewById<View>(R.id.rail).isVisible = !hidden && Settings.showRail(activity)
         launcherButton.isVisible = Settings.appSwitcher(activity)
         applyOrientation()
         refresh()
@@ -98,43 +117,113 @@ class CarRail(
         railApps.orientation = if (portrait) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         railApps.gravity = if (portrait) android.view.Gravity.CENTER_VERTICAL else android.view.Gravity.CENTER_HORIZONTAL
         bindRailApps()
+        frameAppArea()
+    }
+
+    /**
+     * How the app's area meets the screen, the same on every car screen. Beside the sidebar its
+     * corners are rounded off in the sidebar's black, as Android Auto sets its panel off from
+     * its rail. Without the sidebar there is no black at all. Along the sides there never is:
+     * whatever the area doesn't reach (room kept for system bars or a camera cutout) has the
+     * panel's own colour.
+     */
+    private fun frameAppArea() {
+        val screen = rootLayout ?: return
+        val panel = android.util.TypedValue()
+        activity.theme.resolveAttribute(R.attr.carPanelColor, panel, true)
+        screen.setBackgroundColor(panel.data)
+        val area = (0 until screen.childCount).map(screen::getChildAt).firstOrNull { it !== railView } ?: return
+        // The corners are the mask's alone: nothing else rounds the area, in any state.
+        area.clipToOutline = false
+        area.foreground = if (!railView.isVisible) null
+        else CornerMask(activity.resources.getDimension(R.dimen.panel_radius), activity.getColor(R.color.car_rail))
     }
 
     /** Re-reads installed apps and the recents; call from onStart. */
     fun refresh() {
         // Settings may have changed while this screen was in the background.
-        railView.isVisible = Settings.showRail(activity)
+        railView.isVisible = !hidden && Settings.showRail(activity)
+        frameAppArea()
         launcherButton.isVisible = Settings.appSwitcher(activity)
-        apps = MediaApp.discover(activity)
+        // What was found last shows at once. Looking again goes through every installed app,
+        // which holds up a screen for long: not on the main thread.
+        if (apps.isEmpty() && found.isNotEmpty()) apps = found
         bindRailApps()
+        val context = activity.applicationContext
+        ArtLoader.background {
+            // The Android apps last: where an app is both, the rail means its car screen.
+            val now = MediaApp.discover(context) + MediaApp.androidApps(context)
+            activity.runOnUiThread {
+                found = now
+                if (now == apps) return@runOnUiThread
+                apps = now
+                bindRailApps()
+                if (isLauncherShowing) listApps()
+            }
+        }
+    }
+
+    private var showingMediaOnly = false
+
+    private fun listApps() {
+        val allowed = Settings.switcherApps(activity)
+        // Android apps were each added by hand: the choice among the car apps doesn't cover them.
+        val visible = if (allowed == null) apps else apps.filter { it.android || it.shortcutId in allowed }
+        shown = if (showingMediaOnly) visible.filter { !it.isNav && !it.messaging } else visible
+        grid.adapter?.notifyDataSetChanged()
     }
 
     fun showLauncher(mediaOnly: Boolean) {
         if (!Settings.appSwitcher(activity)) return
         refresh()
-        val allowed = Settings.switcherApps(activity)
-        val visible = if (allowed == null) apps else apps.filter { it.shortcutId in allowed }
-        shown = if (mediaOnly) visible.filter { !it.isNav && !it.messaging } else visible
-        grid.adapter?.notifyDataSetChanged()
+        showingMediaOnly = mediaOnly
+        listApps()
         launcherTitle?.setText(if (mediaOnly) R.string.switch_source else R.string.apps)
-        launcher.animate().cancel()
-        if (!launcher.isVisible) {
-            launcher.isVisible = true
-            launcher.alpha = 0f
-            launcher.scaleX = 0.96f
-            launcher.scaleY = 0.96f
-            launcher.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220)
-                .setInterpolator(android.view.animation.PathInterpolator(0.05f, 0.7f, 0.1f, 1f)).start()
-        }
         launcherButton.isSelected = true
+        if (isLauncherShowing) return
+        isLauncherShowing = true
+        grid.scrollToPosition(0)
+        scrim.animate().cancel()
+        sheet.animate().cancel()
+        if (launcher.isVisible) {
+            // Caught on its way out: back up from where it is.
+            slideIn()
+            return
+        }
+        launcher.isVisible = true
+        scrim.alpha = 0f
+        sheet.alpha = 1f
+        // Its height is only known once it is laid out.
+        sheet.doOnPreDraw {
+            if (!isLauncherShowing) return@doOnPreDraw
+            sheet.translationY = sheet.height.toFloat()
+            slideIn()
+        }
+    }
+
+    private fun slideIn() {
+        scrim.animate().alpha(1f).setDuration(SHEET_IN_MS).withEndAction(null).start()
+        sheet.animate().translationY(0f).alpha(1f).setDuration(SHEET_IN_MS)
+            .setInterpolator(android.view.animation.PathInterpolator(0.05f, 0.7f, 0.1f, 1f))
+            .withEndAction(null).start()
     }
 
     fun hideLauncher() {
         launcherButton.isSelected = false
-        if (!launcher.isVisible) return
-        launcher.animate().cancel()
-        launcher.animate().alpha(0f).scaleX(0.98f).scaleY(0.98f).setDuration(150)
-            .withEndAction { launcher.isVisible = false; launcher.alpha = 1f; launcher.scaleX = 1f; launcher.scaleY = 1f }.start()
+        if (!isLauncherShowing) return
+        isLauncherShowing = false
+        scrim.animate().cancel()
+        sheet.animate().cancel()
+        scrim.animate().alpha(0f).setDuration(SHEET_OUT_MS).start()
+        sheet.animate().translationY(sheet.height.toFloat()).setDuration(SHEET_OUT_MS)
+            .setInterpolator(android.view.animation.AccelerateInterpolator())
+            .withEndAction { resetLauncher() }.start()
+    }
+
+    private fun resetLauncher() {
+        launcher.isVisible = false
+        sheet.translationY = 0f
+        sheet.alpha = 1f
     }
 
     private fun bindRailApps() {
@@ -154,7 +243,7 @@ class CarRail(
             cell.addView(SquareImageView(activity).apply {
                 circle = true
                 scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
-                setImageBitmap(ArtLoader.appIcon(activity, app.packageName, icon))
+                ArtLoader.appIcon(this, app.packageName, icon)
             }, FrameLayout.LayoutParams(icon, icon, android.view.Gravity.CENTER))
             val portrait = railApps.orientation == LinearLayout.HORIZONTAL
             railApps.addView(cell, LinearLayout.LayoutParams(size, size).apply { if (portrait) marginStart = size / 7 else topMargin = size / 7 })
@@ -163,7 +252,7 @@ class CarRail(
 
     private fun open(app: MediaApp) {
         hideLauncher()
-        if (app.packageName == currentPackage) return
+        if (app.packageName == currentPackage && app.android == currentIsAndroidApp) return
         try {
             activity.startActivity(Shortcuts.launchIntent(activity, app))
         } catch (_: ActivityNotFoundException) {
@@ -182,9 +271,49 @@ class CarRail(
             val app = shown[position]
             val v = holder.itemView
             val size = activity.resources.getDimensionPixelSize(R.dimen.launcher_icon)
-            v.findViewById<SquareImageView>(R.id.launcher_icon).setImageBitmap(ArtLoader.appIcon(activity, app.packageName, size))
+            ArtLoader.appIcon(v.findViewById<SquareImageView>(R.id.launcher_icon), app.packageName, size)
             v.findViewById<TextView>(R.id.launcher_label).text = app.label
             v.setOnClickListener { open(app) }
+        }
+    }
+
+    companion object {
+        /** The apps as last found, for the next screen to start with. */
+        private var found: List<MediaApp> = emptyList()
+        private const val SHEET_IN_MS = 280L
+        private const val SHEET_OUT_MS = 200L
+
+        /**
+         * The app's icon in a screen's top bar: [button] holds a round icon [iconSize] pixels
+         * wide. With the app switcher on, a tap on it runs [open] and an arrow says so.
+         */
+        fun bindAppButton(button: FrameLayout, iconSize: Int, open: () -> Unit) {
+            if (!Settings.appSwitcher(button.context)) {
+                button.isClickable = false
+                button.background = null
+                return
+            }
+            if (button.background == null) button.background = button.context.getDrawable(R.drawable.bg_round_button)
+            button.contentDescription = button.context.getString(R.string.switch_source)
+            button.setOnClickListener { open() }
+            addSwitcherArrow(button, iconSize)
+        }
+
+        /**
+         * Marks an app icon that opens the switcher with a small arrow sitting on the rim of the
+         * round icon, which is [iconSize] pixels wide and centred in [button].
+         */
+        private fun addSwitcherArrow(button: FrameLayout, iconSize: Int) {
+            val size = (14 * button.resources.displayMetrics.density).toInt()
+            button.addView(android.widget.ImageView(button.context).apply {
+                setImageResource(R.drawable.ic_arrow_drop_down)
+                imageTintList = android.content.res.ColorStateList.valueOf(context.getColor(R.color.car_text2))
+                setBackgroundResource(R.drawable.bg_switcher_badge)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                // The rim at 45 degrees, down and to the right.
+                translationX = iconSize / 2f * 0.72f
+                translationY = iconSize / 2f * 0.72f
+            }, FrameLayout.LayoutParams(size, size, android.view.Gravity.CENTER))
         }
     }
 
@@ -249,6 +378,16 @@ class CarRail(
         fun switcherApps(ctx: Context): Set<String>? = prefs(ctx).getStringSet(KEY_SWITCHER_APPS, null)
         fun setSwitcherApps(ctx: Context, ids: Set<String>?) =
             prefs(ctx).edit().apply { if (ids == null) remove(KEY_SWITCHER_APPS) else putStringSet(KEY_SWITCHER_APPS, ids) }.apply()
+
+        private const val KEY_ANDROID_APPS_ENABLED = "android_apps_enabled"
+        private const val KEY_ANDROID_APPS = "android_apps"
+        /** Whether the app switcher also offers ordinary Android apps. */
+        fun androidAppsEnabled(ctx: Context) = prefs(ctx).getBoolean(KEY_ANDROID_APPS_ENABLED, false)
+        fun setAndroidAppsEnabled(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_ANDROID_APPS_ENABLED, on).apply()
+        /** The packages of the ones the user added. */
+        fun androidApps(ctx: Context): Set<String> = prefs(ctx).getStringSet(KEY_ANDROID_APPS, null).orEmpty()
+        fun setAndroidApps(ctx: Context, packages: Set<String>) =
+            prefs(ctx).edit().putStringSet(KEY_ANDROID_APPS, packages).apply()
 
         private const val KEY_TEMPLATED_MEDIA = "templated_media"
         /** Use a media app's own templated car screens (as newer Android Auto does) instead of its library. */

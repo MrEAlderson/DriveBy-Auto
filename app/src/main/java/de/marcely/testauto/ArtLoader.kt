@@ -5,6 +5,12 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.Icon
+import android.graphics.drawable.TransitionDrawable
 import android.support.v4.media.MediaDescriptionCompat
 import android.net.Uri
 import android.os.Handler
@@ -15,6 +21,8 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.WeakHashMap
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -23,6 +31,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * car screen, so having several "apps" open does not multiply the memory use.
  */
 object ArtLoader {
+    /** As a placeholder: the skeleton stays, also when there is no picture at all. */
+    const val SKELETON = -1
+    private const val FADE_MS = 150
     private const val MAX_BYTES = 8 * 1024 * 1024
 
     private val cache = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 8).toInt()) {
@@ -35,20 +46,26 @@ object ArtLoader {
             priority = Thread.NORM_PRIORITY - 1
         }
     }
+    /** For what is on the device already: it mustn't wait behind slow downloads in [pool]. */
+    private val local = Executors.newFixedThreadPool(2) { r ->
+        Thread(r, "art-local-${threadId.incrementAndGet()}").apply { isDaemon = true }
+    }
     private val main = Handler(Looper.getMainLooper())
 
-    fun load(view: ImageView, desc: MediaDescriptionCompat?, sizePx: Int, placeholder: Int, skeleton: Boolean = true) {
-        load(view, desc?.iconBitmap, desc?.iconUri, sizePx, placeholder, skeleton)
+    fun load(view: ImageView, desc: MediaDescriptionCompat?, sizePx: Int, placeholder: Int) {
+        load(view, desc?.iconBitmap, desc?.iconUri, sizePx, placeholder)
     }
 
     /**
      * [onBitmap] receives the artwork once shown (null when there is none). While a [uri] is still
-     * loading the view shows a shimmering [SkeletonDrawable] when [skeleton] is set (and there is a
-     * placeholder at all); [placeholder] is only shown when there is no artwork or it failed.
+     * loading the view shows a shimmering [SkeletonDrawable], from which the picture fades in;
+     * [placeholder] is only shown when there is no artwork or it failed. A [placeholder] of 0
+     * shows nothing at all, [SKELETON] keeps the skeleton.
      */
     fun load(
         view: ImageView, bitmap: Bitmap?, uri: Uri?, sizePx: Int, placeholder: Int,
-        skeleton: Boolean = true, onBitmap: ((Bitmap?) -> Unit)? = null,
+        reject: ((Bitmap) -> Boolean)? = null,
+        onBitmap: ((Bitmap?) -> Unit)? = null,
     ) {
         if (bitmap != null) {
             view.tag = null
@@ -58,25 +75,148 @@ object ArtLoader {
         }
         if (uri == null) {
             view.tag = null
-            view.setImageResource(placeholder)
+            showPlaceholder(view, placeholder)
             onBitmap?.invoke(null)
             return
         }
         val key = "$uri@$sizePx"
+        // Already on its way to this view.
+        if (view.tag == key && view.drawable is SkeletonDrawable) return
         view.tag = key
         cache.get(key)?.let { view.setImageBitmap(it); onBitmap?.invoke(it); return }
-        if (skeleton && placeholder != 0) view.setImageDrawable(SkeletonDrawable()) else view.setImageResource(placeholder)
+        view.setImageDrawable(if (placeholder != 0) SkeletonDrawable() else null)
         val appCtx = view.context.applicationContext
         pool.execute {
-            val bmp = try { decode(appCtx, uri, sizePx) } catch (_: Throwable) { null }
-                ?: proxiedWebUri(uri)?.let { try { decode(appCtx, it, sizePx) } catch (_: Throwable) { null } }
+            val bmp = (try { decode(appCtx, uri, sizePx) } catch (_: Throwable) { null }
+                ?: proxiedWebUri(uri)?.let { try { decode(appCtx, it, sizePx) } catch (_: Throwable) { null } })
+                // Counts as not there yet: not kept, so that asking again reads it anew.
+                ?.takeUnless { reject?.invoke(it) == true }
             if (bmp != null) cache.put(key, bmp)
             main.post {
                 // The view may have been recycled for another item meanwhile.
                 if (view.tag == key) {
-                    if (bmp != null) view.setImageBitmap(bmp) else view.setImageResource(placeholder)
+                    if (bmp != null) {
+                        fadeIn(view, BitmapDrawable(view.resources, bmp), fromSkeleton = placeholder != 0)
+                    } else {
+                        // So that asking again tries again.
+                        if (placeholder == SKELETON) view.tag = null
+                        showPlaceholder(view, placeholder)
+                    }
                     onBitmap?.invoke(bmp)
                 }
+            }
+        }
+    }
+
+    /**
+     * Whether [bitmap] is the picture an app puts in while it has no cover yet: a flat, dark or
+     * see-through grey tile with a small grey sign (a music note) in its middle.
+     */
+    fun isStandIn(bitmap: Bitmap): Boolean = try {
+        val grid = 32
+        val edge = 5
+        /** A pixel's shade of grey; -1 see-through, null coloured. */
+        fun shade(x: Int, y: Int): Int? {
+            val p = bitmap.getPixel((x * 2 + 1) * bitmap.width / (grid * 2), (y * 2 + 1) * bitmap.height / (grid * 2))
+            if (Color.alpha(p) < 32) return -1
+            val r = Color.red(p)
+            val g = Color.green(p)
+            val b = Color.blue(p)
+            return if (maxOf(r, g, b) - minOf(r, g, b) > 14) null else g
+        }
+        fun standIn(): Boolean {
+            val ground = shade(0, 0) ?: return false
+            if (ground > 110) return false
+            var sign = 0
+            for (y in 0 until grid) for (x in 0 until grid) {
+                val v = shade(x, y) ?: return false
+                val apart = if ((v < 0) != (ground < 0)) 255 else kotlin.math.abs(v - ground)
+                val atEdge = x < edge || y < edge || x >= grid - edge || y >= grid - edge
+                if (atEdge && apart > 8) return false
+                if (apart > 24) sign++
+            }
+            return sign * 100 in grid * grid * 2..grid * grid * 30
+        }
+        standIn()
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun showPlaceholder(view: ImageView, placeholder: Int) {
+        if (placeholder != SKELETON) view.setImageResource(placeholder)
+        else if (view.drawable !is SkeletonDrawable) view.setImageDrawable(SkeletonDrawable())
+    }
+
+    /** A quick fade from the skeleton (or from nothing) to a picture that has just arrived. */
+    fun fadeIn(view: ImageView, picture: Drawable, fromSkeleton: Boolean) {
+        // A tint would colour the skeleton's surface too.
+        val from = if (fromSkeleton && view.imageTintList == null) SkeletonDrawable.BASE else Color.TRANSPARENT
+        val fade = TransitionDrawable(arrayOf(ColorDrawable(from), picture))
+        fade.isCrossFadeEnabled = true
+        view.setImageDrawable(fade)
+        fade.startTransition(FADE_MS)
+    }
+
+    /** Runs [work] off the main thread. */
+    fun background(work: () -> Unit) = local.execute(work)
+
+    /** The last picture made for each slot, to show while it is made again. */
+    private val lastMade = ConcurrentHashMap<String, Bitmap>()
+
+    /**
+     * Makes a picture off the main thread. [onBitmap] gets the previous one of [slot] at once if
+     * there is one, and the new one later if it differs; `arrived` is set for a first picture.
+     */
+    private fun make(slot: String, make: () -> Bitmap?, onBitmap: (bitmap: Bitmap?, arrived: Boolean) -> Unit) {
+        val known = lastMade[slot]
+        if (known != null) onBitmap(known, false)
+        local.execute {
+            val bmp = try { make() } catch (_: Throwable) { null }
+            if (bmp != null) lastMade[slot] = bmp else lastMade.remove(slot)
+            main.post { if (known == null || bmp !== known) onBitmap(bmp, known == null) }
+        }
+    }
+
+    /** Shows a picture made off the main thread, over a skeleton until it is there. */
+    fun into(view: ImageView, slot: String, make: () -> Bitmap?) {
+        view.tag = slot
+        if (lastMade[slot] == null) view.setImageDrawable(SkeletonDrawable())
+        make(slot, make) { bmp, arrived ->
+            if (view.tag != slot) return@make
+            if (bmp != null && arrived) fadeIn(view, BitmapDrawable(view.resources, bmp), fromSkeleton = true)
+            else view.setImageBitmap(bmp)
+        }
+    }
+
+    private fun appSlot(pkg: String, sizePx: Int) = "app:$pkg@$sizePx"
+
+    /** Shows [pkg]'s icon in [view]. */
+    fun appIcon(view: ImageView, pkg: String, sizePx: Int) {
+        val ctx = view.context.applicationContext
+        into(view, appSlot(pkg, sizePx)) { appIconBlocking(ctx, pkg, sizePx) }
+    }
+
+    /** [pkg]'s icon for other uses; see [make] for when [onIcon] is called. */
+    fun appIcon(ctx: Context, pkg: String, sizePx: Int, onIcon: (Bitmap?) -> Unit) {
+        val app = ctx.applicationContext
+        make(appSlot(pkg, sizePx), { appIconBlocking(app, pkg, sizePx) }) { bmp, _ -> onIcon(bmp) }
+    }
+
+    /** Pictures of notification [Icon]s, for as long as their notification is around. */
+    private val notificationIcons = WeakHashMap<Icon, Drawable.ConstantState>()
+
+    /** Shows a notification's [icon], or [fallback] if it yields nothing. */
+    fun icon(view: ImageView, icon: Icon, fallback: Drawable?) {
+        view.tag = icon
+        notificationIcons[icon]?.let { view.setImageDrawable(it.newDrawable(view.resources)); return }
+        view.setImageDrawable(SkeletonDrawable())
+        val ctx = view.context.applicationContext
+        local.execute {
+            val d = try { icon.loadDrawable(ctx) } catch (_: Throwable) { null }
+            main.post {
+                d?.constantState?.let { notificationIcons[icon] = it }
+                if (view.tag !== icon) return@post
+                if (d != null) fadeIn(view, d, fromSkeleton = true) else view.setImageDrawable(fallback)
             }
         }
     }
@@ -155,8 +295,11 @@ object ArtLoader {
         return out.toByteArray()
     }
 
-    /** App icon, as the launcher shows it, rendered to a bitmap, used for shortcuts and the recents entry. */
-    fun appIcon(ctx: Context, pkg: String, sizePx: Int): Bitmap? {
+    /**
+     * App icon, as the launcher shows it, rendered to a bitmap. Loads it on the calling thread:
+     * not for the main thread.
+     */
+    fun appIconBlocking(ctx: Context, pkg: String, sizePx: Int): Bitmap? {
         val key = "icon:${AppIdentity.iconKey(ctx, pkg)}@$sizePx"
         cache.get(key)?.let { return it }
         val d = AppIdentity.icon(ctx, pkg) ?: return null

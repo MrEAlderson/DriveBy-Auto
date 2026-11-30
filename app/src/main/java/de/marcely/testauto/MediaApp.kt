@@ -12,6 +12,8 @@ import android.net.Uri
  * - a Car App Library app exposing `androidx.car.app.CarAppService` (messaging, navigation, POI,
  *   charging, parking, IoT, weather…), hosted by [carapp.CarAppActivity];
  * - Google Maps, whose projected screen is hosted by [projection.CarProjectionActivity].
+ * Besides these there are the ordinary apps the user put into the app switcher ([androidApps]),
+ * which run on a virtual display ([AndroidAppActivity]).
  * There is no per-app code.
  */
 data class MediaApp(
@@ -28,6 +30,8 @@ data class MediaApp(
     val settingsService: String? = null,
     /** A messenger supported through its MessagingStyle notifications ([messaging.MessagingActivity]). */
     val messaging: Boolean = false,
+    /** Not a car app at all: an Android app shown as it is. */
+    val android: Boolean = false,
 ) {
     val isCarApp: Boolean get() = carAppCategory != null
     val isNav: Boolean get() = navDeepLink != null || projection || carAppCategory == CATEGORY_NAVIGATION
@@ -43,11 +47,13 @@ data class MediaApp(
             .appendQueryParameter("svc", serviceClass)
             .apply { if (carAppCategory != null) appendQueryParameter("cal", carAppCategory) }
             .apply { if (messaging) appendQueryParameter("msg", "1") }
+            .apply { if (android) appendQueryParameter("and", "1") }
             .build()
 
     val shortcutId: String get() = when {
         isCarApp -> "cal:$packageName/$serviceClass"
         messaging -> "msg:$packageName"
+        android -> "app:$packageName"
         else -> "car:$packageName"
     }
 
@@ -137,6 +143,28 @@ data class MediaApp(
                 .sortedWith(compareBy<MediaApp> { featuredRank(pm, it) }.thenBy { it.label.lowercase() })
         }
 
+        /** The Android apps the user put into the app switcher, if that is switched on. */
+        fun androidApps(ctx: Context): List<MediaApp> {
+            if (!CarRail.Settings.androidAppsEnabled(ctx)) return emptyList()
+            val chosen = CarRail.Settings.androidApps(ctx)
+            if (chosen.isEmpty()) return emptyList()
+            return launchableApps(ctx).filter { it.packageName in chosen }
+        }
+
+        /** Every app a launcher would list (but this one and the car apps it generated), by name. */
+        fun launchableApps(ctx: Context): List<MediaApp> {
+            val labels = AppIdentity.Labels(ctx)
+            return ctx.packageManager
+                .queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+                .asSequence()
+                .map { it.activityInfo.packageName }
+                .distinct()
+                .filter { it != ctx.packageName && !it.startsWith(ctx.packageName + ".car.") }
+                .map { MediaApp(it, "", labels[it], android = true) }
+                .sortedBy { it.label.lowercase() }
+                .toList()
+        }
+
         private const val CAR_APP_META = "com.google.android.gms.car.application"
 
         /** Launchable apps whose Android Auto descriptor declares `<uses name="notification"/>`. */
@@ -180,6 +208,10 @@ data class MediaApp(
             if (data.scheme != URI_SCHEME || data.host != URI_HOST) return null
             val pkg = data.pathSegments.firstOrNull() ?: return null
             val pm = ctx.packageManager
+            if (data.getQueryParameter("and") == "1") {
+                if (pm.getLaunchIntentForPackage(pkg) == null) return null
+                return MediaApp(pkg, "", AppIdentity.label(ctx, pkg) ?: pkg, android = true)
+            }
             if (data.getQueryParameter("msg") == "1") {
                 val label = AppIdentity.label(ctx, pkg) ?: return null
                 return MediaApp(pkg, "", label, messaging = true)

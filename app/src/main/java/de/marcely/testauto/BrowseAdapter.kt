@@ -153,7 +153,9 @@ class BrowseAdapter(
                 art.imageTintList = white
                 val pad = if (grid) artSize / 4 else artSize / 5
                 artBox.setPadding(pad, pad, pad, pad)
-                artBox.background = if (grid) res.getDrawable(R.drawable.bg_category_tile, null) else null
+                // Tiles are for folders. A playable one is an action among the songs ("Shuffle
+                // play"): just its icon.
+                artBox.background = if (grid && item.isBrowsable) res.getDrawable(R.drawable.bg_category_tile, null) else null
             } else {
                 art.cornerRadius = res.getDimension(if (grid) R.dimen.grid_art_radius else R.dimen.list_art_radius)
                 art.scaleType = ImageView.ScaleType.CENTER_CROP
@@ -161,10 +163,8 @@ class BrowseAdapter(
                 artBox.setPadding(0, 0, 0, 0)
                 artBox.background = null
             }
-            // List rows draw images as-is, so transparent icons (e.g. AIMP's folder) sit on the page
-            // background. Our own Settings icon in the "More" tab is a plain glyph too.
-            val plainIcon = category || !grid || item.mediaId == "testauto:settings"
-            art.setBackgroundColor(if (plainIcon) 0 else res.getColor(R.color.car_surface, null))
+            // Images are drawn as they are: a transparent icon ("Shuffle play", AIMP's folder, our
+            // Settings glyph) sits on the page itself. Loading ones show their skeleton.
             // Rows the app sends without any image are text-only, as in Android Auto (no placeholder).
             if (!grid) {
                 val hasArt = d.iconBitmap != null || d.iconUri != null
@@ -173,7 +173,7 @@ class BrowseAdapter(
                     (lp as ViewGroup.MarginLayoutParams).apply { marginStart = if (hasArt) (20 * res.displayMetrics.density).toInt() else 0 }
                 }
             }
-            ArtLoader.load(art, d, artSize, if (item.isBrowsable) R.drawable.ic_library else R.drawable.ic_music_note, skeleton = !category)
+            ArtLoader.load(art, d, artSize, if (item.isBrowsable) R.drawable.ic_library else R.drawable.ic_music_note)
             chevron?.isVisible = item.isBrowsable
             itemView.setOnClickListener {
                 val latest = (rows.getOrNull(bindingAdapterPosition) as? Row.Item)?.item

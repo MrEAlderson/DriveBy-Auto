@@ -42,6 +42,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var aaModes: RadioGroup
     private lateinit var emptyText: TextView
     private lateinit var switcherApps: View
+    private lateinit var androidAppsSetting: View
+    private lateinit var androidAppsButton: View
 
     private val pickApk = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val uri = r.data?.data ?: return@registerForActivityResult
@@ -68,6 +70,8 @@ class MainActivity : AppCompatActivity() {
         aaModes = findViewById(R.id.aa_modes)
         emptyText = findViewById(R.id.empty_text)
         switcherApps = findViewById(R.id.btn_switcher_apps)
+        androidAppsSetting = findViewById(R.id.set_android_apps)
+        androidAppsButton = findViewById(R.id.btn_android_apps)
 
         val s = CarRail.Settings
 
@@ -92,7 +96,13 @@ class MainActivity : AppCompatActivity() {
         setting(R.id.set_switcher, R.string.setting_switcher_title, R.string.setting_switcher_body,
             s.appSwitcher(this)) {
             s.setAppSwitcher(this, it)
-            switcherApps.isVisible = it
+            showSwitcherOptions()
+        }
+
+        setting(R.id.set_android_apps, R.string.setting_android_apps_title, R.string.setting_android_apps_body,
+            s.androidAppsEnabled(this)) {
+            s.setAndroidAppsEnabled(this, it)
+            showSwitcherOptions()
         }
 
         setting(R.id.set_templated, R.string.setting_templated_title, R.string.setting_templated_body,
@@ -121,8 +131,9 @@ class MainActivity : AppCompatActivity() {
         setupTabPositionSetting()
 
         // ── Other UI ───────────────────────────────────────────────────────
-        switcherApps.isVisible = s.appSwitcher(this)
+        showSwitcherOptions()
         switcherApps.setOnClickListener { chooseSwitcherApps() }
+        androidAppsButton.setOnClickListener { chooseAndroidApps() }
 
         findViewById<Button>(R.id.btn_aa_store).setOnClickListener { AndroidAutoInstaller.openStore(this) }
         findViewById<Button>(R.id.btn_aa_apk).setOnClickListener { pickApk.launch(AndroidAutoInstaller.pickIntent()) }
@@ -236,6 +247,29 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    /** What only matters with the app switcher on. */
+    private fun showSwitcherOptions() {
+        val switcher = CarRail.Settings.appSwitcher(this)
+        switcherApps.isVisible = switcher
+        androidAppsSetting.isVisible = switcher
+        androidAppsButton.isVisible = switcher && CarRail.Settings.androidAppsEnabled(this)
+    }
+
+    /** Multi-select of the Android apps to add to the switcher. */
+    private fun chooseAndroidApps() {
+        val all = MediaApp.launchableApps(this)
+        val current = CarRail.Settings.androidApps(this)
+        val checked = BooleanArray(all.size) { all[it].packageName in current }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.setting_android_apps_dialog)
+            .setMultiChoiceItems(all.map { it.label }.toTypedArray(), checked) { _, i, on -> checked[i] = on }
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                CarRail.Settings.setAndroidApps(this, all.filterIndexed { i, _ -> checked[i] }.map { it.packageName }.toSet())
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
     // ── Lifecycle ──────────────────────────────────────────────────────────
 
     override fun onStart() {
@@ -256,7 +290,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun refresh() {
         apps = MediaApp.discover(this)
-        Shortcuts.sync(this, apps)
+        val installed = apps
+        // Draws the pinned apps' icons.
+        ArtLoader.background { Shortcuts.sync(applicationContext, installed) }
         adapter.notifyDataSetChanged()
         emptyText.isVisible = apps.isEmpty()
         val granted = NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
@@ -327,7 +363,7 @@ class MainActivity : AppCompatActivity() {
         override fun onBindViewHolder(h: Holder, position: Int) {
             val app = apps[position]
             val ctx = h.itemView.context
-            h.icon.setImageBitmap(Shortcuts.badgedIcon(ctx, app))
+            ArtLoader.into(h.icon, "badge:${app.shortcutId}") { Shortcuts.badgedIcon(ctx.applicationContext, app) }
             h.label.text = app.label
             h.pkg.text = when {
                 app.projection -> ctx.getString(R.string.proj_subtitle)
