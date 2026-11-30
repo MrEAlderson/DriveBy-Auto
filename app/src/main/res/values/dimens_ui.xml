@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The phone UI on narrow screens: no setting icons, so the text has room. -->
+<resources>
+    <dimen name="ui_page_side">10dp</dimen>
+    <dimen name="ui_card_padding">14dp</dimen>
+    <!-- Where the lines between setting rows begin: under their text. -->
+    <dimen name="ui_divider_start">14dp</dimen>
+    <bool name="ui_setting_icons">false</bool>
+</resources>

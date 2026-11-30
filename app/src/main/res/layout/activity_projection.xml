@@ -15,6 +15,9 @@
         android:layout_height="match_parent"
         android:layout_weight="1">
 
+        <!-- While Maps starts, as in the media library. -->
+        <include layout="@layout/view_startup" />
+
         <include layout="@layout/view_launcher" />
     </FrameLayout>
 </LinearLayout>

@@ -18,7 +18,7 @@ import androidx.core.view.isVisible
  * Only if that takes a while, a thin bar appears below. The screen is built underneath, and the
  * cover fades away once there is something to see.
  */
-class StartupSplash(private val root: View, accent: Int) {
+class StartupSplash(private val root: View, accent: Int, show: Boolean = true) {
     private val icon: ImageView = root.findViewById(R.id.startup_icon)
     private val progress: ProgressBar = root.findViewById(R.id.startup_progress)
     private val shownAt = SystemClock.uptimeMillis()
@@ -40,9 +40,12 @@ class StartupSplash(private val root: View, accent: Int) {
         progress.indeterminateTintList = ColorStateList.valueOf(accent)
         progress.alpha = 0f
         icon.alpha = 0f
-        root.isVisible = true
-        root.postDelayed(showProgress, PROGRESS_AFTER_MS)
-        root.postDelayed(giveUp, MAX_MS)
+        // Without a splash (a screen that is only built again) it counts as gone already.
+        root.isVisible = show
+        if (show) {
+            root.postDelayed(showProgress, PROGRESS_AFTER_MS)
+            root.postDelayed(giveUp, MAX_MS)
+        } else leaving = true
     }
 
     fun setIcon(bitmap: Bitmap) {

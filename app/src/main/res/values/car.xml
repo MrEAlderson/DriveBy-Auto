@@ -17,9 +17,12 @@
     <color name="car_tab_selected">#FF3B4757</color>
     <color name="car_fab">#FF014A79</color>
     <color name="car_fab_secondary">#FF3A3E46</color>
+    <color name="car_place_edge">#FF3C4045</color>
     <!-- Playback view: time, controls and header buttons / artist. -->
     <color name="np_text">#FFE2E6EE</color>
     <color name="np_text2">#FFC8CDD6</color>
+    <!-- A grid template's titles and tinted icons, sampled from AA 18. -->
+    <color name="car_tile_text">#FFF1F0F5</color>
     <!-- Selected tab label; an empty section's message (templates). -->
     <color name="car_tab_label">#FFCED9EA</color>
     <color name="car_empty_text">#FFE0CFF0</color>
@@ -58,6 +61,7 @@
     <dimen name="grid_art_radius">27dp</dimen>
     <dimen name="car_grid_art_radius">16dp</dimen>
     <dimen name="grid_title_text">25sp</dimen>
+    <dimen name="car_tile_text">24sp</dimen>
     <dimen name="list_title_text">28sp</dimen>
     <dimen name="list_text">26sp</dimen>
     <dimen name="section_text">26sp</dimen>

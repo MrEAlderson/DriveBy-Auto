@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The phone UI where there is room. -->
+<resources>
+    <dimen name="ui_page_side">16dp</dimen>
+    <dimen name="ui_card_padding">16dp</dimen>
+    <!-- Where the lines between setting rows begin: under their text. -->
+    <dimen name="ui_divider_start">68dp</dimen>
+    <bool name="ui_setting_icons">true</bool>
+</resources>

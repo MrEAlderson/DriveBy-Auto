@@ -60,6 +60,8 @@ class PlaybackPanel(
         fun onQueueClicked()
         /** Whether swiping the view down may close it now. */
         fun canSwipeClose(): Boolean
+        /** Whether dragging the view down leaves it, whoever handles that; null while it can't be told. */
+        fun dragsDown(): Boolean? = canSwipeClose()
         /** Swiped down far enough: close it ([setVisible] carries on from there). */
         fun onSwipeClosed()
     }
@@ -108,6 +110,32 @@ class PlaybackPanel(
     private val column: LinearLayout = root.findViewById(R.id.np_column)
     private val seekRow: LinearLayout = root.findViewById(R.id.np_seek_row)
     private val actionsRow: LinearLayout = root.findViewById(R.id.np_actions)
+    /** The quick buttons (the app's custom actions) on screen, by their place in the order. */
+    private val quickViews = java.util.TreeMap<Int, View>()
+    /** The actions in those places, and the whole order behind them ([QuickButtons]). */
+    private var quickActions: List<PlaybackStateCompat.CustomAction> = emptyList()
+    private var arrangement: QuickButtons.Arrangement? = null
+    private val quickDrag = QuickButtonDrag(body, { quickViews.values.toList() },
+        onStart = {
+            overflow.removeCallbacks(idleClose)
+            // The places in the menu are places to drag to as well.
+            if (overflowActions.isNotEmpty() && !overflow.isVisible) toggleOverflow()
+        },
+        onMoved = ::moveQuickButton,
+        onEnd = {
+            if (overflow.isVisible) closeOverflowWhenIdle()
+            // What the app changed meanwhile was held back.
+            bindControls()
+        })
+    /** Closes the menu once it has been left alone; a finger still on it counts as using it. */
+    private val idleClose: Runnable = Runnable {
+        if ((0 until overflow.childCount).any { overflow.getChildAt(it).isPressed }) closeOverflowWhenIdle()
+        else closeOverflow()
+    }
+    /** The settings can reset or reorder the buttons while the view is up. Held weakly there. */
+    private val quickListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == packageName || key == null) main.post { if (ready) bindControls() }
+    }
     private var portrait = false
 
     var state: PlaybackStateCompat? = null
@@ -121,6 +149,8 @@ class PlaybackPanel(
     private var overflowActions: List<PlaybackStateCompat.CustomAction> = emptyList()
     private var lastTrackKey: String? = null
     private var ready = false
+    /** Whether the back button is the downward arrow's; null to have it shaped anew. */
+    private var backDragsDown: Boolean? = null
     /** Narrow (portrait) layouts shrink the control row. */
     private var compactControls = false
 
@@ -137,15 +167,20 @@ class PlaybackPanel(
 
     init {
         applyOrientation()
-        // The text block's height changes with the title's line count and the overflow row.
+        // The text block's height changes with the title's line count.
         info.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob -> if (t != ot || b != ob || r - l != or - ol) body.post { fitArt() } }
         bindApp(label, appIcon)
+        hideStubbyTitle()
+        keepBackArrow()
+        // Follows its row, also when the screen turns while the menu is open.
+        beforeDraw(overflow) { if (overflow.isVisible) placeOverflow() }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             bg.setRenderEffect(RenderEffect.createBlurEffect(80f, 80f, Shader.TileMode.CLAMP))
         }
         seek.progressDrawable = progress
         progress.color = accent.light
         setupArtSwipe()
+        QuickButtons.preferences(ctx).registerOnSharedPreferenceChangeListener(quickListener)
         (root as SwipeDismissLayout).apply {
             canDismiss = callbacks::canSwipeClose
             // Closing is animated from wherever the drag left it ([setVisible]).
@@ -195,6 +230,7 @@ class PlaybackPanel(
         for (button in listOf(source, root.findViewById(R.id.np_browse))) {
             button.layoutParams = button.layoutParams.apply { width = touch; height = touch }
         }
+        backDragsDown = null
         val controlsGap = res.getDimensionPixelSize(R.dimen.np_controls_gap)
         for (row in listOf(actionsRow, controls)) {
             row.layoutParams = (row.layoutParams as LinearLayout.LayoutParams).apply { topMargin = controlsGap }
@@ -244,7 +280,8 @@ class PlaybackPanel(
         actionsRow.minimumHeight = if (portrait) res.getDimensionPixelSize(R.dimen.np_slot) else 0
         body.post { fitArt() }
         // The centred portrait row fits full-size buttons down to very narrow screens.
-        compactControls = portrait && cfg.screenWidthDp < 360
+        compactControls = portrait && CarScale.widthDp(ctx) < 360
+        if (ready) quickDrag.finish(drop = false)
         controlsSignature = null
         boundQueue = null
         if (ready) bindHeaderActions()
@@ -286,11 +323,12 @@ class PlaybackPanel(
         val gapBelow = (20 * d).toInt()
         val free = column.top + info.top - top - gapBelow
         val maxW = body.width - 2 * res.getDimensionPixelSize(R.dimen.np_side)
-        val size = minOf((maxW * PORTRAIT_ART).toInt(), free).coerceAtLeast((96 * d).toInt())
+        // On a squat screen there may be no room left for it: better none than over the title.
+        val size = minOf((maxW * PORTRAIT_ART).toInt(), free).let { if (it < 64 * d) 0 else it }
         val margin = top + ((free - size) / 2).coerceAtLeast(0)
         // Title and progress bar line up with the art. (The title always has two lines here, so
         // the width doesn't change its height, nor with it the room for the art.)
-        insetText((maxW - size).coerceAtLeast(0) / 2)
+        insetText(if (size == 0) 0 else (maxW - size).coerceAtLeast(0) / 2)
         val lp = art.layoutParams as FrameLayout.LayoutParams
         if (lp.width == size && lp.topMargin == margin) return
         lp.width = size
@@ -441,6 +479,50 @@ class PlaybackPanel(
             bindHeaderActions()
             updateAccent()
         }
+
+    /** Shapes the back button ([BackArrow]) for how the view is left now. */
+    private fun keepBackArrow() {
+        val button: ImageButton = root.findViewById(R.id.np_browse)
+        beforeDraw(button) {
+            val down = callbacks.dragsDown()
+            if (down != null && down != backDragsDown) {
+                backDragsDown = down
+                BackArrow.shape(button, down, padding = (11 * d).toInt())
+                BackArrow.handle(root, down)
+            }
+        }
+    }
+
+    /** Runs [check] before each frame [view] is drawn in. */
+    private fun beforeDraw(view: View, check: () -> Unit) {
+        val listener = android.view.ViewTreeObserver.OnPreDrawListener {
+            check()
+            true
+        }
+        view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = v.viewTreeObserver.addOnPreDrawListener(listener)
+            override fun onViewDetachedFromWindow(v: View) = v.viewTreeObserver.removeOnPreDrawListener(listener)
+        })
+        if (view.isAttachedToWindow) view.viewTreeObserver.addOnPreDrawListener(listener)
+    }
+
+    /**
+     * The title beside the logo is left out where the header's buttons leave it so little room
+     * that only a few letters and the "…" would show. A short title that fits stays.
+     */
+    private fun hideStubbyTitle() {
+        // Before drawing: new text in a view of the same width brings no layout pass.
+        beforeDraw(headerTitle) {
+            val layout = headerTitle.layout
+            if (layout != null && layout.lineCount > 0) {
+                val cut = layout.getEllipsisCount(0) > 0
+                val stubby = cut && headerTitle.text.take(layout.getEllipsisStart(0)).trim().length <= STUBBY_TITLE
+                // Invisible, not gone: the buttons stay where they are, and it keeps being measured.
+                val visibility = if (stubby) View.INVISIBLE else View.VISIBLE
+                if (headerTitle.visibility != visibility) headerTitle.visibility = visibility
+            }
+        }
+    }
 
     /** A title that is the app's name opens the app switcher, like its icon. */
     private fun bindTitleClick() {
@@ -708,6 +790,19 @@ class PlaybackPanel(
         }
     }
 
+    /** Puts the menu just above the row its button is in, at the end the other buttons keep to. */
+    private fun placeOverflow() {
+        val row = if (portrait) actionsRow else controls
+        if (body.height == 0 || row.height == 0) return
+        val bottom = body.height - (column.top + row.top) + (8 * d).toInt()
+        val end = column.paddingEnd
+        val lp = overflow.layoutParams as FrameLayout.LayoutParams
+        if (lp.bottomMargin == bottom && lp.marginEnd == end) return
+        lp.bottomMargin = bottom
+        lp.marginEnd = end
+        overflow.layoutParams = lp
+    }
+
     /** Closes the overflow row if open; true if it was. */
     fun closeOverflow(): Boolean {
         if (!overflow.isVisible) return false
@@ -715,13 +810,22 @@ class PlaybackPanel(
         return true
     }
 
+    /** After something was done in the menu: it stays for more, and goes if nothing follows. */
+    private fun closeOverflowWhenIdle() {
+        overflow.removeCallbacks(idleClose)
+        overflow.postDelayed(idleClose, OVERFLOW_IDLE_MS)
+    }
+
     private fun toggleOverflow() {
+        overflow.removeCallbacks(idleClose)
         if (overflow.isVisible) {
-            overflow.animate().alpha(0f).translationY(-12 * d).setDuration(150).withEndAction { overflow.isVisible = false }.start()
+            overflow.animate().alpha(0f).translationY(12 * d).setDuration(150).withEndAction { overflow.isVisible = false }.start()
         } else {
+            // Before it shows: it must not be seen moving into place.
+            placeOverflow()
             overflow.isVisible = true
             overflow.alpha = 0f
-            overflow.translationY = -12 * d
+            overflow.translationY = 12 * d
             overflow.animate().alpha(1f).translationY(0f).setDuration(250).setInterpolator(emphasized).start()
         }
     }
@@ -781,11 +885,14 @@ class PlaybackPanel(
      * than fit on the right turn the last one into an overflow button.
      */
     private fun bindControls() {
+        // The button under the finger must stay: built again once it is let go.
+        if (quickDrag.isDragging) return
         val actions = state?.actions ?: 0L
         val extras = controller()?.extras
         val reservePrev = extras.flag(RESERVE_PREV) || extras.flag(RESERVE_PREV_LEGACY)
         val reserveNext = extras.flag(RESERVE_NEXT) || extras.flag(RESERVE_NEXT_LEGACY)
-        val customs = ArrayDeque(state?.customActions.orEmpty())
+        quickActions = arrangedActions()
+        val customs = ArrayDeque(quickActions)
 
         val prev = when {
             actions and PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS != 0L -> Control.Prev
@@ -822,6 +929,7 @@ class PlaybackPanel(
             controlsSignature = signature
             controls.removeAllViews()
             actionsRow.removeAllViews()
+            quickViews.clear()
             playButton = null
             val gap = (res.getDimensionPixelSize(R.dimen.np_slot_gap) * scale).toInt()
             val wrap = LinearLayout.LayoutParams.WRAP_CONTENT
@@ -863,6 +971,43 @@ class PlaybackPanel(
         }
     }
 
+    /** The app's custom actions in the user's order, where one was made. */
+    private fun arrangedActions(): List<PlaybackStateCompat.CustomAction> {
+        arrangement = null
+        val actions = state?.customActions.orEmpty()
+        if (actions.isEmpty()) return actions
+        val saved = QuickButtons.load(ctx, packageName) ?: return actions
+        val arranged = QuickButtons.arrange(saved, actions.map(::offered))
+        arrangement = arranged
+        // A toggled or new button belongs to the order from now on.
+        if (arranged.buttons != saved) QuickButtons.save(ctx, packageName, arranged.buttons)
+        return arranged.offered.map(actions::get)
+    }
+
+    private fun offered(a: PlaybackStateCompat.CustomAction) =
+        QuickButtons.Offered(a.action, a.name.toString(), a.icon, iconName(a.icon))
+
+    private fun iconName(id: Int): String? = try {
+        appResources().getResourceName(id)
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun appResources(): Resources =
+        remoteRes ?: ctx.packageManager.getResourcesForApplication(packageName).also { remoteRes = it }
+
+    /** The button in place [from] was dragged to place [to]. */
+    private fun moveQuickButton(from: Int, to: Int) {
+        // Without a saved order yet, the app's own is what is on screen.
+        val arranged = arrangement
+            ?: QuickButtons.arrange(emptyList(), state?.customActions.orEmpty().map(::offered))
+        val a = arranged.places.getOrNull(from) ?: return
+        val b = arranged.places.getOrNull(to) ?: return
+        val buttons = QuickButtons.move(arranged.buttons, a, b)
+        if (QuickButtons.isAppOrder(buttons)) QuickButtons.reset(ctx, packageName)
+        else QuickButtons.save(ctx, packageName, buttons)
+    }
+
     private fun tintPlay(b: ImageButton) {
         b.backgroundTintList = ColorStateList.valueOf(accent.light)
         b.imageTintList = ColorStateList.valueOf(accent.onLight)
@@ -870,6 +1015,7 @@ class PlaybackPanel(
 
     private fun slotView(slot: Control): View {
         val box = FrameLayout(ctx)
+        box.clipChildren = false
         val scale = if (compactControls) 0.8f else 1f
         val slotSize = (res.getDimensionPixelSize(R.dimen.np_slot) * scale).toInt()
         val playH = (res.getDimensionPixelSize(R.dimen.np_play) * scale).toInt()
@@ -922,6 +1068,8 @@ class PlaybackPanel(
         background = ctx.getDrawable(R.drawable.bg_round_button)
         bindActionIcon(this, a.icon)
         setOnClickListener { controller()?.transportControls?.sendCustomAction(a, a.extras) }
+        quickViews[quickActions.indexOfFirst { it === a }] = this
+        quickDrag.attach(this)
     }
 
     private fun bindOverflow() {
@@ -931,7 +1079,7 @@ class PlaybackPanel(
             overflow.addView(customButton(a, size).apply {
                 setOnClickListener {
                     controller()?.transportControls?.sendCustomAction(a, a.extras)
-                    toggleOverflow()
+                    closeOverflowWhenIdle()
                 }
             }, LinearLayout.LayoutParams(size, size).apply { marginStart = size / 8; marginEnd = size / 8 })
         }
@@ -953,8 +1101,7 @@ class PlaybackPanel(
     }
 
     private fun remoteDrawable(resId: Int): Drawable? = try {
-        val r = remoteRes ?: ctx.packageManager.getResourcesForApplication(packageName).also { remoteRes = it }
-        r.getDrawable(resId, null)?.mutate()?.apply { setTint(ctx.getColor(R.color.np_text)) }
+        appResources().getDrawable(resId, null)?.mutate()?.apply { setTint(ctx.getColor(R.color.np_text)) }
     } catch (_: Exception) {
         null
     }
@@ -963,6 +1110,8 @@ class PlaybackPanel(
 
     companion object {
         /** Portrait: the share of the width the cover takes at most. */
+        /** A cut-off header title showing no more letters than this is hidden. */
+        private const val STUBBY_TITLE = 5
         private const val PORTRAIT_ART = 0.86f
         /** Dragged beyond this share of its width the cover skips when let go. */
         private const val SWIPE_SHARE = 0.3f
@@ -972,6 +1121,8 @@ class PlaybackPanel(
         private const val SEEK_TOLERANCE_MS = 2500L
         /** The longest the sought position is shown over what the app reports. */
         private const val SEEK_PATIENCE_MS = 4000L
+        /** How long the quick buttons' menu stays after it was last used. */
+        private const val OVERFLOW_IDLE_MS = 2000L
         /** How long the swiped-away cover waits for the next track before it returns. */
         private const val ART_RETURN_MS = 900L
         /** Custom actions on the right of the control row (AA 18 shows four with YT Music). */

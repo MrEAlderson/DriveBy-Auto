@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The grab handle drawn over the top of a screen that can be swiped down to close. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:gravity="top|center_horizontal" android:width="48dp" android:height="5dp" android:top="7dp">
+        <shape>
+            <solid android:color="@color/car_text3" />
+            <corners android:radius="2.5dp" />
+        </shape>
+    </item>
+</layer-list>

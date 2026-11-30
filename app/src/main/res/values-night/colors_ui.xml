@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The phone UI (the main screen); the car screens have their own colours in car.xml. -->
+<resources>
+    <color name="ui_bg">#FF101216</color>
+    <color name="ui_card">#FF1C1F26</color>
+    <color name="ui_text">#FFE6E8EE</color>
+    <color name="ui_text2">#FFA9AFBC</color>
+    <color name="ui_accent">#FF8AB4F8</color>
+    <color name="ui_on_accent">#FF06234F</color>
+    <color name="ui_tonal">#FF2A3650</color>
+    <color name="ui_on_tonal">#FFCFE0FF</color>
+    <color name="ui_divider">#14FFFFFF</color>
+    <color name="ui_warn_card">#FF3B2F17</color>
+</resources>

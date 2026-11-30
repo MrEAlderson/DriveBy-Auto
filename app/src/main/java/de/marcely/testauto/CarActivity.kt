@@ -236,12 +236,13 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
 
     // ---------------------------------------------------------------- lifecycle
 
-    private var createdWith: Any? = null
+    /** Built again while the playback view was up: it comes back with the first sign of media. */
+    private var reopenPlayback = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         CarRail.Settings.applyTheme(this)
-        createdWith = CarRail.Settings.creationSettings(this)
         super.onCreate(savedInstanceState)
+        if (SetupGateActivity.blocks(this)) return
         val resolved = MediaApp.fromIntent(this, intent)
         if (resolved == null) {
             Toast.makeText(this, R.string.shortcut_app_missing, Toast.LENGTH_LONG).show()
@@ -249,10 +250,18 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
             return
         }
         app = resolved
-        setContentView(R.layout.activity_car)
+        val reload = CarSession.isReload(this, app, savedInstanceState)
+        CarScale.setContentView(this, R.layout.activity_car)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setupWindow()
-        startup = StartupSplash(findViewById(R.id.startup), MediaAccent.forApp(this, app.packageName).strong)
+        startup = StartupSplash(findViewById(R.id.startup), MediaAccent.forApp(this, app.packageName).strong,
+            show = !reload)
+        // Built again: back to where it was, instead of acting as if the app was just opened.
+        if (reload) CarSession.savedView(this, app)?.let { (tab, playbackUp) ->
+            selectedTab = tab
+            autoOpenDone = true
+            reopenPlayback = playbackUp
+        }
         bindViews()
         rail = CarRail(this, findViewById(R.id.root), app.packageName, ::startVoice)
         conversations = de.marcely.testauto.messaging.CarConversations(this, findViewById(R.id.media_area)) {
@@ -274,15 +283,41 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         launchedAt = SystemClock.elapsedRealtime()
         showLoading()
         updateToolbar()
+        LiveSettings(this, ::applySettings)
+    }
+
+    private fun applySettings(changed: Set<String>) {
+        if (CarRail.Settings.KEY_TEMPLATED_MEDIA in changed && switchForm(app)) return
+        if (changed.any { it in CarRail.Settings.CREATION_KEYS }) {
+            recreate()
+            return
+        }
+        rail.onSettingsChanged()
+        if (CarRail.Settings.KEY_AA_MODE in changed) reconnect()
+        if (CarRail.Settings.KEY_SETTINGS_TAB in changed) {
+            if (settingsOpen && !CarRail.Settings.showSettingsTab(this)) embedded.close(animate = false)
+            // Whether there is a "More" tab, and what is in it, depends on this.
+            val root = rootId
+            val children = rootChildren
+            if (root != null && children != null && mode == Mode.BROWSE) {
+                rootCallback.onChildrenLoaded(root, children.toMutableList())
+                if (stack.lastOrNull()?.id == MORE_ID) renderMore()
+            }
+        }
+        placeTabs()
+        bindTabs()
+        updatePaging()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        CarSession.takeIntent(this, intent)
     }
 
     override fun onStart() {
         super.onStart()
         if (!::conn.isInitialized) return
-        if (createdWith != CarRail.Settings.creationSettings(this)) {
-            recreate()
-            return
-        }
+        CarSession.markShown(this, app)
         refreshIdentity()
         rail.refresh()
         // The tabs may have been moved in the settings meanwhile.
@@ -294,6 +329,8 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     override fun onStop() {
         // Release the binding while invisible; playback continues inside the media app.
         if (::conn.isInitialized) {
+            CarSession.markShown(this, app)
+            CarSession.saveView(this, app, selectedTab, playback.isVisible)
             subscribedId = null
             rootId = null
             rootChildren = null
@@ -371,7 +408,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     }
 
     /** Narrow screens (portrait phones, portrait car displays): touch-first, no paging column. */
-    private fun isNarrow() = resources.configuration.screenWidthDp < NARROW_DP
+    private fun isNarrow() = CarScale.widthDp(this) < NARROW_DP
 
     private fun applyContentPadding() {
         val d = resources.displayMetrics.density
@@ -398,7 +435,8 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
 
     private fun setupWindow() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        val root = findViewById<View>(R.id.root)
+        // The scaled layout around the screen: the room for the bars is the display's, unscaled.
+        val root = findViewById<View>(R.id.root).parent as View
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val i = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             v.setPadding(i.left, i.top, i.right, i.bottom)
@@ -822,6 +860,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         bindTabs()
         searchSupported = false
         updateToolbar()
+        if (showSetupProblem(refused = true)) return
         val hasAccess = conn.hasSessionAccess()
         showMessage(
             getString(if (hasAccess) R.string.browse_refused_controls else R.string.browse_refused, app.label),
@@ -898,6 +937,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         }
 
         override fun onError(parentId: String) {
+            if (showSetupProblem(refused = false)) return
             showMessage(getString(R.string.load_failed), getString(R.string.retry) to { reconnect() })
         }
     }
@@ -1184,6 +1224,9 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         findViewById<View>(R.id.folder_bar).isVisible = inFolder
         if (inFolder) findViewById<TextView>(R.id.folder_title).text = stack.last().title
         btnBack.isVisible = deep
+        // Every one of those can be dragged down to leave (dragKind).
+        BackArrow.shape(btnBack, dragsDown = deep, padding = (11 * resources.displayMetrics.density).toInt())
+        BackArrow.handle(browsePage, deep)
         btnApp.isVisible = !deep
         if (tabsAtBottom) {
             // A bottom bar stays put on deeper pages (a tap returns to that tab's root), like
@@ -1734,6 +1777,10 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         val has = hasMedia()
         // The now-playing square keeps the app's colour (Android Auto 18).
         updateFabs()
+        if (has && reopenPlayback) {
+            reopenPlayback = false
+            setNowPlayingVisible(true)
+        }
         if (has && isPlaying()) {
             val early = SystemClock.elapsedRealtime() - launchedAt < AUTO_OPEN_WINDOW_MS
             if ((!autoOpenDone && early) || openOnPlay) {
@@ -1868,6 +1915,14 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
                 btn.setOnClickListener { a.second() }
             }
         }
+    }
+
+    /** Explains a failure that comes from this app's Android Auto setup. False if it doesn't. */
+    private fun showSetupProblem(refused: Boolean): Boolean {
+        val problem = SetupProblem.diagnose(this, app.label, refused) ?: return false
+        showMessage(problem.message, problem.fixes.first(),
+            problem.fixes.getOrNull(1) ?: (getString(R.string.open_app, app.label) to { openMediaApp() }))
+        return true
     }
 
     private fun openMediaApp() {

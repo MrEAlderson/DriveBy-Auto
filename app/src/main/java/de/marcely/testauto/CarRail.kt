@@ -3,6 +3,7 @@ package de.marcely.testauto
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
+import androidx.appcompat.app.AppCompatDelegate
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -79,6 +80,10 @@ class CarRail(
             }
         }
         if (recentSlot != null) Recents.mark(activity, recentSlot, currentPackage)
+        if (activity.intent?.getBooleanExtra(CarSession.EXTRA_SHOW_LAUNCHER, false) == true) {
+            activity.intent.removeExtra(CarSession.EXTRA_SHOW_LAUNCHER)
+            root.post { showLauncher(mediaOnly = false) }
+        }
         // The sidebar can be switched off in the settings; the launcher stays reachable via the app icon.
         root.findViewById<View>(R.id.rail).isVisible = !hidden && Settings.showRail(activity)
         launcherButton.isVisible = Settings.appSwitcher(activity)
@@ -132,6 +137,7 @@ class CarRail(
         val panel = android.util.TypedValue()
         activity.theme.resolveAttribute(R.attr.carPanelColor, panel, true)
         screen.setBackgroundColor(panel.data)
+        (screen.parent as? ScaledLayout)?.setBackgroundColor(panel.data)
         val area = (0 until screen.childCount).map(screen::getChildAt).firstOrNull { it !== railView } ?: return
         // The corners are the mask's alone: nothing else rounds the area, in any state.
         area.clipToOutline = false
@@ -163,9 +169,27 @@ class CarRail(
         }
     }
 
+    /** Takes over the settings that concern the rail and the launcher; see [LiveSettings]. */
+    fun onSettingsChanged() {
+        refresh()
+        if (isLauncherShowing) {
+            if (picking != null || Settings.appSwitcher(activity)) listApps() else hideLauncher()
+        }
+    }
+
     private var showingMediaOnly = false
 
+    /** The drawer asking for one of [apps] rather than switching to one. */
+    private class Pick(val apps: List<MediaApp>, val onPick: (MediaApp) -> Unit)
+
+    private var picking: Pick? = null
+
     private fun listApps() {
+        picking?.let {
+            shown = it.apps
+            grid.adapter?.notifyDataSetChanged()
+            return
+        }
         val allowed = Settings.switcherApps(activity)
         // Android apps were each added by hand: the choice among the car apps doesn't cover them.
         val visible = if (allowed == null) apps else apps.filter { it.android || it.shortcutId in allowed }
@@ -175,11 +199,26 @@ class CarRail(
 
     fun showLauncher(mediaOnly: Boolean) {
         if (!Settings.appSwitcher(activity)) return
+        picking = null
         refresh()
         showingMediaOnly = mediaOnly
-        listApps()
-        launcherTitle?.setText(if (mediaOnly) R.string.switch_source else R.string.apps)
         launcherButton.isSelected = true
+        raise(if (mediaOnly) R.string.switch_source else R.string.apps)
+    }
+
+    /**
+     * The drawer with just [choices], under [title]: [onPick] gets the one tapped. Closing it
+     * chooses nothing. Also there with the app switcher switched off.
+     */
+    fun pickApp(title: Int, choices: List<MediaApp>, onPick: (MediaApp) -> Unit) {
+        picking = Pick(choices, onPick)
+        launcherButton.isSelected = false
+        raise(title)
+    }
+
+    private fun raise(title: Int) {
+        listApps()
+        launcherTitle?.setText(title)
         if (isLauncherShowing) return
         isLauncherShowing = true
         grid.scrollToPosition(0)
@@ -250,11 +289,17 @@ class CarRail(
         }
     }
 
-    private fun open(app: MediaApp) {
+    /** Switches to [app]'s car screen. */
+    fun open(app: MediaApp) {
         hideLauncher()
+        // What the window this screen was opened in shows from now on.
+        val entry = CarSession.entryOf(activity.intent)
+        entry?.let { CarSession.choose(activity, it, app) }
         if (app.packageName == currentPackage && app.android == currentIsAndroidApp) return
         try {
-            activity.startActivity(Shortcuts.launchIntent(activity, app))
+            val intent = Shortcuts.launchIntent(activity, app)
+            entry?.let { intent.putExtra(CarSession.EXTRA_ENTRY, it) }
+            activity.startActivity(intent)
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(activity, R.string.shortcut_app_missing, Toast.LENGTH_SHORT).show()
         }
@@ -273,13 +318,22 @@ class CarRail(
             val size = activity.resources.getDimensionPixelSize(R.dimen.launcher_icon)
             ArtLoader.appIcon(v.findViewById<SquareImageView>(R.id.launcher_icon), app.packageName, size)
             v.findViewById<TextView>(R.id.launcher_label).text = app.label
-            v.setOnClickListener { open(app) }
+            v.setOnClickListener {
+                val pick = picking
+                if (pick == null) open(app)
+                // Not on its way out, where a second tap would choose again.
+                else if (isLauncherShowing) {
+                    hideLauncher()
+                    pick.onPick(app)
+                }
+            }
         }
     }
 
     companion object {
         /** The apps as last found, for the next screen to start with. */
         private var found: List<MediaApp> = emptyList()
+        private const val ARROW_TAG = "switcher_arrow"
         private const val SHEET_IN_MS = 280L
         private const val SHEET_OUT_MS = 200L
 
@@ -288,7 +342,10 @@ class CarRail(
          * wide. With the app switcher on, a tap on it runs [open] and an arrow says so.
          */
         fun bindAppButton(button: FrameLayout, iconSize: Int, open: () -> Unit) {
+            // Called again when the setting changes: the arrow of before goes first.
+            button.findViewWithTag<View>(ARROW_TAG)?.let(button::removeView)
             if (!Settings.appSwitcher(button.context)) {
+                button.setOnClickListener(null)
                 button.isClickable = false
                 button.background = null
                 return
@@ -306,6 +363,7 @@ class CarRail(
         private fun addSwitcherArrow(button: FrameLayout, iconSize: Int) {
             val size = (14 * button.resources.displayMetrics.density).toInt()
             button.addView(android.widget.ImageView(button.context).apply {
+                tag = ARROW_TAG
                 setImageResource(R.drawable.ic_arrow_drop_down)
                 imageTintList = android.content.res.ColorStateList.valueOf(context.getColor(R.color.car_text2))
                 setBackgroundResource(R.drawable.bg_switcher_badge)
@@ -341,6 +399,9 @@ class CarRail(
 
         private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+        /** Where the settings are kept, for watching them ([LiveSettings]). */
+        fun preferences(ctx: Context): android.content.SharedPreferences = prefs(ctx)
+
         // ---- Android Auto source ----
 
         /** What makes apps accept this app as their car. */
@@ -351,7 +412,7 @@ class CarRail(
             REAL
         }
 
-        private const val KEY_AA_MODE = "aa_mode"
+        const val KEY_AA_MODE = "aa_mode"
         /** Until the user chooses: the real Android Auto where it is installed, else the spoof. */
         fun aaMode(ctx: Context): AaMode =
             prefs(ctx).getString(KEY_AA_MODE, null)?.let { name -> AaMode.entries.find { it.name == name } }
@@ -360,7 +421,7 @@ class CarRail(
 
         // ---- General settings ----
 
-        private const val KEY_RAIL = "show_rail"
+        const val KEY_RAIL = "show_rail"
         fun showRail(ctx: Context) = prefs(ctx).getBoolean(KEY_RAIL, true)
         fun setShowRail(ctx: Context, show: Boolean) = prefs(ctx).edit().putBoolean(KEY_RAIL, show).apply()
 
@@ -369,18 +430,22 @@ class CarRail(
         fun messagePopups(ctx: Context) = prefs(ctx).getBoolean(KEY_POPUPS, false)
         fun setMessagePopups(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_POPUPS, on).apply()
 
-        private const val KEY_SWITCHER = "app_switcher"
-        private const val KEY_SWITCHER_APPS = "app_switcher_apps"
-        /** The app switcher (launcher / source switcher) inside mirrored apps. */
-        fun appSwitcher(ctx: Context) = prefs(ctx).getBoolean(KEY_SWITCHER, true)
+        const val KEY_SWITCHER = "app_switcher"
+        const val KEY_SWITCHER_APPS = "app_switcher_apps"
+        /**
+         * The app switcher (launcher / source switcher) inside mirrored apps. The universal app
+         * is nothing without it, so its screens always have it.
+         */
+        fun appSwitcher(ctx: Context) = prefs(ctx).getBoolean(KEY_SWITCHER, true) ||
+            ctx is Activity && CarSession.entryOf(ctx.intent) == CarSession.UNIVERSAL
         fun setAppSwitcher(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_SWITCHER, on).apply()
         /** Shortcut ids of the apps the switcher lists; null = all apps. */
         fun switcherApps(ctx: Context): Set<String>? = prefs(ctx).getStringSet(KEY_SWITCHER_APPS, null)
         fun setSwitcherApps(ctx: Context, ids: Set<String>?) =
             prefs(ctx).edit().apply { if (ids == null) remove(KEY_SWITCHER_APPS) else putStringSet(KEY_SWITCHER_APPS, ids) }.apply()
 
-        private const val KEY_ANDROID_APPS_ENABLED = "android_apps_enabled"
-        private const val KEY_ANDROID_APPS = "android_apps"
+        const val KEY_ANDROID_APPS_ENABLED = "android_apps_enabled"
+        const val KEY_ANDROID_APPS = "android_apps"
         /** Whether the app switcher also offers ordinary Android apps. */
         fun androidAppsEnabled(ctx: Context) = prefs(ctx).getBoolean(KEY_ANDROID_APPS_ENABLED, false)
         fun setAndroidAppsEnabled(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_ANDROID_APPS_ENABLED, on).apply()
@@ -389,19 +454,37 @@ class CarRail(
         fun setAndroidApps(ctx: Context, packages: Set<String>) =
             prefs(ctx).edit().putStringSet(KEY_ANDROID_APPS, packages).apply()
 
-        private const val KEY_TEMPLATED_MEDIA = "templated_media"
+        private const val KEY_ANDROID_APP_DENSITY = "android_app_density:"
+        /** The setting holding [pkg]'s density, as [LiveSettings] reports it. */
+        fun androidAppDensityKey(pkg: String) = KEY_ANDROID_APP_DENSITY + pkg
+        fun androidAppDensity(ctx: Context, pkg: String): AppDensity =
+            AppDensity.decode(prefs(ctx).getString(androidAppDensityKey(pkg), null))
+        fun setAndroidAppDensity(ctx: Context, pkg: String, density: AppDensity) =
+            prefs(ctx).edit().apply {
+                if (density == AppDensity.DEFAULT) remove(androidAppDensityKey(pkg))
+                else putString(androidAppDensityKey(pkg), density.encode())
+            }.apply()
+
+        private const val KEY_NAVIGATION_APP = "navigation_app"
+        /** The package of the standard navigation app ([Navigation]); null to ask when needed. */
+        fun navigationApp(ctx: Context): String? = prefs(ctx).getString(KEY_NAVIGATION_APP, null)
+        fun setNavigationApp(ctx: Context, pkg: String?) = prefs(ctx).edit().apply {
+            if (pkg == null) remove(KEY_NAVIGATION_APP) else putString(KEY_NAVIGATION_APP, pkg)
+        }.apply()
+
+        const val KEY_TEMPLATED_MEDIA = "templated_media"
         /** Use a media app's own templated car screens (as newer Android Auto does) instead of its library. */
         fun templatedMedia(ctx: Context) = prefs(ctx).getBoolean(KEY_TEMPLATED_MEDIA, false)
         fun setTemplatedMedia(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_TEMPLATED_MEDIA, on).apply()
 
         // ---- UI / appearance settings (mirrored AA apps) ----
 
-        private const val KEY_OLED = "oled_black"
+        const val KEY_OLED = "oled_black"
         /** OLED option: pure black app areas instead of Android Auto's grey panel. */
         fun oled(ctx: Context) = prefs(ctx).getBoolean(KEY_OLED, false)
         fun setOled(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_OLED, on).apply()
 
-        private const val KEY_TABS_ICONS_ONLY = "tabs_icons_only"
+        const val KEY_TABS_ICONS_ONLY = "tabs_icons_only"
         /** Show only icons (no text labels) in the tab bar of mirrored AA apps. */
         fun tabsIconsOnly(ctx: Context) = prefs(ctx).getBoolean(KEY_TABS_ICONS_ONLY, false)
         fun setTabsIconsOnly(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_TABS_ICONS_ONLY, on).apply()
@@ -409,7 +492,7 @@ class CarRail(
         /** Where the tab bar of mirrored AA apps sits while the screen is upright. */
         enum class TabPosition { BOTTOM, TOP }
 
-        private const val KEY_TAB_POSITION = "portrait_tab_position"
+        const val KEY_TAB_POSITION = "portrait_tab_position"
         fun tabPosition(ctx: Context): TabPosition =
             prefs(ctx).getString(KEY_TAB_POSITION, null)?.let { name -> TabPosition.entries.find { it.name == name } }
                 ?: TabPosition.BOTTOM
@@ -419,17 +502,17 @@ class CarRail(
         fun tabsAtBottom(ctx: Context) = tabPosition(ctx) == TabPosition.BOTTOM &&
             ctx.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
 
-        private const val KEY_SETTINGS_TAB = "show_settings_tab"
+        const val KEY_SETTINGS_TAB = "show_settings_tab"
         /** The way to an app's own settings that we add to its tabs (or under "More"). */
         fun showSettingsTab(ctx: Context) = prefs(ctx).getBoolean(KEY_SETTINGS_TAB, true)
         fun setShowSettingsTab(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_SETTINGS_TAB, on).apply()
 
-        private const val KEY_SHOW_APP_TITLE = "show_app_title"
+        const val KEY_SHOW_APP_TITLE = "show_app_title"
         /** Show the app name as the toolbar title when on the root page (no tabs). */
         fun showAppTitle(ctx: Context) = prefs(ctx).getBoolean(KEY_SHOW_APP_TITLE, true)
         fun setShowAppTitle(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_SHOW_APP_TITLE, on).apply()
 
-        private const val KEY_SHOW_AZ_BUTTON = "show_az_button"
+        const val KEY_SHOW_AZ_BUTTON = "show_az_button"
         /** Show the A–Z jump-to-letter button in the paging column and floating buttons. */
         fun showAzButton(ctx: Context) = prefs(ctx).getBoolean(KEY_SHOW_AZ_BUTTON, true)
         fun setShowAzButton(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_SHOW_AZ_BUTTON, on).apply()
@@ -452,10 +535,36 @@ class CarRail(
         fun searchMode(ctx: Context) = SearchMode.fromOrdinal(prefs(ctx).getInt(KEY_SEARCH_MODE, SearchMode.TEXT.ordinal))
         fun setSearchMode(ctx: Context, mode: SearchMode) = prefs(ctx).edit().putInt(KEY_SEARCH_MODE, mode.ordinal).apply()
 
+        /** Light or dark for the phone screens and Maps; the other car screens are always dark. */
+        enum class AppTheme(val nightMode: Int) {
+            SYSTEM(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM),
+            LIGHT(AppCompatDelegate.MODE_NIGHT_NO),
+            DARK(AppCompatDelegate.MODE_NIGHT_YES),
+        }
+
+        private const val KEY_APP_THEME = "app_theme"
+        fun appTheme(ctx: Context): AppTheme =
+            prefs(ctx).getString(KEY_APP_THEME, null)?.let { name -> AppTheme.entries.find { it.name == name } }
+                ?: AppTheme.SYSTEM
+        fun setAppTheme(ctx: Context, theme: AppTheme) {
+            prefs(ctx).edit().putString(KEY_APP_THEME, theme.name).apply()
+            AppCompatDelegate.setDefaultNightMode(theme.nightMode)
+        }
+
+        /** Whether the theme setting currently means dark. */
+        fun isNight(ctx: Context): Boolean = when (appTheme(ctx)) {
+            AppTheme.LIGHT -> false
+            AppTheme.DARK -> true
+            // The application's configuration is the phone's own: the setting overrides activities'.
+            AppTheme.SYSTEM -> ctx.applicationContext.resources.configuration.uiMode and
+                android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+        }
+
         // ---- Theme helpers ----
 
         /** The settings a car screen only reads while it is created: it starts over when they change. */
-        fun creationSettings(ctx: Context): Any = oled(ctx) to appSwitcher(ctx)
+        val CREATION_KEYS = setOf(KEY_OLED, KEY_SWITCHER)
 
         /** Call before `super.onCreate` in car screens. */
         fun applyTheme(activity: android.app.Activity) {

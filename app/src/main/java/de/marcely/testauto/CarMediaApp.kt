@@ -5,6 +5,10 @@ import android.app.Application
 import android.os.Bundle
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatDelegate
+import de.marcely.testauto.carapp.CarAppActivity
+import de.marcely.testauto.messaging.MessagingActivity
+import de.marcely.testauto.projection.CarProjectionActivity
 
 /**
  * Once per app start (from the launcher or any shortcut): checks that the AA Spoof module matches
@@ -13,6 +17,9 @@ import androidx.appcompat.app.AlertDialog
 class CarMediaApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        AppCompatDelegate.setDefaultNightMode(CarRail.Settings.appTheme(this).nightMode)
+        registerActivityLifecycleCallbacks(CarSession.keepEntry)
+        registerActivityLifecycleCallbacks(closeCarScreens)
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityResumed(activity: Activity) {
                 unregisterActivityLifecycleCallbacks(this)
@@ -26,6 +33,25 @@ class CarMediaApp : Application() {
             override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) {}
             override fun onActivityDestroyed(activity: Activity) {}
         })
+    }
+
+    /**
+     * A car screen that was open already when a later check failed: built again, it ends up
+     * behind the warning like any other.
+     */
+    private val closeCarScreens = object : ActivityLifecycleCallbacks {
+        override fun onActivityResumed(activity: Activity) {
+            val state = SystemCheck.last ?: return
+            if (state == SystemCheck.State.OK) return
+            if (activity is CarActivity || activity is AndroidAppActivity || activity is CarAppActivity ||
+                activity is MessagingActivity || activity is CarProjectionActivity) activity.recreate()
+        }
+        override fun onActivityCreated(activity: Activity, state: Bundle?) {}
+        override fun onActivityStarted(activity: Activity) {}
+        override fun onActivityPaused(activity: Activity) {}
+        override fun onActivityStopped(activity: Activity) {}
+        override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) {}
+        override fun onActivityDestroyed(activity: Activity) {}
     }
 
     /** Pinned shortcuts follow apps that were renamed or got another icon meanwhile. */

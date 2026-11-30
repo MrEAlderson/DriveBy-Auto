@@ -32,6 +32,15 @@ class VirtualDisplayView(context: Context) : TextureView(context), TextureView.S
     /** Everything on the display has closed. */
     var onEmpty: () -> Unit = {}
 
+    /** The display's dpi, given the one of the view's screen. */
+    var densityFor: (screenDpi: Int) -> Int = { it }
+        set(value) {
+            field = value
+            if (width > 0 && height > 0) display?.resize(width, height, densityDpi())
+        }
+
+    private fun densityDpi() = densityFor(resources.displayMetrics.densityDpi)
+
     private var display: VirtualDisplay? = null
     private var surface: Surface? = null
     private var pending: LaunchTarget? = null
@@ -116,7 +125,7 @@ class VirtualDisplayView(context: Context) : TextureView(context), TextureView.S
         texture.setDefaultBufferSize(width, height)
         val target = Surface(texture)
         surface = target
-        val dpi = resources.displayMetrics.densityDpi
+        val dpi = densityDpi()
         val existing = display
         if (existing != null) {
             existing.resize(width, height, dpi)
@@ -141,7 +150,7 @@ class VirtualDisplayView(context: Context) : TextureView(context), TextureView.S
     override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) {
         if (width <= 0 || height <= 0) return
         texture.setDefaultBufferSize(width, height)
-        display?.resize(width, height, resources.displayMetrics.densityDpi)
+        display?.resize(width, height, densityDpi())
     }
 
     override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {

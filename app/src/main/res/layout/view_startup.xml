@@ -5,7 +5,7 @@
     android:id="@+id/startup"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/bg_media_panel"
+    android:background="?attr/carPanelColor"
     android:clickable="true"
     android:focusable="true"
     android:gravity="center"

@@ -208,6 +208,11 @@ data class MediaApp(
             if (data.scheme != URI_SCHEME || data.host != URI_HOST) return null
             val pkg = data.pathSegments.firstOrNull() ?: return null
             val pm = ctx.packageManager
+            if (pkg == MAPS_PACKAGE && data.getQueryParameter("svc").isNullOrEmpty() &&
+                data.getQueryParameter("and") != "1" && data.getQueryParameter("msg") != "1") {
+                val label = AppIdentity.label(ctx, pkg) ?: return null
+                return MediaApp(pkg, "", label, navDeepLink = NAV_APPS[pkg], projection = true)
+            }
             if (data.getQueryParameter("and") == "1") {
                 if (pm.getLaunchIntentForPackage(pkg) == null) return null
                 return MediaApp(pkg, "", AppIdentity.label(ctx, pkg) ?: pkg, android = true)
@@ -225,11 +230,33 @@ data class MediaApp(
                 return MediaApp(pkg, svc, label, carAppCategory = category)
             }
             // Re-resolve instead of trusting the stored class: app updates may rename the service.
-            val svc = pm.queryIntentServices(Intent(ACTION_BROWSE).setPackage(pkg), 0)
-                .firstOrNull()?.serviceInfo ?: return null
-            val label = AppIdentity.label(ctx, pkg) ?: pkg
-            val settings = carServices(ctx).firstOrNull { it.packageName == pkg && it.category == CATEGORY_SETTINGS }?.name
-            return MediaApp(pkg, svc.name, label, settingsService = settings)
+            return classicMedia(ctx, pkg)
+        }
+
+        /** [pkg]'s own templated media screen, if it ships one. */
+        fun templatedMediaService(ctx: Context, pkg: String): String? =
+            carServices(ctx).firstOrNull { it.packageName == pkg && it.category == CATEGORY_MEDIA }?.name
+
+        /**
+         * [app] in the form the settings ask for now: a media app either as its media library or
+         * with its own car screens. Installed apps and shortcuts made under the other setting
+         * thereby follow it.
+         */
+        fun preferredForm(ctx: Context, app: MediaApp): MediaApp {
+            if (app.android || app.projection || app.messaging) return app
+            if (app.isCarApp && app.carAppCategory != CATEGORY_MEDIA) return app
+            if (!CarRail.Settings.templatedMedia(ctx)) {
+                return if (app.isCarApp) classicMedia(ctx, app.packageName) ?: app else app
+            }
+            val own = if (app.isCarApp) app else {
+                val service = templatedMediaService(ctx, app.packageName) ?: return app
+                MediaApp(app.packageName, service, app.label, carAppCategory = CATEGORY_MEDIA)
+            }
+            // Known not to run here: the library stands in.
+            if (de.marcely.testauto.carapp.CalFallback.isBroken(ctx, own)) {
+                return classicMedia(ctx, app.packageName) ?: own
+            }
+            return own
         }
 
         /** False when the app has switched its car service off (it waits for Android Auto). */
@@ -248,7 +275,8 @@ data class MediaApp(
         fun classicMedia(ctx: Context, pkg: String): MediaApp? {
             val svc = ctx.packageManager.queryIntentServices(Intent(ACTION_BROWSE).setPackage(pkg), PackageManager.MATCH_DISABLED_COMPONENTS)
                 .firstOrNull { it.serviceInfo?.exported == true }?.serviceInfo ?: return null
-            return MediaApp(pkg, svc.name, AppIdentity.label(ctx, pkg) ?: pkg)
+            val settings = carServices(ctx).firstOrNull { it.packageName == pkg && it.category == CATEGORY_SETTINGS }?.name
+            return MediaApp(pkg, svc.name, AppIdentity.label(ctx, pkg) ?: pkg, settingsService = settings)
         }
 
         /** A media app's settings screen as a launchable templated car app. */

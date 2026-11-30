@@ -1,363 +1,490 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/main_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:fillViewport="true">
+    android:background="@color/ui_bg"
+    android:orientation="vertical">
 
-    <LinearLayout
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <androidx.core.widget.NestedScrollView
+            android:id="@+id/page_apps"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent">
+
+            <LinearLayout
+                android:id="@+id/page_apps_content"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingHorizontal="@dimen/ui_page_side"
+                android:paddingBottom="16dp">
+
+            <TextView
+                style="@style/Ui.Header"
+                android:text="@string/app_name" />
+
+            <TextView
+                style="@style/Ui.Body"
+                android:layout_marginHorizontal="8dp"
+                android:layout_marginBottom="12dp"
+                android:text="@string/picker_hint" />
+
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/setup_card"
+                    style="@style/Ui.Card"
+                    android:visibility="gone"
+                    app:cardBackgroundColor="@color/ui_warn_card">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="@dimen/ui_card_padding">
+
+                        <TextView
+                            android:id="@+id/setup_title"
+                            style="@style/Ui.Title" />
+
+                        <TextView
+                            android:id="@+id/setup_body"
+                            style="@style/Ui.Body"
+                            android:layout_marginBottom="8dp" />
+
+                        <Button
+                            android:id="@+id/btn_setup_fix"
+                            style="@style/Ui.Button"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" />
+
+                        <Button
+                            android:id="@+id/btn_setup_check"
+                            style="@style/Ui.Button.Tonal"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/gate_check_again" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/spoof_card"
+                    style="@style/Ui.Card"
+                    android:visibility="gone"
+                    app:cardBackgroundColor="@color/ui_warn_card">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="@dimen/ui_card_padding">
+
+                        <TextView
+                            style="@style/Ui.Title"
+                            android:id="@+id/spoof_title" />
+
+                        <TextView
+                            style="@style/Ui.Body"
+                            android:layout_marginBottom="8dp"
+                            android:id="@+id/spoof_body" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical">
+                        <Button
+                            android:id="@+id/btn_spoof_action"
+                            style="@style/Ui.Button"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/aa_card"
+                    style="@style/Ui.Card"
+                    android:visibility="gone"
+                    app:cardBackgroundColor="@color/ui_warn_card">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="@dimen/ui_card_padding">
+
+                        <TextView
+                            style="@style/Ui.Title"
+                            android:text="@string/aa_missing_title" />
+
+                        <TextView
+                            style="@style/Ui.Body"
+                            android:layout_marginBottom="8dp"
+                            android:id="@+id/aa_body"
+                            android:text="@string/aa_missing_body" />
+                        <Button
+                            android:id="@+id/btn_aa_store"
+                            style="@style/Ui.Button"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/aa_install_store" />
+                        <Button
+                            android:id="@+id/btn_aa_apk"
+                            style="@style/Ui.Button.Tonal"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/aa_install_apk" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/access_card"
+                    style="@style/Ui.Card"
+                    android:visibility="gone"
+                    app:cardBackgroundColor="@color/ui_warn_card">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="@dimen/ui_card_padding">
+
+                        <TextView
+                            style="@style/Ui.Title"
+                            android:text="@string/access_title" />
+
+                        <TextView
+                            style="@style/Ui.Body"
+                            android:layout_marginBottom="8dp"
+                            android:text="@string/access_body" />
+                        <Button
+                            android:id="@+id/btn_access"
+                            style="@style/Ui.Button"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/grant_access" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+            <TextView
+                style="@style/Ui.Section"
+                android:text="@string/universal_section" />
+
+            <com.google.android.material.card.MaterialCardView style="@style/Ui.Card">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="@dimen/ui_card_padding">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <ImageView
+                            android:id="@+id/universal_icon"
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:contentDescription="@string/universal_change_icon"
+                            android:scaleType="fitCenter" />
+
+                        <TextView
+                            style="@style/Ui.Title"
+                            android:layout_width="0dp"
+                            android:layout_marginStart="12dp"
+                            android:layout_weight="1"
+                            android:text="@string/universal_title" />
+
+                        <ImageButton
+                            android:id="@+id/btn_universal_more"
+                            style="@style/Ui.More" />
+                    </LinearLayout>
+
+                    <TextView
+                        style="@style/Ui.Body"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/universal_body" />
+
+                    <Button
+                        android:id="@+id/btn_universal_open"
+                        style="@style/Ui.Button"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/open" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <TextView
+                style="@style/Ui.Section"
+                android:text="@string/apps_section" />
+
+            <TextView
+                android:id="@+id/empty_text"
+                style="@style/Ui.Body"
+                android:gravity="center"
+                android:padding="32dp"
+                android:text="@string/no_apps"
+                android:visibility="gone" />
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/app_list"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:nestedScrollingEnabled="false" />
+            </LinearLayout>
+        </androidx.core.widget.NestedScrollView>
+
+        <androidx.core.widget.NestedScrollView
+            android:id="@+id/page_settings"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+        android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/page_settings_content"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingHorizontal="@dimen/ui_page_side"
+                android:paddingBottom="16dp">
+
+            <TextView
+                style="@style/Ui.Header"
+                android:text="@string/settings" />
+
+            <!-- On its own, without a heading: it reaches beyond this app's own screens. -->
+            <com.google.android.material.card.MaterialCardView
+                style="@style/Ui.Card"
+                android:layout_marginTop="16dp">
+
+                <include
+                    android:id="@+id/set_theme"
+                    layout="@layout/item_setting_dropdown" />
+            </com.google.android.material.card.MaterialCardView>
+
+            <TextView
+                style="@style/Ui.Section"
+                android:text="@string/settings_section_screen" />
+
+            <com.google.android.material.card.MaterialCardView style="@style/Ui.Card">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:divider="@drawable/ui_divider"
+                    android:orientation="vertical"
+                    android:showDividers="middle">
+
+                    <include
+                        android:id="@+id/set_rail"
+                        layout="@layout/item_setting" />
+
+                    <include
+                        android:id="@+id/set_oled"
+                        layout="@layout/item_setting" />
+
+                    <include
+                        android:id="@+id/set_show_app_title"
+                        layout="@layout/item_setting" />
+
+                    <include
+                        android:id="@+id/set_navigation_app"
+                        layout="@layout/item_setting_dropdown" />
+
+                    <include
+                        android:id="@+id/set_popups"
+                        layout="@layout/item_setting" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <TextView
+                style="@style/Ui.Section"
+                android:text="@string/settings_section_browsing" />
+
+            <com.google.android.material.card.MaterialCardView style="@style/Ui.Card">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:divider="@drawable/ui_divider"
+                    android:orientation="vertical"
+                    android:showDividers="middle">
+
+                    <include
+                        android:id="@+id/set_templated"
+                        layout="@layout/item_setting" />
+
+                    <include
+                        android:id="@+id/set_tabs_icons_only"
+                        layout="@layout/item_setting" />
+
+                    <include
+                        android:id="@+id/set_tab_position"
+                        layout="@layout/item_setting_dropdown" />
+
+                    <include
+                        android:id="@+id/set_settings_tab"
+                        layout="@layout/item_setting" />
+
+                    <include
+                        android:id="@+id/set_show_az"
+                        layout="@layout/item_setting" />
+
+                    <include
+                        android:id="@+id/set_search_mode"
+                        layout="@layout/item_setting_dropdown" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <TextView
+                style="@style/Ui.Section"
+                android:text="@string/settings_section_switcher" />
+
+            <com.google.android.material.card.MaterialCardView style="@style/Ui.Card">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:divider="@drawable/ui_divider"
+                    android:orientation="vertical"
+                    android:showDividers="middle">
+
+                    <include
+                        android:id="@+id/set_switcher"
+                        layout="@layout/item_setting" />
+
+                    <include
+                        android:id="@+id/set_switcher_apps"
+                        layout="@layout/item_setting_dropdown" />
+
+                    <include
+                        android:id="@+id/set_android_apps"
+                        layout="@layout/item_setting" />
+
+                    <include
+                        android:id="@+id/set_android_apps_choose"
+                        layout="@layout/item_setting_dropdown" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <TextView
+                style="@style/Ui.Section"
+                android:text="@string/settings_section_player" />
+
+            <com.google.android.material.card.MaterialCardView style="@style/Ui.Card">
+
+                <include
+                    android:id="@+id/set_quick_buttons"
+                    layout="@layout/item_setting_dropdown" />
+            </com.google.android.material.card.MaterialCardView>
+
+            <TextView
+                style="@style/Ui.Section"
+                android:text="@string/settings_section_aa" />
+
+            <com.google.android.material.card.MaterialCardView style="@style/Ui.Card">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="@dimen/ui_card_padding">
+
+                    <TextView
+                        style="@style/Ui.Body"
+                        android:layout_marginBottom="4dp"
+                        android:text="@string/aa_mode_intro" />
+
+                    <RadioGroup
+                        android:id="@+id/aa_modes"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content">
+
+                    <com.google.android.material.radiobutton.MaterialRadioButton
+                        android:id="@+id/aa_mode_spoof"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:minHeight="48dp"
+                        android:text="@string/aa_mode_spoof"
+                        android:textColor="@color/ui_text"
+                        android:textSize="16sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="32dp"
+                        android:layout_marginBottom="6dp"
+                        android:background="@drawable/bg_ui_tag"
+                        android:paddingHorizontal="10dp"
+                        android:paddingVertical="2dp"
+                        android:text="@string/recommended"
+                        android:textColor="@color/ui_on_tonal"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        style="@style/Ui.Body"
+                        android:layout_marginStart="32dp"
+                        android:layout_marginBottom="8dp"
+                        android:text="@string/aa_mode_spoof_body" />
+
+                    <TextView
+                        style="@style/Ui.Body"
+                        android:layout_marginStart="32dp"
+                        android:layout_marginBottom="8dp"
+                        android:text="@string/aa_mode_spoof_hint"
+                        android:textColor="@color/ui_accent" />
+
+                    <com.google.android.material.radiobutton.MaterialRadioButton
+                        android:id="@+id/aa_mode_real"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:minHeight="48dp"
+                        android:text="@string/aa_mode_real"
+                        android:textColor="@color/ui_text"
+                        android:textSize="16sp" />
+
+                    <TextView
+                        style="@style/Ui.Body"
+                        android:layout_marginStart="32dp"
+                        android:layout_marginBottom="8dp"
+                        android:text="@string/aa_mode_real_body" />
+                    </RadioGroup>
+
+                    <TextView
+                        android:id="@+id/aa_status"
+                        style="@style/Ui.Title"
+                        android:textSize="14sp"
+                        android:visibility="gone" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <TextView
+                style="@style/Ui.Body"
+                android:layout_marginHorizontal="8dp"
+                android:gravity="center"
+                android:text="@string/settings_live_note" />
+
+            </LinearLayout>
+        </androidx.core.widget.NestedScrollView>
+    </FrameLayout>
+
+    <com.google.android.material.bottomnavigation.BottomNavigationView
+        android:id="@+id/nav"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:paddingBottom="16dp">
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:padding="16dp"
-            android:text="@string/picker_hint"
-            android:textSize="15sp" />
-
-        <!-- ── Android Auto: spoof or real ───────────────────────────── -->
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="16dp"
-            android:layout_marginBottom="4dp"
-            android:letterSpacing="0.1"
-            android:text="@string/settings_section_aa"
-            android:textAllCaps="true"
-            android:textColor="@color/car_accent"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="16dp"
-            android:layout_marginBottom="16dp"
-            android:background="@drawable/bg_card"
-            android:orientation="vertical"
-            android:padding="16dp">
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="4dp"
-                android:text="@string/aa_mode_intro"
-                android:textColor="@color/car_text2" />
-
-            <RadioGroup
-                android:id="@+id/aa_modes"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content">
-
-                <com.google.android.material.radiobutton.MaterialRadioButton
-                    android:id="@+id/aa_mode_spoof"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/aa_mode_spoof"
-                    android:textColor="@color/car_text"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="32dp"
-                    android:layout_marginBottom="8dp"
-                    android:text="@string/aa_mode_spoof_body"
-                    android:textColor="@color/car_text2" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="32dp"
-                    android:layout_marginBottom="8dp"
-                    android:text="@string/aa_mode_spoof_hint"
-                    android:textColor="@color/car_accent" />
-
-                <com.google.android.material.radiobutton.MaterialRadioButton
-                    android:id="@+id/aa_mode_real"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/aa_mode_real"
-                    android:textColor="@color/car_text"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="32dp"
-                    android:layout_marginBottom="8dp"
-                    android:text="@string/aa_mode_real_body"
-                    android:textColor="@color/car_text2" />
-            </RadioGroup>
-
-            <TextView
-                android:id="@+id/aa_status"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:textColor="@color/car_text"
-                android:textStyle="bold"
-                android:visibility="gone" />
-        </LinearLayout>
-
-        <!-- AA Spoof module missing, outdated or not active. -->
-        <LinearLayout
-            android:id="@+id/spoof_card"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="16dp"
-            android:layout_marginBottom="16dp"
-            android:background="@drawable/bg_card"
-            android:orientation="vertical"
-            android:padding="16dp"
-            android:visibility="gone">
-
-            <TextView
-                android:id="@+id/spoof_title"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:textColor="@color/car_text"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/spoof_body"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:textColor="@color/car_text2" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/btn_spoof_action"
-                    style="@style/Widget.MaterialComponents.Button.TextButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:textColor="@color/car_accent" />
-
-                <Button
-                    android:id="@+id/btn_spoof_restart"
-                    style="@style/Widget.MaterialComponents.Button.TextButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/spoof_restart"
-                    android:textColor="@color/car_accent" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <!-- Real Android Auto chosen, but not installed. -->
-        <LinearLayout
-            android:id="@+id/aa_card"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="16dp"
-            android:layout_marginBottom="16dp"
-            android:background="@drawable/bg_card"
-            android:orientation="vertical"
-            android:padding="16dp"
-            android:visibility="gone">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/aa_missing_title"
-                android:textColor="@color/car_text"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/aa_body"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="@string/aa_missing_body"
-                android:textColor="@color/car_text2" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/btn_aa_store"
-                    style="@style/Widget.MaterialComponents.Button.TextButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/aa_install_store"
-                    android:textColor="@color/car_accent" />
-
-                <Button
-                    android:id="@+id/btn_aa_apk"
-                    style="@style/Widget.MaterialComponents.Button.TextButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/aa_install_apk"
-                    android:textColor="@color/car_accent" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <!-- ── General Settings ──────────────────────────────────────── -->
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="16dp"
-            android:layout_marginBottom="4dp"
-            android:text="@string/settings_section_general"
-            android:textAllCaps="true"
-            android:textColor="@color/car_accent"
-            android:textSize="11sp"
-            android:textStyle="bold"
-            android:letterSpacing="0.1" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="16dp"
-            android:layout_marginBottom="16dp"
-            android:background="@drawable/bg_card"
-            android:orientation="vertical"
-            android:paddingVertical="8dp">
-
-            <include
-                android:id="@+id/set_rail"
-                layout="@layout/item_setting" />
-
-            <include
-                android:id="@+id/set_popups"
-                layout="@layout/item_setting" />
-
-            <include
-                android:id="@+id/set_switcher"
-                layout="@layout/item_setting" />
-
-            <Button
-                android:id="@+id/btn_switcher_apps"
-                style="@style/Widget.MaterialComponents.Button.TextButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:text="@string/setting_switcher_choose"
-                android:textAllCaps="false" />
-
-            <include
-                android:id="@+id/set_android_apps"
-                layout="@layout/item_setting" />
-
-            <Button
-                android:id="@+id/btn_android_apps"
-                style="@style/Widget.MaterialComponents.Button.TextButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:text="@string/setting_android_apps_choose"
-                android:textAllCaps="false" />
-
-            <include
-                android:id="@+id/set_templated"
-                layout="@layout/item_setting" />
-        </LinearLayout>
-
-        <!-- ── UI / Appearance (Mirrored AA Apps) ───────────────────── -->
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="16dp"
-            android:layout_marginBottom="4dp"
-            android:text="@string/settings_section_ui"
-            android:textAllCaps="true"
-            android:textColor="@color/car_accent"
-            android:textSize="11sp"
-            android:textStyle="bold"
-            android:letterSpacing="0.1" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="16dp"
-            android:layout_marginBottom="16dp"
-            android:background="@drawable/bg_card"
-            android:orientation="vertical"
-            android:paddingVertical="8dp">
-
-            <include
-                android:id="@+id/set_oled"
-                layout="@layout/item_setting" />
-
-            <include
-                android:id="@+id/set_tabs_icons_only"
-                layout="@layout/item_setting" />
-
-            <include
-                android:id="@+id/set_tab_position"
-                layout="@layout/item_setting_dropdown" />
-
-            <include
-                android:id="@+id/set_settings_tab"
-                layout="@layout/item_setting" />
-
-            <include
-                android:id="@+id/set_show_app_title"
-                layout="@layout/item_setting" />
-
-            <include
-                android:id="@+id/set_show_az"
-                layout="@layout/item_setting" />
-
-            <include
-                android:id="@+id/set_search_mode"
-                layout="@layout/item_setting_dropdown" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/access_card"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="16dp"
-            android:layout_marginBottom="8dp"
-            android:background="@drawable/bg_card"
-            android:orientation="vertical"
-            android:padding="16dp"
-            android:visibility="gone">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/access_title"
-                android:textColor="@color/car_text"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="@string/access_body"
-                android:textColor="@color/car_text2" />
-
-            <Button
-                android:id="@+id/btn_access"
-                style="@style/Widget.MaterialComponents.Button.TextButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/grant_access" />
-        </LinearLayout>
-
-        <TextView
-            android:id="@+id/empty_text"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center"
-            android:padding="32dp"
-            android:text="@string/no_apps"
-            android:visibility="gone" />
-
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/app_list"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:nestedScrollingEnabled="false" />
-    </LinearLayout>
-</androidx.core.widget.NestedScrollView>
+        android:background="@color/ui_card"
+        app:itemIconTint="@color/ui_nav_item"
+        app:itemTextColor="@color/ui_nav_item"
+        app:labelVisibilityMode="labeled"
+        app:menu="@menu/main_nav" />
+</LinearLayout>

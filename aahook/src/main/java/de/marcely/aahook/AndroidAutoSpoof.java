@@ -84,6 +84,7 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
             // Maps: clear the CAPTURE_VIDEO_OUTPUT wall so our app can host its projected car screen.
             installProjectionPermission(lp);
             installServiceInterception(lp);
+            MapsFullLayout.installWhenHosted(lp.appInfo.sourceDir, lp.classLoader);
         } else {
             installOnGetRootFallback(lp);
         }
@@ -223,8 +224,17 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
     private boolean isOurApp(Object context, int uid) {
         if (uid == ourUidCache) return true;
         if (!(context instanceof android.content.Context)) return false;
+        return isOurUid(((android.content.Context) context).getPackageManager(), uid);
+    }
+
+    /** True if [uid] is our app's; remembers it. */
+    private boolean isOurUid(PackageManager pm, int uid) {
+        if (uid == ourUidCache) return true;
         try {
-            String[] pkgs = ((android.content.Context) context).getPackageManager().getPackagesForUid(uid);
+            String[] pkgs = pm.getPackagesForUid(uid);
+            // Where our getPackagesForUid hook is installed, our name has already been swapped for
+            // gearhead in this result; the hook noted our uid before doing so.
+            if (uid == ourUidCache) return true;
             if (contains(pkgs, OUR_APP)) {
                 ourUidCache = uid;
                 return true;
@@ -487,17 +497,7 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
             if (ourUidCache > 0) ai.uid = ourUidCache;
             return;
         }
-        boolean ours = caller == ourUidCache;
-        if (!ours) {
-            try {
-                ours = contains(pm.getPackagesForUid(caller), OUR_APP);
-            } catch (Throwable ignored) {
-            }
-        }
-        if (ours) {
-            ourUidCache = caller;
-            ai.uid = caller;
-        }
+        if (isOurUid(pm, caller)) ai.uid = caller;
     }
 
     /** Relabels a fabricated PackageInfo/ApplicationInfo (or passes an Integer uid through). */

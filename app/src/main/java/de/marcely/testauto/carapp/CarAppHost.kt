@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.content.res.Configuration
 import android.location.Location
+import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -68,6 +69,8 @@ class CarAppHost(
     private var resumed = false
     private var ready = false
     private var deathsBeforeReady = 0
+    /** An intent that came before the app could take it. */
+    private var waitingIntent: Intent? = null
 
     /** Car display configuration given to the app (size, density, night mode). */
     var configuration: Configuration = Configuration(ctx.resources.configuration)
@@ -87,7 +90,7 @@ class CarAppHost(
         if (bound) return
         val intent = Intent(SERVICE_ACTION).setComponent(component)
         bound = try {
-            ctx.bindService(intent, connection, Context.BIND_AUTO_CREATE or Context.BIND_IMPORTANT)
+            ctx.bindService(intent, connection, BIND_FLAGS)
         } catch (e: SecurityException) {
             false
         }
@@ -101,8 +104,19 @@ class CarAppHost(
         listener.onFailure("${component.packageName} did not start its car screen", false)
     }
 
-    fun stop() {
+    /** An app that throws while checking the handshake never answers it (the calls are one-way). */
+    private val startTimeout = Runnable {
+        stop()
+        listener.onFailure("${component.packageName} did not answer the car connection", false)
+    }
+
+    private fun cancelTimeouts() {
         main.removeCallbacks(connectTimeout)
+        main.removeCallbacks(startTimeout)
+    }
+
+    fun stop() {
+        cancelTimeouts()
         if (ready) {
             call("onAppPause", { a, cb -> a.onAppPause(cb) })
             call("onAppStop", { a, cb -> a.onAppStop(cb) })
@@ -127,6 +141,7 @@ class CarAppHost(
 
     fun newIntent(intent: Intent) {
         if (ready) call("onNewIntent", { a, cb -> a.onNewIntent(intent, cb) })
+        else waitingIntent = intent
     }
 
     /** Back key: the app pops its own screen stack and invalidates. */
@@ -153,6 +168,8 @@ class CarAppHost(
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             main.removeCallbacks(connectTimeout)
             carApp = ICarApp.Stub.asInterface(service)
+            main.removeCallbacks(startTimeout)
+            main.postDelayed(startTimeout, START_TIMEOUT_MS)
             handshake()
         }
 
@@ -203,10 +220,15 @@ class CarAppHost(
         call("onAppCreate", { a, cb -> a.onAppCreate(carHost, intent, configuration, cb) }) {
             call("getManager", { a, cb -> a.getManager("app", cb) }) { result ->
                 appManager = result?.get() as? IAppManager
+                main.removeCallbacks(startTimeout)
                 ready = true
                 deathsBeforeReady = 0
                 call("onAppStart", { a, cb -> a.onAppStart(cb) })
                 if (resumed) call("onAppResume", { a, cb -> a.onAppResume(cb) })
+                waitingIntent?.let {
+                    waitingIntent = null
+                    newIntent(it)
+                }
                 requestTemplate()
             }
         }
@@ -306,20 +328,33 @@ class CarAppHost(
             Log.w(TAG, "$name failed: $trace")
             // Lifecycle calls failing is not fatal; the handshake / create chain is.
             if (name in FATAL_CALLS) {
-                fail(trace.lineSequence().firstOrNull()?.take(300) ?: "$name failed", trace.contains("Unknown host"))
+                // Two ways of saying that it doesn't take us for a car host it trusts.
+                fail(trace.lineSequence().firstOrNull()?.take(300) ?: "$name failed",
+                    trace.contains("Unknown host") || trace.contains("Claimed host package name"))
             }
         }
 
         override fun getInterfaceVersion() = IOnDoneCallback.VERSION
     }
 
-    private fun fail(message: String, unknownHost: Boolean) = main.post { listener.onFailure(message, unknownHost) }
+    private fun fail(message: String, unknownHost: Boolean) = main.post {
+        cancelTimeouts()
+        listener.onFailure(message, unknownHost)
+    }
 
     companion object {
         private const val TAG = "CarAppHost"
         private const val MAX_STARTUP_DEATHS = 2
         private const val CONNECT_TIMEOUT_MS = 8000L
+        private const val START_TIMEOUT_MS = 20_000L
         const val SERVICE_ACTION = "androidx.car.app.CarAppService"
+        /**
+         * As Android Auto binds: the car app, which has no screen of its own, may do what its host
+         * on screen may. Without this, Android 11 and newer refuse it the phone's location, even
+         * where it holds the permission.
+         */
+        private val BIND_FLAGS = Context.BIND_AUTO_CREATE or Context.BIND_IMPORTANT or
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Context.BIND_INCLUDE_CAPABILITIES else 0
         private val FATAL_CALLS = setOf("getAppInfo", "onHandshakeCompleted", "onAppCreate", "getManager")
     }
 }

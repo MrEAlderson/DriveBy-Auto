@@ -16,15 +16,11 @@ import androidx.core.content.ContextCompat
  */
 object Shortcuts {
 
-    fun launchIntent(ctx: Context, app: MediaApp): Intent {
-        // A media app whose own car screen is known not to run here goes to the media library
-        // straight away. By way of a screen that only hands over, the library could keep the
-        // layout of the other orientation on an upright screen, and lie on its side.
-        if (app.carAppCategory == MediaApp.CATEGORY_MEDIA && de.marcely.testauto.carapp.CalFallback.isBroken(ctx, app)) {
-            MediaApp.classicMedia(ctx, app.packageName)?.let { return screenFor(ctx, it) }
-        }
-        return screenFor(ctx, app)
-    }
+    // A media app whose own car screen is known not to run here goes to the media library
+    // straight away ([MediaApp.preferredForm]). By way of a screen that only hands over, the
+    // library could keep the layout of the other orientation on an upright screen, and lie on
+    // its side.
+    fun launchIntent(ctx: Context, app: MediaApp): Intent = screenFor(ctx, MediaApp.preferredForm(ctx, app))
 
     private fun screenFor(ctx: Context, app: MediaApp): Intent = when {
         app.android -> Intent(Intent.ACTION_VIEW, app.uri, ctx, AndroidAppActivity::class.java)
@@ -46,8 +42,27 @@ object Shortcuts {
             Intent(Intent.ACTION_VIEW, app.uri, ctx, CarActivity::class.java)
     }
 
-    fun isPinned(ctx: Context, app: MediaApp): Boolean =
-        manager(ctx).pinnedShortcuts.any { it.id == app.shortcutId && it.isEnabled }
+    /**
+     * The id [app] is pinned under, if it is. A media app keeps the shortcut it was pinned with
+     * when the settings show it in its other form.
+     */
+    private fun pinnedId(ctx: Context, app: MediaApp): String? {
+        val pinned = manager(ctx).pinnedShortcuts
+        return (pinned.firstOrNull { it.id == app.shortcutId }
+            ?: pinned.firstOrNull { standsFor(it.id, app) })?.id
+    }
+
+    /** Whether the shortcut [id] was pinned for [app]'s other form. */
+    private fun standsFor(id: String, app: MediaApp): Boolean = when {
+        app.carAppCategory == MediaApp.CATEGORY_MEDIA -> id == "car:${app.packageName}"
+        !app.isCarApp && !app.messaging && !app.android -> id.startsWith("cal:${app.packageName}/")
+        else -> false
+    }
+
+    fun isPinned(ctx: Context, app: MediaApp): Boolean {
+        val id = pinnedId(ctx, app) ?: return false
+        return manager(ctx).pinnedShortcuts.any { it.id == id && it.isEnabled }
+    }
 
     /** Asks the launcher to pin the shortcut. Returns false if the launcher doesn't support it. */
     fun requestPin(ctx: Context, app: MediaApp): Boolean {
@@ -55,9 +70,10 @@ object Shortcuts {
         val supported = sm.isRequestPinShortcutSupported
         // Building it draws the app's icon: off the main thread.
         ArtLoader.background {
-            val info = build(ctx, app)
-            if (sm.pinnedShortcuts.any { it.id == app.shortcutId }) {
-                sm.enableShortcuts(listOf(app.shortcutId))
+            val id = pinnedId(ctx, app)
+            val info = build(ctx, app, id ?: app.shortcutId)
+            if (id != null) {
+                sm.enableShortcuts(listOf(id))
                 sm.updateShortcuts(listOf(info))
             }
             if (supported) sm.requestPinShortcut(info, null)
@@ -65,22 +81,24 @@ object Shortcuts {
         return supported
     }
 
-    /** Refreshes icons/labels of pinned shortcuts and disables those whose app was uninstalled. */
+    /** Refreshes icons/labels/targets of pinned shortcuts and disables those whose app was uninstalled. */
     fun sync(ctx: Context, installed: List<MediaApp>) {
         val sm = manager(ctx)
         val byId = installed.associateBy { it.shortcutId }
-        val pinned = sm.pinnedShortcuts
-        val gone = pinned.filter { it.id !in byId }.map { it.id }
+        val pinned = sm.pinnedShortcuts.filter { it.id != UniversalApp.SHORTCUT_ID }
+        val found = pinned.associate { p -> p.id to (byId[p.id] ?: installed.firstOrNull { standsFor(p.id, it) }) }
+        val gone = found.filterValues { it == null }.keys.toList()
         if (gone.isNotEmpty()) sm.disableShortcuts(gone, ctx.getString(R.string.shortcut_app_missing))
-        val present = pinned.mapNotNull { byId[it.id] }
+        val present = found.mapNotNull { (id, app) -> app?.let { id to it } }
         if (present.isNotEmpty()) {
-            sm.enableShortcuts(present.map { it.shortcutId })
-            sm.updateShortcuts(present.map { build(ctx, it) })
+            sm.enableShortcuts(present.map { it.first })
+            sm.updateShortcuts(present.map { (id, app) -> build(ctx, app, id) })
         }
+        UniversalApp.refreshShortcut(ctx)
     }
 
-    private fun build(ctx: Context, app: MediaApp): ShortcutInfo {
-        val builder = ShortcutInfo.Builder(ctx, app.shortcutId)
+    private fun build(ctx: Context, app: MediaApp, id: String): ShortcutInfo {
+        val builder = ShortcutInfo.Builder(ctx, id)
             .setShortLabel(ctx.getString(R.string.shortcut_label, app.label))
             .setLongLabel(ctx.getString(R.string.shortcut_label_long, app.label))
             .setIntent(launchIntent(ctx, app))

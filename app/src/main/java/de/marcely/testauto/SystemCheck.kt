@@ -1,0 +1,98 @@
+package de.marcely.testauto
+
+import android.app.Activity
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+/**
+ * What no car screen works without: root, the Vector framework, and the AA Spoof module enabled
+ * in it with this app in its scope. Until all of that is there, car screens stay closed behind
+ * [SetupGateActivity]; only with the real Android Auto chosen may the module be left out. Only
+ * looks, never changes anything.
+ */
+object SystemCheck {
+    private const val CLI = "/data/adb/lspd/cli"
+
+    // The script's own exit codes; any other means that su didn't run it.
+    private const val NOT_ROOT = 40
+    private const val NO_CLI = 41
+    private const val NOT_ENABLED = 42
+    private const val NOT_IN_SCOPE = 43
+
+    enum class State(val title: Int, val body: Int) {
+        OK(0, 0),
+        NO_ROOT(R.string.gate_no_root_title, R.string.gate_no_root),
+        ROOT_DENIED(R.string.gate_denied_title, R.string.gate_denied),
+        NO_VECTOR(R.string.gate_no_vector_title, R.string.gate_no_vector),
+        MODULE_MISSING(R.string.gate_module_missing_title, R.string.gate_module_missing),
+        MODULE_DISABLED(R.string.gate_disabled_title, R.string.gate_disabled),
+        NOT_IN_SCOPE(R.string.gate_scope_title, R.string.gate_scope),
+        NOT_LOADED(R.string.gate_not_loaded_title, R.string.gate_not_loaded),
+    }
+
+    /** What the latest check found, or null before the first one. */
+    @Volatile var last: State? = null
+        private set
+
+    private val main by lazy { Handler(Looper.getMainLooper()) }
+
+    /** Checks off the main thread; [then] runs on it. */
+    fun check(ctx: Context, then: (State) -> Unit) {
+        val app = ctx.applicationContext
+        Thread {
+            val state = checkBlocking(app)
+            last = state
+            main.post { then(state) }
+        }.start()
+    }
+
+    private fun checkBlocking(ctx: Context): State {
+        val module = SpoofModule.PACKAGE
+        val user = android.os.Process.myUid() / 100000
+        val script = "[ \"\$(id -u)\" = 0 ] || exit $NOT_ROOT; " +
+            "[ -x $CLI ] || exit $NO_CLI; " +
+            "mods=\$($CLI modules ls) || exit $NO_CLI; " +
+            "echo \"\$mods\" | awk '\$1==\"$module\" && \$NF==\"enabled\"{f=1} END{exit !f}' || exit $NOT_ENABLED; " +
+            "$CLI scope ls $module | awk '\$1==\"${ctx.packageName}\" && \$2==\"$user\"{f=1} END{exit !f}' " +
+            "|| exit $NOT_IN_SCOPE; exit 0"
+        val code = try {
+            run(script)
+        } catch (_: IOException) {
+            return State.NO_ROOT // there is no su to start
+        }
+        val installed = SpoofModule.state(ctx) != SpoofModule.State.NOT_INSTALLED
+        // With the real Android Auto chosen, doing without the module altogether is allowed.
+        if (!installed && (code == NOT_ENABLED || code == NOT_IN_SCOPE) &&
+            CarRail.Settings.aaMode(ctx) == CarRail.Settings.AaMode.REAL) return State.OK
+        return when (code) {
+            0 -> if (SpoofBridge.moduleLoaded()) State.OK else State.NOT_LOADED
+            NO_CLI -> State.NO_VECTOR
+            NOT_ENABLED -> if (installed) State.MODULE_DISABLED else State.MODULE_MISSING
+            NOT_IN_SCOPE -> if (installed) State.NOT_IN_SCOPE else State.MODULE_MISSING
+            else -> State.ROOT_DENIED
+        }
+    }
+
+    /** The exit code of [script] run as root, or -1 if there was no answer. */
+    private fun run(script: String): Int {
+        val p = ProcessBuilder("su", "-c", script).redirectErrorStream(true).start()
+        return try {
+            // Read aside, so that an unanswered root prompt can't hold this up for good.
+            Thread { try { p.inputStream.bufferedReader().readText() } catch (_: IOException) {} }.start()
+            if (p.waitFor(30, TimeUnit.SECONDS)) p.exitValue() else -1
+        } finally {
+            p.destroy()
+        }
+    }
+
+    /** The button that fixes [state], where this app can do that itself. */
+    fun fix(activity: Activity, state: State): Pair<Int, () -> Unit>? = when (state) {
+        State.MODULE_MISSING -> R.string.spoof_install to { SpoofModule.install(activity) }
+        State.MODULE_DISABLED, State.NOT_IN_SCOPE -> R.string.gate_fix_root to { SpoofModule.activate(activity) }
+        State.NOT_LOADED -> R.string.spoof_restart to { SpoofModule.restartApp(activity) }
+        else -> null
+    }
+}

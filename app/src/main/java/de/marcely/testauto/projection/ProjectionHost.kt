@@ -4,16 +4,20 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.hardware.display.DisplayManager
+import android.os.Build
 import android.os.Binder
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Parcel
 import android.util.Log
+import android.view.Display
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
+import kotlin.math.roundToInt
 
 /**
  * Hosts Google Maps' car UI, which renders through the private `ICarProjection` protocol.
@@ -32,7 +36,8 @@ class ProjectionHost(
     private val listener: Listener,
 ) {
     interface Listener {
-        fun onStatus(text: String)
+        /** Maps was told to start drawing. */
+        fun onStarted()
         fun onError(message: String)
     }
 
@@ -46,13 +51,20 @@ class ProjectionHost(
     private var width = 0
     private var height = 0
     private var densityDpi = 0
+    @Volatile private var night = false
+    private var startIntent = Intent()
 
     // ---- host-side Binder stubs Maps calls back into ----
 
-    /** ICarProjectionCallback: Maps signals readiness/connection state; we just acknowledge. */
+    /**
+     * ICarProjectionCallback: Maps asks for the frame rate; its other calls, which signal
+     * readiness and connection state, we just acknowledge.
+     */
     private val callback = object : Binder() {
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
             reply?.writeNoException()
+            // Left unanswered Maps reads 0, and draws its map at its default of 30.
+            if (code == CarProjection.TX_CALLBACK_GET_FRAME_RATE) reply?.writeInt(displayFrameRate())
             return true
         }
     }
@@ -97,9 +109,15 @@ class ProjectionHost(
         }
     }
 
+    private fun displayFrameRate(): Int = context.getSystemService(DisplayManager::class.java)
+        .getDisplay(Display.DEFAULT_DISPLAY).refreshRate.roundToInt()
+
     // ---- lifecycle ----
 
-    fun start(surface: Surface, width: Int, height: Int, densityDpi: Int) {
+    /** [startIntent] is what Maps' car screen is started with: empty, or a destination. */
+    fun start(surface: Surface, width: Int, height: Int, densityDpi: Int, night: Boolean, startIntent: Intent) {
+        this.startIntent = startIntent
+        this.night = night
         this.surface = surface
         this.width = width
         this.height = height
@@ -115,7 +133,10 @@ class ProjectionHost(
             }
         }
         connection = conn
+        // By the identifier :aahook knows that the host is us and not a real car. Data would not do:
+        // Android 13 blocks intents to another app that don't match the service's intent filter.
         val intent = Intent().setComponent(component)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) intent.identifier = HOST_ID
         val bound = try {
             context.bindService(intent, conn, Context.BIND_AUTO_CREATE)
         } catch (t: Throwable) {
@@ -135,6 +156,7 @@ class ProjectionHost(
         if (!transactProjectionStart(binder, surface)) return
         resume()
         status("projection started")
+        listener.onStarted()
     }
 
     /** onSetup (tx 1): registers our callback and ICar binders. Rejected without the permission. */
@@ -146,8 +168,22 @@ class ProjectionHost(
 
     private fun transactProjectionStart(binder: IBinder, surface: Surface): Boolean =
         transact("onProjectionStart", binder, CarProjection.TX_ON_PROJECTION_START) { data ->
-            CarProjection.writeProjectionStart(data, surface, width, height, densityDpi)
+            CarProjection.writeProjectionStart(data, surface, width, height, densityDpi, night, startIntent)
         }
+
+    /** Switches Maps between its day and night colours. */
+    fun setNight(night: Boolean) {
+        if (night == this.night) return
+        this.night = night
+        // Not connected yet: the projection starts with it.
+        val binder = service ?: return
+        handler.post {
+            val surface = surface ?: return@post
+            transact("onConfigurationChanged", binder, CarProjection.TX_ON_CONFIGURATION_CHANGED) { data ->
+                CarProjection.writeConfigurationChanged(data, surface, width, height, densityDpi, night)
+            }
+        }
+    }
 
     /** onProjectionResume (tx 4): Maps stays stopped after onProjectionStart until this. */
     fun resume() {
@@ -260,7 +296,6 @@ class ProjectionHost(
 
     private fun status(text: String) {
         Log.i(TAG, text)
-        listener.onStatus(text)
     }
 
     private fun error(message: String) {
@@ -270,5 +305,7 @@ class ProjectionHost(
 
     private companion object {
         const val TAG = "ProjectionHost"
+        /** Matches MapsFullLayout in :aahook. */
+        const val HOST_ID = "testauto:projection-host"
     }
 }

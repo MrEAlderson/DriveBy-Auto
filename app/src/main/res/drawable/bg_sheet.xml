@@ -1,6 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Behind a screen that slides over another: the panel's colour. Square, as it is no panel of
-     its own; where the panel's corners are rounded, the screen's frame does that. -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="?attr/carPanelColor" />
-</shape>
+<!-- Behind a screen that slides over another: the panel's colour, as a window with round top
+     corners. A faint line along the top shows where it begins, also where the panel is black and
+     so is what lies under it. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape>
+            <solid android:color="#38FFFFFF" />
+            <corners android:topLeftRadius="@dimen/panel_radius" android:topRightRadius="@dimen/panel_radius" />
+        </shape>
+    </item>
+    <item android:top="1.5dp">
+        <shape>
+            <solid android:color="?attr/carPanelColor" />
+            <corners android:topLeftRadius="@dimen/panel_radius" android:topRightRadius="@dimen/panel_radius" />
+        </shape>
+    </item>
+</layer-list>

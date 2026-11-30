@@ -104,6 +104,10 @@ class CarConversations(
 
     fun stopSpeech() = tts?.stop()
 
+    /** A card [dp] wide, narrower where the screen is. */
+    private fun cardWidth(dp: Int) =
+        if (overlay.width > 0) minOf(px(dp), overlay.width - px(24)) else px(dp)
+
     // ---------------------------------------------------------------- conversation view
 
     fun open(c: Conversation) {
@@ -220,7 +224,7 @@ class CarConversations(
             LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(12) })
         card.addView(row)
 
-        overlay.addView(card, FrameLayout.LayoutParams(px(560), -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = px(12) })
+        overlay.addView(card, FrameLayout.LayoutParams(cardWidth(560), -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = px(12) })
         card.translationY = -160 * d
         card.animate().translationY(0f).setDuration(320).setInterpolator(emphasized).start()
         card.postDelayed({ if (headsUp === card) dismissHeadsUp() }, HEADS_UP_MS)

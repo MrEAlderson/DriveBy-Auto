@@ -40,6 +40,7 @@ class AndroidAppActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         CarRail.Settings.applyTheme(this)
         super.onCreate(savedInstanceState)
+        if (SetupGateActivity.blocks(this)) return
         val resolved = MediaApp.fromIntent(this, intent)
         if (resolved == null || !resolved.android) {
             Toast.makeText(this, R.string.shortcut_app_missing, Toast.LENGTH_LONG).show()
@@ -47,10 +48,10 @@ class AndroidAppActivity : AppCompatActivity() {
             return
         }
         app = resolved
-        setContentView(R.layout.activity_android_app)
+        CarScale.setContentView(this, R.layout.activity_android_app)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root)) { v, insets ->
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById<View>(R.id.root).parent as View) { v, insets ->
             val i = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             // The keyboard of the app on the display opens on this screen: stay above it.
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
@@ -74,6 +75,21 @@ class AndroidAppActivity : AppCompatActivity() {
             }
         })
         openApp()
+        LiveSettings(this) { changed ->
+            // The theme needs a new screen; the rest leaves the app inside running.
+            if (CarRail.Settings.KEY_OLED in changed) recreate()
+            else {
+                rail.onSettingsChanged()
+                bindSwitcher()
+                if (CarRail.Settings.androidAppDensityKey(app.packageName) in changed) display?.let(::applyDensity)
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        // The app inside keeps running: only the banner changes with the switcher.
+        CarSession.takeIntent(this, intent) { bindSwitcher() }
     }
 
     override fun onStart() {
@@ -107,14 +123,22 @@ class AndroidAppActivity : AppCompatActivity() {
     // ---------------------------------------------------------------- banner
 
     private fun bindBanner() {
-        val button = findViewById<FrameLayout>(R.id.btn_app)
+        bindSwitcher()
+        findViewById<ImageView>(R.id.app_icon).setImageDrawable(SkeletonDrawable())
+        bindIdentity()
+    }
+
+    /** The banner's logo and name open the app switcher, while that is on. */
+    private fun bindSwitcher() {
         val title = findViewById<TextView>(R.id.header_title)
-        CarRail.bindAppButton(button, resources.getDimensionPixelSize(R.dimen.app_header_icon)) {
+        CarRail.bindAppButton(findViewById(R.id.btn_app), resources.getDimensionPixelSize(R.dimen.app_header_icon)) {
             rail.showLauncher(mediaOnly = false)
         }
         if (CarRail.Settings.appSwitcher(this)) title.setOnClickListener { rail.showLauncher(mediaOnly = false) }
-        findViewById<ImageView>(R.id.app_icon).setImageDrawable(SkeletonDrawable())
-        bindIdentity()
+        else {
+            title.setOnClickListener(null)
+            title.isClickable = false
+        }
     }
 
     /** The app's current name and icon. */
@@ -144,6 +168,7 @@ class AndroidAppActivity : AppCompatActivity() {
             return
         }
         val view = VirtualDisplayView(this)
+        applyDensity(view)
         view.onFailed = { noRoot ->
             if (display === view) {
                 closeDisplay()
@@ -168,6 +193,10 @@ class AndroidAppActivity : AppCompatActivity() {
         loading.postDelayed(showLoading, SPINNER_DELAY_MS)
         // As a launcher would: an instance the app has running moves here, none is added.
         view.launch(LaunchTarget.Explicit(launch, ownTask = false))
+    }
+
+    private fun applyDensity(view: VirtualDisplayView) {
+        view.densityFor = CarRail.Settings.androidAppDensity(this, app.packageName)::dpi
     }
 
     private fun closeDisplay() {

@@ -6,17 +6,24 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Bundle
 import android.provider.Settings
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.ImageView
+import android.widget.ListView
 import android.widget.RadioGroup
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.PopupMenu
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.view.ViewCompat
@@ -24,6 +31,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.bottomnavigation.BottomNavigationView
+import kotlin.math.roundToInt
 
 /**
  * Lists every Android Auto-capable app; each can be opened, pinned as a launcher shortcut, or
@@ -44,6 +53,23 @@ class MainActivity : AppCompatActivity() {
     private lateinit var switcherApps: View
     private lateinit var androidAppsSetting: View
     private lateinit var androidAppsButton: View
+    private lateinit var nav: BottomNavigationView
+
+    private val pickIcon = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val context = applicationContext
+        storeIcon { UniversalApp.usePicture(context, uri) }
+    }
+
+    /** Runs [store], which saves a new icon for the universal app, off the main thread. */
+    private fun storeIcon(store: () -> Unit) = ArtLoader.background {
+        val stored = try { store(); true } catch (_: Exception) { false }
+        runOnUiThread {
+            if (isDestroyed) return@runOnUiThread
+            if (stored) iconChanged()
+            else Toast.makeText(this, R.string.universal_icon_bad_file, Toast.LENGTH_LONG).show()
+        }
+    }
 
     private val pickApk = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val uri = r.data?.data ?: return@registerForActivityResult
@@ -59,9 +85,12 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main_root)) { v, insets ->
             val i = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            v.setPadding(i.left, 0, i.right, i.bottom)
-            insets
+            v.setPadding(i.left, i.top, i.right, i.bottom)
+            // Taken care of here: the navigation bar must not leave room for them a second time.
+            WindowInsetsCompat.CONSUMED
         }
+        setupPages(savedInstanceState?.getInt(STATE_PAGE) ?: R.id.nav_apps)
+        setupUniversal()
         accessCard = findViewById(R.id.access_card)
         aaCard = findViewById(R.id.aa_card)
         aaBody = findViewById(R.id.aa_body)
@@ -69,11 +98,17 @@ class MainActivity : AppCompatActivity() {
         spoofCard = findViewById(R.id.spoof_card)
         aaModes = findViewById(R.id.aa_modes)
         emptyText = findViewById(R.id.empty_text)
-        switcherApps = findViewById(R.id.btn_switcher_apps)
+        switcherApps = findViewById(R.id.set_switcher_apps)
         androidAppsSetting = findViewById(R.id.set_android_apps)
-        androidAppsButton = findViewById(R.id.btn_android_apps)
+        androidAppsButton = findViewById(R.id.set_android_apps_choose)
+        bindRow(switcherApps, R.drawable.ic_apps, R.string.setting_switcher_choose,
+            R.string.setting_switcher_choose_body)
+        bindRow(androidAppsButton, R.drawable.ic_apps, R.string.setting_android_apps_choose,
+            R.string.setting_android_apps_choose_body)
 
         val s = CarRail.Settings
+
+        setupThemeSetting()
 
         // ── Spoof / real Android Auto ──────────────────────────────────────
         refreshAaMode()
@@ -83,52 +118,57 @@ class MainActivity : AppCompatActivity() {
             if (mode != s.aaMode(this)) {
                 s.setAaMode(this, mode)
                 refreshAaMode()
+                checkSetup()
             }
         }
 
         // ── General settings ───────────────────────────────────────────────
-        setting(R.id.set_rail, R.string.setting_rail_title, R.string.setting_rail_body,
+        setting(R.id.set_rail, R.drawable.ic_car, R.string.setting_rail_title, R.string.setting_rail_body,
             s.showRail(this)) { s.setShowRail(this, it) }
 
-        setting(R.id.set_popups, R.string.setting_popups_title, R.string.setting_popups_body,
+        setting(R.id.set_popups, R.drawable.ic_reply, R.string.setting_popups_title, R.string.setting_popups_body,
             s.messagePopups(this)) { s.setMessagePopups(this, it) }
 
-        setting(R.id.set_switcher, R.string.setting_switcher_title, R.string.setting_switcher_body,
+        setting(R.id.set_switcher, R.drawable.ic_apps, R.string.setting_switcher_title, R.string.setting_switcher_body,
             s.appSwitcher(this)) {
             s.setAppSwitcher(this, it)
             showSwitcherOptions()
         }
 
-        setting(R.id.set_android_apps, R.string.setting_android_apps_title, R.string.setting_android_apps_body,
+        setting(R.id.set_android_apps, R.drawable.ic_library, R.string.setting_android_apps_title, R.string.setting_android_apps_body,
             s.androidAppsEnabled(this)) {
             s.setAndroidAppsEnabled(this, it)
             showSwitcherOptions()
         }
 
-        setting(R.id.set_templated, R.string.setting_templated_title, R.string.setting_templated_body,
+        setting(R.id.set_templated, R.drawable.ic_music_note, R.string.setting_templated_title, R.string.setting_templated_body,
             s.templatedMedia(this)) {
             s.setTemplatedMedia(this, it)
             refresh()
         }
 
         // ── UI / Appearance settings ───────────────────────────────────────
-        setting(R.id.set_oled, R.string.setting_oled_title, R.string.setting_oled_body,
+        setting(R.id.set_oled, R.drawable.ic_ui_dark, R.string.setting_oled_title, R.string.setting_oled_body,
             s.oled(this)) { s.setOled(this, it) }
 
-        setting(R.id.set_tabs_icons_only, R.string.setting_tabs_icons_only_title,
+        setting(R.id.set_tabs_icons_only, R.drawable.ic_ui_tabs, R.string.setting_tabs_icons_only_title,
             R.string.setting_tabs_icons_only_body, s.tabsIconsOnly(this)) { s.setTabsIconsOnly(this, it) }
 
-        setting(R.id.set_settings_tab, R.string.setting_settings_tab_title,
+        setting(R.id.set_settings_tab, R.drawable.ic_settings, R.string.setting_settings_tab_title,
             R.string.setting_settings_tab_body, s.showSettingsTab(this)) { s.setShowSettingsTab(this, it) }
 
-        setting(R.id.set_show_app_title, R.string.setting_show_app_title_title,
+        setting(R.id.set_show_app_title, R.drawable.ic_ui_title, R.string.setting_show_app_title_title,
             R.string.setting_show_app_title_body, s.showAppTitle(this)) { s.setShowAppTitle(this, it) }
 
-        setting(R.id.set_show_az, R.string.setting_show_az_title, R.string.setting_show_az_body,
+        setting(R.id.set_show_az, R.drawable.ic_search, R.string.setting_show_az_title, R.string.setting_show_az_body,
             s.showAzButton(this)) { s.setShowAzButton(this, it) }
 
+        setupNavigationAppSetting()
         setupSearchModeSetting()
         setupTabPositionSetting()
+
+        // ── Media player ───────────────────────────────────────────────────
+        setupQuickButtonsRow()
 
         // ── Other UI ───────────────────────────────────────────────────────
         showSwitcherOptions()
@@ -148,10 +188,9 @@ class MainActivity : AppCompatActivity() {
 
     // ── Toggle setting helper ──────────────────────────────────────────────
 
-    private fun setting(id: Int, title: Int, body: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
+    private fun setting(id: Int, icon: Int, title: Int, body: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
         val row = findViewById<View>(id)
-        row.findViewById<TextView>(R.id.setting_title).setText(title)
-        row.findViewById<TextView>(R.id.setting_body).setText(body)
+        bindRow(row, icon, title, body)
         val sw = row.findViewById<SwitchCompat>(R.id.setting_switch)
         // All rows share this id: Android's view state would give every switch the same position
         // after a rotation, and the listener would then save that. The preferences are the state.
@@ -161,12 +200,49 @@ class MainActivity : AppCompatActivity() {
         row.setOnClickListener { sw.toggle() }
     }
 
+    // ── Standard navigation app ────────────────────────────────────────────
+
+    private fun setupNavigationAppSetting() {
+        val row = findViewById<View>(R.id.set_navigation_app)
+        bindRow(row, R.drawable.ic_car, R.string.setting_navigation_app_title, R.string.setting_navigation_app_body)
+        row.setOnClickListener { chooseNavigationApp() }
+    }
+
+    private fun refreshNavigationAppRow() {
+        findViewById<View>(R.id.set_navigation_app).findViewById<TextView>(R.id.setting_value).text =
+            Navigation.standard(this, apps)?.label ?: getString(R.string.navigation_app_ask)
+    }
+
+    /** The navigation apps with their icons, and leaving it to the car screen to ask. */
+    private fun chooseNavigationApp() {
+        val choices: List<MediaApp?> = listOf(null) + Navigation.apps(this)
+        val size = (40 * resources.displayMetrics.density).toInt()
+        val list = object : ArrayAdapter<MediaApp?>(this, R.layout.item_pick_app, R.id.pick_label, choices) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val row = convertView ?: layoutInflater.inflate(R.layout.item_pick_app, parent, false)
+                val app = choices[position]
+                row.findViewById<TextView>(R.id.pick_label).text = app?.label ?: getString(R.string.navigation_app_ask)
+                val icon = row.findViewById<ImageView>(R.id.pick_icon)
+                icon.visibility = if (app == null) View.INVISIBLE else View.VISIBLE
+                if (app != null) ArtLoader.appIcon(icon, app.packageName, size)
+                return row
+            }
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.setting_navigation_app_title)
+            .setAdapter(list) { _, i ->
+                CarRail.Settings.setNavigationApp(this, choices[i]?.packageName)
+                refreshNavigationAppRow()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
     // ── Search mode dropdown ───────────────────────────────────────────────
 
     private fun setupSearchModeSetting() {
         val row = findViewById<View>(R.id.set_search_mode)
-        row.findViewById<TextView>(R.id.setting_title).setText(R.string.setting_search_mode_title)
-        row.findViewById<TextView>(R.id.setting_body).setText(R.string.setting_search_mode_body)
+        bindRow(row, R.drawable.ic_search, R.string.setting_search_mode_title, R.string.setting_search_mode_body)
         bindSearchModeValue(row)
         row.setOnClickListener { showSearchModeDialog(row) }
     }
@@ -203,8 +279,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupTabPositionSetting() {
         val row = findViewById<View>(R.id.set_tab_position)
-        row.findViewById<TextView>(R.id.setting_title).setText(R.string.setting_tab_position_title)
-        row.findViewById<TextView>(R.id.setting_body).setText(R.string.setting_tab_position_body)
+        bindRow(row, R.drawable.ic_ui_tabs, R.string.setting_tab_position_title, R.string.setting_tab_position_body)
         bindTabPositionValue(row)
         row.setOnClickListener {
             val positions = CarRail.Settings.TabPosition.entries.toTypedArray()
@@ -229,6 +304,51 @@ class MainActivity : AppCompatActivity() {
         CarRail.Settings.TabPosition.TOP -> R.string.setting_tab_position_top
     }
 
+    // ── Theme dropdown ─────────────────────────────────────────────────────
+
+    private fun setupThemeSetting() {
+        val row = findViewById<View>(R.id.set_theme)
+        bindRow(row, R.drawable.ic_ui_dark, R.string.setting_theme_title)
+        row.findViewById<TextView>(R.id.setting_value).setText(label(CarRail.Settings.appTheme(this)))
+        row.setOnClickListener {
+            val themes = CarRail.Settings.AppTheme.entries.toTypedArray()
+            AlertDialog.Builder(this)
+                .setTitle(R.string.setting_theme_title)
+                .setSingleChoiceItems(themes.map { getString(label(it)) }.toTypedArray(),
+                    CarRail.Settings.appTheme(this).ordinal) { dialog, which ->
+                    dialog.dismiss()
+                    row.findViewById<TextView>(R.id.setting_value).setText(label(themes[which]))
+                    // Where the colours change, the screen is built again.
+                    CarRail.Settings.setAppTheme(this, themes[which])
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+        }
+    }
+
+    private fun label(theme: CarRail.Settings.AppTheme) = when (theme) {
+        CarRail.Settings.AppTheme.SYSTEM -> R.string.setting_theme_system
+        CarRail.Settings.AppTheme.LIGHT -> R.string.setting_theme_light
+        CarRail.Settings.AppTheme.DARK -> R.string.setting_theme_dark
+    }
+
+    // ── Quick buttons ──────────────────────────────────────────────────────
+
+    private fun setupQuickButtonsRow() {
+        val row = findViewById<View>(R.id.set_quick_buttons)
+        bindRow(row, R.drawable.ic_music_note, R.string.quick_title, R.string.quick_row_body)
+        // It leads to a screen of its own, not to a list to choose from.
+        row.findViewById<TextView>(R.id.setting_value)
+            .setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_chevron, 0)
+        row.setOnClickListener { startActivity(Intent(this, QuickButtonsActivity::class.java)) }
+    }
+
+    private fun refreshQuickButtonsRow() {
+        val changed = QuickButtons.changedApps(this).size
+        findViewById<View>(R.id.set_quick_buttons).findViewById<TextView>(R.id.setting_value).text =
+            if (changed == 0) getString(R.string.quick_row_none) else getString(R.string.quick_row_changed, changed)
+    }
+
     // ── App switcher multi-select ──────────────────────────────────────────
 
     /** Multi-select of the apps the in-car switcher lists. */
@@ -242,6 +362,7 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 val ids = all.filterIndexed { i, _ -> checked[i] }.map { it.shortcutId }.toSet()
                 CarRail.Settings.setSwitcherApps(this, if (ids.size == all.size) null else ids)
+                showSwitcherOptions()
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
@@ -253,21 +374,251 @@ class MainActivity : AppCompatActivity() {
         switcherApps.isVisible = switcher
         androidAppsSetting.isVisible = switcher
         androidAppsButton.isVisible = switcher && CarRail.Settings.androidAppsEnabled(this)
+        val listed = CarRail.Settings.switcherApps(this)
+        switcherApps.findViewById<TextView>(R.id.setting_value).text =
+            if (listed == null) getString(R.string.switcher_all_apps) else chosen(listed.size)
+        androidAppsButton.findViewById<TextView>(R.id.setting_value).text =
+            chosen(CarRail.Settings.androidApps(this).size)
     }
 
-    /** Multi-select of the Android apps to add to the switcher. */
+    private fun chosen(count: Int) =
+        if (count == 0) getString(R.string.chosen_none) else getString(R.string.chosen_count, count)
+
+    private fun bindRow(row: View, icon: Int, title: Int, body: Int? = null) {
+        val picture = row.findViewById<ImageView>(R.id.setting_icon)
+        picture.setImageResource(icon)
+        picture.isVisible = resources.getBoolean(R.bool.ui_setting_icons)
+        val titleView = row.findViewById<TextView>(R.id.setting_title)
+        titleView.setText(title)
+        val bodyView = row.findViewById<TextView>(R.id.setting_body)
+        bodyView.isVisible = body != null
+        body?.let(bodyView::setText)
+        // Without the icon, the text starts at the row's edge.
+        if (!picture.isVisible) ((titleView.parent as View).layoutParams as ViewGroup.MarginLayoutParams).marginStart = 0
+    }
+
+    // ── Pages ──────────────────────────────────────────────────────────────
+
+    private fun setupPages(selected: Int) {
+        nav = findViewById(R.id.nav)
+        nav.setOnItemSelectedListener {
+            showPage(it.itemId)
+            true
+        }
+        nav.selectedItemId = selected
+        showPage(selected)
+        // On wide screens (tablets, phones held across) the cards keep a readable width.
+        val widest = (680 * resources.displayMetrics.density).toInt()
+        val least = resources.getDimensionPixelSize(R.dimen.ui_page_side)
+        for (id in intArrayOf(R.id.page_apps_content, R.id.page_settings_content)) {
+            findViewById<View>(id).addOnLayoutChangeListener { v, left, _, right, _, _, _, _, _ ->
+                val side = maxOf(least, (right - left - widest) / 2)
+                if (v.paddingLeft != side) v.post { v.setPadding(side, v.paddingTop, side, v.paddingBottom) }
+            }
+        }
+    }
+
+    private fun showPage(id: Int) {
+        val settings = id == R.id.nav_settings
+        findViewById<View>(R.id.page_apps).isVisible = !settings
+        findViewById<View>(R.id.page_settings).isVisible = settings
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt(STATE_PAGE, nav.selectedItemId)
+    }
+
+    // ── Universal app ──────────────────────────────────────────────────────
+
+    private fun setupUniversal() {
+        findViewById<View>(R.id.btn_universal_open).setOnClickListener { if (mayOpenCarApps()) startActivity(UniversalApp.openIntent(this)) }
+        findViewById<View>(R.id.universal_icon).setOnClickListener { chooseUniversalIcon() }
+        findViewById<View>(R.id.btn_universal_more).setOnClickListener { showUniversalMenu(it) }
+    }
+
+    private fun refreshUniversal() {
+        findViewById<ImageView>(R.id.universal_icon).setImageBitmap(UniversalApp.icon(this))
+    }
+
+    private fun showUniversalMenu(anchor: View) {
+        val installed = UniversalApp.isInstalled(this)
+        showMenu(anchor,
+            R.string.universal_change_icon to { chooseUniversalIcon() },
+            (if (UniversalApp.isPinned(this)) R.string.update_home else R.string.add_home) to {
+                if (!UniversalApp.requestPin(this)) {
+                    Toast.makeText(this, R.string.pin_unsupported, Toast.LENGTH_LONG).show()
+                }
+            },
+            (if (installed) R.string.uninstall_app else R.string.install_app) to {
+                if (installed) UniversalApp.uninstall(this) else UniversalApp.install(this)
+            },
+        )
+    }
+
+    private fun showMenu(anchor: View, vararg actions: Pair<Int, () -> Unit>) {
+        val menu = PopupMenu(this, anchor, Gravity.END)
+        actions.forEachIndexed { i, action -> menu.menu.add(0, i, i, action.first) }
+        menu.setOnMenuItemClickListener {
+            actions[it.itemId].second()
+            true
+        }
+        menu.show()
+    }
+
+    private fun chooseUniversalIcon() {
+        val options = mutableListOf<Pair<Int, () -> Unit>>(
+            R.string.universal_icon_from_app to { chooseIconApp() },
+            R.string.universal_icon_from_file to { pickIcon.launch(arrayOf("image/*")) },
+        )
+        if (UniversalApp.hasCustomIcon(this)) options += R.string.universal_icon_default to {
+            UniversalApp.resetIcon(this)
+            iconChanged()
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.universal_change_icon)
+            .setItems(options.map { getString(it.first) }.toTypedArray()) { _, i -> options[i].second() }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** Every app on the phone with its icon, to take one over. */
+    private fun chooseIconApp() {
+        val all = MediaApp.launchableApps(this)
+        val size = (40 * resources.displayMetrics.density).toInt()
+        val list = object : ArrayAdapter<MediaApp>(this, R.layout.item_pick_app, R.id.pick_label, all) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val row = convertView ?: layoutInflater.inflate(R.layout.item_pick_app, parent, false)
+                val app = all[position]
+                row.findViewById<TextView>(R.id.pick_label).text = app.label
+                ArtLoader.appIcon(row.findViewById<ImageView>(R.id.pick_icon), app.packageName, size)
+                return row
+            }
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.universal_icon_from_app)
+            .setAdapter(list) { _, i ->
+                AppIdentity.icon(this, all[i].packageName)?.let {
+                    val picture = UniversalApp.render(it)
+                    val context = applicationContext
+                    storeIcon { UniversalApp.save(context, picture) }
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** The home screen shortcut and the installed app follow at once. */
+    private fun iconChanged() {
+        refreshUniversal()
+        UniversalApp.applyIcon(this)
+    }
+
+    /** Multi-select of the Android apps to add to the switcher, each with its dpi. */
     private fun chooseAndroidApps() {
         val all = MediaApp.launchableApps(this)
         val current = CarRail.Settings.androidApps(this)
         val checked = BooleanArray(all.size) { all[it].packageName in current }
+        val densities = Array(all.size) { CarRail.Settings.androidAppDensity(this, all[it].packageName) }
+        val size = (36 * resources.displayMetrics.density).toInt()
+        val list = ListView(this).apply { divider = null }
+        list.adapter = object : ArrayAdapter<MediaApp>(this, R.layout.item_android_app, R.id.pick_label, all) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val row = convertView ?: layoutInflater.inflate(R.layout.item_android_app, parent, false)
+                val app = all[position]
+                row.findViewById<TextView>(R.id.pick_label).text = app.label
+                ArtLoader.appIcon(row.findViewById<ImageView>(R.id.pick_icon), app.packageName, size)
+                row.findViewById<CheckBox>(R.id.pick_check).isChecked = checked[position]
+                val button = row.findViewById<Button>(R.id.pick_dpi)
+                // Only an added app has a dpi to choose.
+                button.isVisible = checked[position]
+                button.text = densities[position].label(context)
+                button.contentDescription = getString(R.string.app_dpi_button, app.label, button.text)
+                button.setOnClickListener {
+                    chooseDensity(app, densities[position]) {
+                        densities[position] = it
+                        notifyDataSetChanged()
+                    }
+                }
+                // The row tells screen readers whether its app is added.
+                row.stateDescriptionCompat(checked[position])
+                return row
+            }
+        }
+        list.setOnItemClickListener { _, _, i, _ ->
+            checked[i] = !checked[i]
+            (list.adapter as ArrayAdapter<*>).notifyDataSetChanged()
+        }
         AlertDialog.Builder(this)
             .setTitle(R.string.setting_android_apps_dialog)
-            .setMultiChoiceItems(all.map { it.label }.toTypedArray(), checked) { _, i, on -> checked[i] = on }
+            .setView(list)
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 CarRail.Settings.setAndroidApps(this, all.filterIndexed { i, _ -> checked[i] }.map { it.packageName }.toSet())
+                all.forEachIndexed { i, app -> CarRail.Settings.setAndroidAppDensity(this, app.packageName, densities[i]) }
+                showSwitcherOptions()
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
+    }
+
+    private fun View.stateDescriptionCompat(checked: Boolean) = ViewCompat.setStateDescription(this,
+        getString(if (checked) R.string.state_added else R.string.state_not_added))
+
+    /** One app's dpi: a multiple of the car screen's, or a fixed value. */
+    private fun chooseDensity(app: MediaApp, current: AppDensity, onChosen: (AppDensity) -> Unit) {
+        val view = layoutInflater.inflate(R.layout.dialog_app_dpi, null)
+        val modes = view.findViewById<RadioGroup>(R.id.dpi_modes)
+        val multiplierBox = view.findViewById<View>(R.id.dpi_multiplier_box)
+        val slider = view.findViewById<SeekBar>(R.id.dpi_multiplier)
+        val sliderValue = view.findViewById<TextView>(R.id.dpi_multiplier_value)
+        val input = view.findViewById<EditText>(R.id.dpi_fixed)
+
+        fun factor() = AppDensity.MIN_FACTOR + slider.progress * DENSITY_STEP
+        slider.max = ((AppDensity.MAX_FACTOR - AppDensity.MIN_FACTOR) / DENSITY_STEP).roundToInt()
+        slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                sliderValue.text = AppDensity.multiplierLabel(factor())
+            }
+            override fun onStartTrackingTouch(bar: SeekBar) {}
+            override fun onStopTrackingTouch(bar: SeekBar) {}
+        })
+        val startFactor = (current as? AppDensity.Multiplier)?.factor ?: 1f
+        slider.progress = ((startFactor - AppDensity.MIN_FACTOR) / DENSITY_STEP).roundToInt()
+        sliderValue.text = AppDensity.multiplierLabel(factor())
+
+        input.hint = getString(R.string.app_dpi_range, AppDensity.MIN_DPI, AppDensity.MAX_DPI)
+        // The phone's own density is a sensible start for a fixed one.
+        input.setText(((current as? AppDensity.Fixed)?.value ?: resources.displayMetrics.densityDpi).toString())
+
+        fun showMode() {
+            val fixed = modes.checkedRadioButtonId == R.id.dpi_mode_fixed
+            multiplierBox.isVisible = !fixed
+            input.isVisible = fixed
+        }
+        modes.check(if (current is AppDensity.Fixed) R.id.dpi_mode_fixed else R.id.dpi_mode_multiplier)
+        modes.setOnCheckedChangeListener { _, _ -> showMode() }
+        showMode()
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(getString(R.string.app_dpi_title, app.label))
+            .setView(view)
+            .setPositiveButton(android.R.string.ok, null)
+            .setNeutralButton(R.string.app_dpi_reset) { _, _ -> onChosen(AppDensity.DEFAULT) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+        // Set after showing: an invalid value must keep the dialog open.
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val chosen = if (modes.checkedRadioButtonId == R.id.dpi_mode_fixed) {
+                val dpi = input.text.toString().toIntOrNull()
+                if (dpi == null || dpi !in AppDensity.MIN_DPI..AppDensity.MAX_DPI) {
+                    input.error = getString(R.string.app_dpi_invalid, AppDensity.MIN_DPI, AppDensity.MAX_DPI)
+                    return@setOnClickListener
+                }
+                AppDensity.Fixed(dpi)
+            } else AppDensity.Multiplier(factor())
+            onChosen(chosen)
+            dialog.dismiss()
+        }
     }
 
     // ── Lifecycle ──────────────────────────────────────────────────────────
@@ -288,6 +639,13 @@ class MainActivity : AppCompatActivity() {
         super.onStop()
     }
 
+    /** Also on the way back from the root manager, Vector or an installer. */
+    override fun onResume() {
+        super.onResume()
+        refreshNavigationAppRow()
+        checkSetup()
+    }
+
     private fun refresh() {
         apps = MediaApp.discover(this)
         val installed = apps
@@ -298,6 +656,9 @@ class MainActivity : AppCompatActivity() {
         val granted = NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
         accessCard.isVisible = !granted
         refreshAaMode()
+        refreshUniversal()
+        refreshQuickButtonsRow()
+        refreshNavigationAppRow()
     }
 
     // ── Spoof / real Android Auto ──────────────────────────────────────────
@@ -317,42 +678,81 @@ class MainActivity : AppCompatActivity() {
         aaStatus.text = if (real) getString(R.string.aa_installed_version, AndroidAutoInstaller.installedVersion(this))
             else getString(R.string.spoof_ready, SpoofModule.installedVersion(this))
 
-        // The real Android Auto doesn't require the module, but an installed one must fit this app.
-        spoofCard.isVisible = if (real) module == SpoofModule.State.OUTDATED else module != SpoofModule.State.READY
-        val restart = findViewById<Button>(R.id.btn_spoof_restart)
-        restart.isVisible = module == SpoofModule.State.INACTIVE
-        restart.setOnClickListener { SpoofModule.restartApp(this) }
-        when (module) {
-            SpoofModule.State.NOT_INSTALLED -> bindSpoofCard(R.string.spoof_missing_title,
-                getString(R.string.spoof_missing), R.string.spoof_install) { SpoofModule.install(this) }
-            SpoofModule.State.OUTDATED -> bindSpoofCard(R.string.spoof_outdated_title,
-                getString(R.string.spoof_outdated, SpoofModule.installedVersion(this), SpoofModule.appVersion(this)),
-                R.string.spoof_update) { SpoofModule.install(this) }
-            SpoofModule.State.INACTIVE -> bindSpoofCard(R.string.spoof_inactive_title,
-                getString(R.string.spoof_inactive), R.string.spoof_activate) { SpoofModule.activate(this) }
-            SpoofModule.State.READY -> {}
+        // A module that is missing or inactive is the setup warning's business.
+        val outdated = module == SpoofModule.State.OUTDATED
+        spoofCard.isVisible = outdated && SystemCheck.last == SystemCheck.State.OK
+        if (outdated) {
+            findViewById<TextView>(R.id.spoof_title).setText(R.string.spoof_outdated_title)
+            findViewById<TextView>(R.id.spoof_body).text = getString(R.string.spoof_outdated,
+                SpoofModule.installedVersion(this), SpoofModule.appVersion(this))
+            findViewById<Button>(R.id.btn_spoof_action).apply {
+                setText(R.string.spoof_update)
+                setOnClickListener { SpoofModule.install(this@MainActivity) }
+            }
         }
     }
 
-    private fun bindSpoofCard(title: Int, body: String, action: Int, onAction: () -> Unit) {
-        findViewById<TextView>(R.id.spoof_title).setText(title)
-        findViewById<TextView>(R.id.spoof_body).text = body
-        findViewById<Button>(R.id.btn_spoof_action).apply {
-            setText(action)
-            setOnClickListener { onAction() }
+    // ── Root and Vector ────────────────────────────────────────────────────
+
+    private fun checkSetup() = SystemCheck.check(this) { if (!isDestroyed) showSetup(it) }
+
+    /** Warns of what is missing; until it is there, the car apps can't be opened. */
+    private fun showSetup(state: SystemCheck.State) {
+        val ok = state == SystemCheck.State.OK
+        findViewById<View>(R.id.setup_card).isVisible = !ok
+        findViewById<View>(R.id.app_list).alpha = if (ok) 1f else 0.4f
+        refreshAaMode()
+        if (ok) return
+        findViewById<TextView>(R.id.setup_title).setText(state.title)
+        findViewById<TextView>(R.id.setup_body).setText(state.body)
+        val fix = SystemCheck.fix(this, state)
+        findViewById<Button>(R.id.btn_setup_fix).apply {
+            isVisible = fix != null
+            if (fix != null) {
+                setText(fix.first)
+                setOnClickListener { fix.second() }
+            }
         }
+        findViewById<Button>(R.id.btn_setup_check).setOnClickListener { checkSetup() }
+    }
+
+    /** False, pointing at the warning, while the setup doesn't pass. */
+    private fun mayOpenCarApps(): Boolean {
+        val state = SystemCheck.last
+        if (state == null || state == SystemCheck.State.OK) return true
+        Toast.makeText(this, state.title, Toast.LENGTH_SHORT).show()
+        findViewById<androidx.core.widget.NestedScrollView>(R.id.page_apps).smoothScrollTo(0, 0)
+        return false
+    }
+
+    private companion object {
+        const val STATE_PAGE = "page"
+        const val DENSITY_STEP = 0.05f
     }
 
     // ── App list ───────────────────────────────────────────────────────────
+
+    private fun showAppMenu(anchor: View, app: MediaApp) {
+        val installed = CarAppPackages.isInstalled(this, app)
+        showMenu(anchor,
+            R.string.open to { if (mayOpenCarApps()) startActivity(Shortcuts.launchIntent(this, app)) },
+            (if (Shortcuts.isPinned(this, app)) R.string.update_home else R.string.add_home) to {
+                if (!Shortcuts.requestPin(this, app)) {
+                    Toast.makeText(this, R.string.pin_unsupported, Toast.LENGTH_LONG).show()
+                }
+            },
+            (if (installed) R.string.uninstall_app else R.string.install_app) to {
+                if (installed) CarAppPackages.uninstall(this, app) else CarAppPackages.install(this, app)
+            },
+        )
+    }
 
     private inner class AppAdapter : RecyclerView.Adapter<AppAdapter.Holder>() {
         inner class Holder(v: View) : RecyclerView.ViewHolder(v) {
             val icon: ImageView = v.findViewById(R.id.app_icon)
             val label: TextView = v.findViewById(R.id.app_label)
             val pkg: TextView = v.findViewById(R.id.app_package)
-            val open: Button = v.findViewById(R.id.btn_open)
-            val pin: Button = v.findViewById(R.id.btn_pin)
-            val install: Button = v.findViewById(R.id.btn_install)
+            val more: View = v.findViewById(R.id.btn_more)
         }
 
         override fun getItemCount() = apps.size
@@ -373,21 +773,8 @@ class MainActivity : AppCompatActivity() {
                 app.isNav      -> ctx.getString(R.string.nav_subtitle)
                 else           -> app.packageName
             }
-            val pinned = Shortcuts.isPinned(ctx, app)
-            h.pin.setText(if (pinned) R.string.update_home else R.string.add_home)
-            h.open.setOnClickListener { startActivity(Shortcuts.launchIntent(ctx, app)) }
-            h.pin.setOnClickListener {
-                if (!Shortcuts.requestPin(ctx, app)) {
-                    Toast.makeText(ctx, R.string.pin_unsupported, Toast.LENGTH_LONG).show()
-                }
-                notifyItemChanged(h.bindingAdapterPosition)
-            }
-            val installed = CarAppPackages.isInstalled(ctx, app)
-            h.install.setText(if (installed) R.string.uninstall_app else R.string.install_app)
-            h.install.setOnClickListener {
-                if (installed) CarAppPackages.uninstall(this@MainActivity, app)
-                else CarAppPackages.install(this@MainActivity, app)
-            }
+            h.itemView.setOnClickListener { if (mayOpenCarApps()) startActivity(Shortcuts.launchIntent(ctx, app)) }
+            h.more.setOnClickListener { showAppMenu(it, app) }
         }
     }
 }

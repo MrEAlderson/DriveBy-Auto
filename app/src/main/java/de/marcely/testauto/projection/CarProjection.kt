@@ -3,6 +3,8 @@ package de.marcely.testauto.projection
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Rect
 import android.os.Parcel
 import android.view.Surface
@@ -62,18 +64,42 @@ internal object CarProjection {
     }
 
     /**
-     * `onProjectionStart` (tx 26): display id, region id, a present-flagged [DrawingSpec] carrying
-     * the render [surface], then the trailing present flags the modern signature expects.
+     * `onProjectionStart` (tx 26): display id, region id, then, each behind a present flag, a
+     * [DrawingSpec] carrying the render [surface], an Intent, a Configuration and an extras Bundle.
      */
-    fun writeProjectionStart(data: Parcel, surface: Surface, width: Int, height: Int, densityDpi: Int) {
+    fun writeProjectionStart(
+        data: Parcel, surface: Surface, width: Int, height: Int, densityDpi: Int, night: Boolean, intent: Intent,
+    ) {
         data.writeInterfaceToken(PROJECTION)
         data.writeInt(DISPLAY_ID)
         data.writeInt(REGION_ID)
         data.writeInt(1) // DrawingSpec present
         writeDrawingSpec(data, surface, width, height, densityDpi)
-        data.writeInt(1) // Intent present (empty)
-        data.writeInt(1) // Configuration present (empty)
-        data.writeInt(1) // extras Bundle present (empty)
+        data.writeInt(1) // Intent present
+        intent.writeToParcel(data, 0)
+        writeConfiguration(data, night)
+        data.writeInt(0) // no extras Bundle
+    }
+
+    /** `onConfigurationChanged` (tx 6): display id, what changed, [DrawingSpec], Configuration. */
+    fun writeConfigurationChanged(
+        data: Parcel, surface: Surface, width: Int, height: Int, densityDpi: Int, night: Boolean,
+    ) {
+        data.writeInterfaceToken(PROJECTION)
+        data.writeInt(DISPLAY_ID)
+        data.writeInt(ActivityInfo.CONFIG_UI_MODE)
+        data.writeInt(1) // DrawingSpec present: Maps takes it over, so it has to be the whole one
+        writeDrawingSpec(data, surface, width, height, densityDpi)
+        writeConfiguration(data, night)
+    }
+
+    /** Of the head unit's Configuration, Maps takes whether it is night. */
+    private fun writeConfiguration(data: Parcel, night: Boolean) {
+        data.writeInt(1) // present
+        Configuration().apply {
+            uiMode = Configuration.UI_MODE_TYPE_CAR or
+                if (night) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+        }.writeToParcel(data, 0)
     }
 
     /**
@@ -132,6 +158,11 @@ internal object CarProjection {
         }
         SafeParcel.end(p, start)
     }
+
+    const val TX_ON_CONFIGURATION_CHANGED = 6
+
+    /** `ICarProjectionCallback`: the frame rate the head unit wants the car screen drawn at. */
+    const val TX_CALLBACK_GET_FRAME_RATE = 24
 
     private const val FIELD_HAS_TOUCHSCREEN = 2
     private const val FIELD_TOUCHSCREEN_TYPE = 7

@@ -4,8 +4,13 @@
 
     <!-- Artwork from media apps is often served over HTTPS. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Where the phone is, for the map behind car apps' place lists. Asked for when one is shown. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- Installing the AA Spoof module, and Android Auto from an APK the user picks (only if Google-signed). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Updating the car apps this app installed (a new icon for the universal one) without asking again. -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- Uninstalling the car apps this app generated ("Install as app"). -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <!-- Package visibility to discover all Android Auto-capable apps on the device. -->
@@ -53,18 +58,27 @@
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:resizeableActivity="true"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.TestAuto">
 
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:theme="@style/Theme.TestAuto.Main">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".QuickButtonsActivity"
+            android:exported="false"
+            android:label="@string/quick_title"
+            android:parentActivityName=".MainActivity"
+            android:theme="@style/Theme.TestAuto.Main" />
 
         <!--
             One activity serves every media app. documentLaunchMode gives each app (distinct intent
@@ -72,7 +86,7 @@
         -->
         <activity
             android:name=".CarActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|touchscreen|colorMode|uiMode|density"
             android:documentLaunchMode="intoExisting"
             android:excludeFromRecents="false"
             android:exported="false"
@@ -82,10 +96,17 @@
             android:theme="@style/Theme.TestAuto.Car"
             android:windowSoftInputMode="adjustNothing" />
 
+        <!-- In a car screen's place while root or the Vector setup is missing (see SystemCheck). -->
+        <activity
+            android:name=".SetupGateActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|touchscreen|colorMode|uiMode|density"
+            android:exported="false"
+            android:theme="@style/Theme.TestAuto.Car" />
+
         <!-- An ordinary Android app on a virtual display, below the car's banner. -->
         <activity
             android:name=".AndroidAppActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|touchscreen|colorMode|uiMode|density"
             android:documentLaunchMode="intoExisting"
             android:exported="false"
             android:launchMode="standard"
@@ -96,7 +117,7 @@
         <!-- Hosts Car App Library apps (messaging, navigation, POI, IoT, weather, settings…). -->
         <activity
             android:name=".carapp.CarAppActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|touchscreen|colorMode|uiMode|density"
             android:documentLaunchMode="intoExisting"
             android:exported="false"
             android:launchMode="standard"
@@ -107,7 +128,7 @@
         <!-- Messengers supported through their notifications (MessagingStyle). -->
         <activity
             android:name=".messaging.MessagingActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|touchscreen|colorMode|uiMode|density"
             android:documentLaunchMode="intoExisting"
             android:exported="false"
             android:launchMode="standard"
@@ -118,7 +139,7 @@
         <!-- Hosts Google Maps' real Android Auto projected screen; follows the screen (landscape or portrait car display). -->
         <activity
             android:name=".projection.CarProjectionActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|touchscreen|colorMode|uiMode|density"
             android:documentLaunchMode="intoExisting"
             android:exported="false"
             android:launchMode="standard"

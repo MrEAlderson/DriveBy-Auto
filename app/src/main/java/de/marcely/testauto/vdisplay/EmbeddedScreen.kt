@@ -7,6 +7,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.AccelerateInterpolator
 import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageButton
@@ -96,14 +97,28 @@ class EmbeddedScreen(private val host: FrameLayout) {
             outlineProvider = null
         }
 
+        // What is on the display arrives after the panel, and fades in by itself. Not quite
+        // transparent until then: a view not drawn at all would never get its surface.
+        view.alpha = UNSEEN_ALPHA
+        var revealed = false
+        var drawn = false
+        val reveal = Runnable {
+            if (display !== view || revealed) return@Runnable
+            revealed = true
+            hideSpinner()
+            view.animate().alpha(1f).setDuration(FADE_IN_MS).start()
+        }
         view.onStarted = {
             if (display === view) {
                 started = true
-                // In case it has drawn all it will already.
-                spinner.postDelayed(hideSpinner, SPINNER_LINGER_MS)
+                // In case it has drawn all it will already: sooner if there is something to show.
+                view.postDelayed(reveal, if (drawn) DRAWN_LINGER_MS else SPINNER_LINGER_MS)
             }
         }
-        view.onFrame = { if (display === view && started && spinner.visibility != View.GONE) hideSpinner() }
+        view.onFrame = {
+            drawn = true
+            if (started && !revealed) reveal.run()
+        }
         view.onFailed = { noRoot ->
             if (display === view) {
                 if (noRoot) onNoRoot()
@@ -121,6 +136,10 @@ class EmbeddedScreen(private val host: FrameLayout) {
         val parent = below?.parent as? FrameLayout
         if (parent != null) parent.addView(root, parent.indexOfChild(below), FrameLayout.LayoutParams(-1, -1))
         else host.addView(root, FrameLayout.LayoutParams(-1, -1))
+        // In the way it leaves again ([close]).
+        root.alpha = 0f
+        root.translationY = SLIDE_DP * density
+        root.animate().alpha(1f).translationY(0f).setDuration(FADE_IN_MS).setInterpolator(emphasized).start()
         view.launch(target)
     }
 
@@ -142,7 +161,8 @@ class EmbeddedScreen(private val host: FrameLayout) {
             (root.parent as? ViewGroup)?.removeView(root)
         }
         if (animate && root.isAttachedToWindow) {
-            root.animate().alpha(0f).translationY(48 * density).setDuration(180).withEndAction { remove() }.start()
+            root.animate().alpha(0f).translationY(SLIDE_DP * density).setDuration(FADE_OUT_MS)
+                .setInterpolator(AccelerateInterpolator()).withEndAction { remove() }.start()
         } else {
             root.animate().cancel()
             remove()
@@ -168,5 +188,12 @@ class EmbeddedScreen(private val host: FrameLayout) {
         const val SPINNER_DELAY_MS = 700L
         /** The longest the spinner outlasts the start, if no new picture ends it. */
         const val SPINNER_LINGER_MS = 1500L
+        /** The same, where there already is a picture and just no new one. */
+        const val DRAWN_LINGER_MS = 250L
+        const val FADE_IN_MS = 300L
+        const val FADE_OUT_MS = 180L
+        /** How far the panel slides while it fades. */
+        const val SLIDE_DP = 48
+        const val UNSEEN_ALPHA = 0.01f
     }
 }

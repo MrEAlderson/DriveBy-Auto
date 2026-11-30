@@ -43,7 +43,7 @@ object CarModel {
         CarColor.TYPE_PRIMARY -> 0xFF8AB4F8.toInt()
         CarColor.TYPE_SECONDARY -> 0xFFC58AF9.toInt()
         CarColor.TYPE_RED -> 0xFFF28B82.toInt()
-        CarColor.TYPE_GREEN -> 0xFF81C995.toInt()
+        CarColor.TYPE_GREEN -> 0xFF5AC06C.toInt()
         CarColor.TYPE_BLUE -> 0xFF8AB4F8.toInt()
         CarColor.TYPE_YELLOW -> 0xFFFDD663.toInt()
         else -> fallback
@@ -121,7 +121,7 @@ object CarModel {
         }
         val ctx = view.context.applicationContext
         val key = cacheKey(icon.icon)
-        val tint = icon.tint?.let { color(it) } ?: defaultTint
+        val tint = icon.tint?.let { color(it, defaultTint ?: WHITE) } ?: defaultTint
         fun show(d: Drawable?, arrived: Boolean = false) {
             val shown = d?.let { if (tint != null) it.mutate().apply { setTint(tint) } else it }
             // Glyphs (tinted) fade in from nothing, pictures from their skeleton.

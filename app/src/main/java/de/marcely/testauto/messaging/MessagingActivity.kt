@@ -52,6 +52,7 @@ class MessagingActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         de.marcely.testauto.CarRail.Settings.applyTheme(this)
         super.onCreate(savedInstanceState)
+        if (de.marcely.testauto.SetupGateActivity.blocks(this)) return
         val resolved = MediaApp.fromIntent(this, intent)
         if (resolved == null || !resolved.messaging) {
             Toast.makeText(this, R.string.shortcut_app_missing, Toast.LENGTH_LONG).show()
@@ -59,10 +60,10 @@ class MessagingActivity : AppCompatActivity() {
             return
         }
         app = resolved
-        setContentView(R.layout.activity_car_app)
+        de.marcely.testauto.CarScale.setContentView(this, R.layout.activity_car_app)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root)) { v, insets ->
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById<View>(R.id.root).parent as View) { v, insets ->
             val i = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             v.setPadding(i.left, i.top, i.right, maxOf(i.bottom, ime.bottom))
@@ -83,6 +84,14 @@ class MessagingActivity : AppCompatActivity() {
                 }
             }
         })
+        de.marcely.testauto.LiveSettings(this) { changed ->
+            if (changed.any { it in CarRail.Settings.CREATION_KEYS }) recreate() else rail.onSettingsChanged()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        de.marcely.testauto.CarSession.takeIntent(this, intent)
     }
 
     /** The app's current name and icon, which the user may change inside the app. */

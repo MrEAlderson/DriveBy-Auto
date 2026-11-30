@@ -117,6 +117,7 @@
 
             <LinearLayout
                 android:id="@+id/np_column"
+                android:clipChildren="false"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:gravity="bottom"
@@ -227,33 +228,40 @@
                 <!-- Portrait only: the app's custom actions, spread evenly above the transport row. -->
                 <LinearLayout
                     android:id="@+id/np_actions"
+                    android:clipChildren="false"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/np_controls_gap"
                     android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:visibility="gone" />
-
-                <LinearLayout
-                    android:id="@+id/np_overflow"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="end"
-                    android:layout_marginTop="8dp"
-                    android:background="@drawable/bg_banner"
-                    android:gravity="center"
                     android:orientation="horizontal"
                     android:visibility="gone" />
 
                 <!-- [play pill] [prev] [next] ........ [custom actions] -->
                 <LinearLayout
                     android:id="@+id/np_controls"
+                    android:clipChildren="false"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/np_controls_gap"
                     android:gravity="center_vertical"
                     android:orientation="horizontal" />
             </LinearLayout>
+
+            <!--
+                The "more actions" menu hovers over the rest, which stays where it is. Placed above
+                the row with its button (PlaybackPanel.placeOverflow).
+            -->
+            <LinearLayout
+                android:id="@+id/np_overflow"
+                android:clipChildren="false"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom|end"
+                android:background="@drawable/bg_banner"
+                android:elevation="8dp"
+                android:gravity="center"
+                android:orientation="horizontal"
+                android:visibility="gone" />
         </FrameLayout>
     </LinearLayout>
 </de.marcely.testauto.SwipeDismissLayout>
