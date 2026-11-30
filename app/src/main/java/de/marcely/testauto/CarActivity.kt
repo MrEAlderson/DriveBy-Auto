@@ -206,6 +206,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     override fun onStart() {
         super.onStart()
         if (!::conn.isInitialized) return
+        refreshIdentity()
         rail.refresh()
         // The sidebar may have been switched on or off in the settings meanwhile.
         if (placeTabs()) bindTabs()
@@ -235,9 +236,10 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         playback.applyOrientation()
         updateMediaArea(playback.isVisible)
         // Rotation doesn't re-inflate: re-read the sizes that values-port changes.
-        findViewById<View>(R.id.toolbar).apply {
-            layoutParams = layoutParams.apply { height = resources.getDimensionPixelSize(R.dimen.app_bar_height) }
-        }
+        findViewById<View>(R.id.toolbar).setPaddingRelative(resources.getDimensionPixelSize(R.dimen.app_bar_start), 0,
+            resources.getDimensionPixelSize(R.dimen.app_bar_end), 0)
+        (tabBar.layoutParams as? LinearLayout.LayoutParams)?.takeIf { !tabsAtBottom }?.marginStart = resources.getDimensionPixelSize(R.dimen.tabs_margin)
+        headerTitle.setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.np_title_text))
         applyContentPadding()
         placeTabs()
         bindTabs()
@@ -265,7 +267,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
             // Back where the layout declares it: right after the title.
             toolbar.addView(tabBar, toolbar.indexOfChild(headerTitle) + 1,
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
-                    marginStart = (16 * resources.displayMetrics.density).toInt()
+                    marginStart = resources.getDimensionPixelSize(R.dimen.tabs_margin)
                 })
         }
         return true
@@ -278,7 +280,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         val d = resources.displayMetrics.density
         // Grid cells carry 8dp padding of their own; on narrow screens every dp of width counts.
         val start = if (isNarrow()) 8 else 16
-        val end = if (isNarrow()) 8 else 24
+        val end = if (isNarrow()) 8 else 16
         content.setPaddingRelative((start * d).toInt(), content.paddingTop, (end * d).toInt(), content.paddingBottom)
     }
 
@@ -317,21 +319,43 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
 
     @Suppress("DEPRECATION")
     private fun applyTaskDescription() {
-        val icon = ArtLoader.appIcon(this, app.packageName, (resources.displayMetrics.density * 48).toInt())
+        val icon = appIcon()
         // The Bitmap constructor is deprecated but is the only public way to show another app's icon in recents.
         setTaskDescription(ActivityManager.TaskDescription(getString(R.string.shortcut_label, app.label), icon))
     }
 
+    /** The user may have changed the app's name or icon inside the app meanwhile. */
+    private fun refreshIdentity() {
+        val label = AppIdentity.label(this, app.packageName) ?: return
+        val icon = appIcon()
+        if (label == app.label && icon === shownIcon) return
+        app = app.copy(label = label)
+        applyTaskDescription()
+        bindAppIcon(icon)
+        playback.bindApp(label, icon)
+        updateToolbar()
+    }
+
+    private fun appIcon() = ArtLoader.appIcon(this, app.packageName, (resources.displayMetrics.density * 48).toInt())
+
+    private var shownIcon: android.graphics.Bitmap? = null
+
+    private fun bindAppIcon(icon: android.graphics.Bitmap?) {
+        shownIcon = icon
+        findViewById<ImageView>(R.id.app_icon).setImageBitmap(icon)
+        findViewById<ImageView>(R.id.error_icon).setImageBitmap(icon)
+    }
+
     private fun bindViews() {
-        val iconPx = (resources.displayMetrics.density * 48).toInt()
-        val appIcon = ArtLoader.appIcon(this, app.packageName, iconPx)
-        findViewById<ImageView>(R.id.app_icon).setImageBitmap(appIcon)
-        findViewById<ImageView>(R.id.error_icon).setImageBitmap(appIcon)
+        val appIcon = appIcon()
+        bindAppIcon(appIcon)
         playback = PlaybackPanel(this, findViewById(R.id.now_playing), app.packageName, app.label, appIcon,
             { conn.controller }, object : PlaybackPanel.Callbacks {
                 override fun onSourceClicked() = rail.showLauncher(mediaOnly = true)
                 override fun onBrowseClicked() = setNowPlayingVisible(false)
                 override fun onQueueClicked() = showQueue()
+                override fun canSwipeClose() = true
+                override fun onSwipeClosed() = setNowPlayingVisible(false)
             })
 
         headerTitle = findViewById(R.id.header_title)
@@ -457,7 +481,8 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         playback.bindState(state)
         nowPlayingEq.playing = isPlaying()
         bindError(state)
-        if (mode == Mode.QUEUE) showQueue()
+        // Apps report their state often; only redraw the queue when what it shows changes.
+        if (mode == Mode.QUEUE && !searchBar.isVisible && queueShown != queueKey()) showQueue()
         updateMediaVisibility()
     }
 
@@ -530,6 +555,12 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
 
     private fun selectTab(index: Int, force: Boolean = false) {
         if (!force && index == selectedTab && stack.size == 1 && mode == Mode.BROWSE && sortedBase == null && !searchBar.isVisible) return
+        if (settingsTab() && index == tabs.size) {
+            if (!force) { openSettings(); return }
+            // Was on "More", which has since become the Settings shortcut.
+            selectTab(0, force = true)
+            return
+        }
         selectedTab = index
         preSearchRows = null
         // A tab tap (even on the selected tab) ends the jump-to-letter view.
@@ -545,8 +576,18 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         mode = Mode.BROWSE
         searchQuery = null
         setSearchVisible(false)
-        openPage(page, push = true)
+        // The tab bar answers the tap at once.
         bindTabs()
+        content.animate().cancel()
+        if (force || !content.isVisible) {
+            openPage(page, push = true)
+            return
+        }
+        // A tab change: the old entries fade out before the new ones come.
+        content.animate().alpha(0f).translationX(0f).setStartDelay(0).setDuration(FADE_OUT_MS).withLayer().withEndAction {
+            // Unless something else was opened in the meantime.
+            if (stack.isEmpty() && mode == Mode.BROWSE) openPage(page, push = true)
+        }.start()
     }
 
     private fun openPage(page: Page, push: Boolean) {
@@ -649,6 +690,8 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
             playback.isVisible && playback.closeOverflow() -> {}
             playback.isVisible -> setNowPlayingVisible(false)
             sortedBase != null -> leaveSorted()
+            // The queue belongs to the playback view it was opened from.
+            mode == Mode.QUEUE && hasMedia() -> setNowPlayingVisible(true)
             mode != Mode.BROWSE -> {
                 setSearchVisible(false)
                 pendingTransition = -1
@@ -684,6 +727,10 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
             tabBar.isVisible = !deep && tabCount() > 0
         }
         headerTitle.isVisible = !searching && (tabsAtBottom || !tabBar.isVisible)
+        // The bar is a little taller with tabs than with a title.
+        val toolbar = findViewById<View>(R.id.toolbar)
+        val height = resources.getDimensionPixelSize(if (headerTitle.isVisible || searching) R.dimen.np_bar_height else R.dimen.app_bar_height)
+        if (toolbar.layoutParams.height != height) toolbar.layoutParams = toolbar.layoutParams.apply { this.height = height }
         val showTitle = CarRail.Settings.showAppTitle(this)
         headerTitle.text = when {
             picking -> getString(R.string.alpha_jump)
@@ -714,6 +761,9 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
 
     private fun tabCount() = tabs.size + if (hasMoreTab) 1 else 0
 
+    /** With nothing else to put in "More", Android Auto's last tab is Settings itself. */
+    private fun settingsTab() = hasMoreTab && overflow.isEmpty() && hasSettings()
+
     /** Tabs share the app bar evenly: icon above label, a pill marks the selected one. */
     private fun bindTabs() {
         tabBar.removeAllViews()
@@ -725,28 +775,12 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         val icons = hasIcons || iconsOnly
         for (i in 0 until tabCount()) {
             val tab = tabs.getOrNull(i)
-            val v = layoutInflater.inflate(R.layout.item_media_tab, tabBar, false)
-            val tabLabel = v.findViewById<TextView>(R.id.tab_label)
-            tabLabel.text = tab?.description?.title ?: getString(R.string.tabs_overflow)
-            // Hide the text label when icons-only mode is active.
-            tabLabel.isVisible = !iconsOnly
-            val icon = v.findViewById<ImageView>(R.id.tab_icon)
-            v.findViewById<View>(R.id.tab_pill).isVisible = icons
-            // The press ripple lives on the icon pill; label-only tabs fall back to a borderless one.
-            if (!icons) {
-                val tv = TypedValue()
-                theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true)
-                v.setBackgroundResource(tv.resourceId)
-            }
-            if (tab == null) icon.setImageResource(R.drawable.ic_more) else ArtLoader.load(icon, tab.description, size, R.drawable.ic_library, skeleton = false)
-            val selected = i == selectedTab && mode == Mode.BROWSE
-            v.isSelected = selected
-            // Dim only icon and label, so the press ripple keeps full strength on inactive tabs.
-            val alpha = if (selected) 1f else TAB_INACTIVE_ALPHA
-            icon.alpha = alpha
-            tabLabel.alpha = alpha
-            v.setOnClickListener { selectTab(i) }
-            tabBar.addView(v)
+            val label = tab?.description?.title ?: getString(if (settingsTab()) R.string.settings else R.string.tabs_overflow)
+            CarTabs.add(tabBar, label, selected = i == selectedTab && mode == Mode.BROWSE, showIcon = icons, showLabel = !iconsOnly,
+                bindIcon = {
+                    if (tab == null) it.setImageResource(if (settingsTab()) R.drawable.ic_settings else R.drawable.ic_more)
+                    else ArtLoader.load(it, tab.description, size, R.drawable.ic_library, skeleton = false)
+                }) { selectTab(i) }
         }
         updateToolbar()
     }
@@ -777,7 +811,8 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         // Room to scroll the last row clear of the floating buttons (a third one when A-Z is there).
         val d = resources.displayMetrics.density
         val bottom = (180 * d).toInt() + if (btnAlphaFab.isVisible) resources.getDimensionPixelSize(R.dimen.fab_size) + (17 * d).toInt() else 0
-        if (content.paddingBottom != bottom) content.setPaddingRelative(content.paddingStart, content.paddingTop, content.paddingEnd, bottom)
+        val start = ((if (isNarrow()) 8 else if (column) 21 else 16) * d).toInt()
+        if (content.paddingBottom != bottom || content.paddingStart != start) content.setPaddingRelative(start, content.paddingTop, content.paddingEnd, bottom)
         btnPageUp.isEnabled = up
         btnPageUp.alpha = if (up) 1f else 0.38f
         btnPageDown.isEnabled = down
@@ -951,6 +986,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         pendingTransition = -1
         when {
             mode == Mode.SEARCH -> showContent(searchRows)
+            mode == Mode.QUEUE -> showQueue()
             preSearchRows != null -> {
                 showContent(preSearchRows!!)
                 preSearchRows = null
@@ -1028,7 +1064,16 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         }
     }
 
+    /** What the queue page was last drawn from. */
+    private var queueShown: Any? = null
+
+    private fun queueKey(): Any = Triple(
+        state?.activeQueueItemId, isPlaying(),
+        conn.controller?.queue.orEmpty().map { it.queueId to it.description.title?.toString() },
+    )
+
     private fun showQueue() {
+        queueShown = queueKey()
         val queue = conn.controller?.queue.orEmpty()
         setNowPlayingVisible(false)
         if (mode != Mode.QUEUE) pendingTransition = 1
@@ -1082,8 +1127,9 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         if (visible) {
             rail.hideLauncher()
             if (mode == Mode.QUEUE) {
+                // The browser goes back to its page underneath.
                 mode = Mode.BROWSE
-                stack.lastOrNull()?.let { openPage(it, push = false) }
+                reopenPage()
                 bindTabs()
             }
         }
@@ -1163,6 +1209,8 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         loading.isVisible = false
         messageBox.isVisible = false
         content.isVisible = true
+        // A faded-out page that gets no entrance of its own must not stay invisible.
+        if (pendingTransition == null && content.alpha == 0f) content.alpha = 1f
         if (sortedBase != null && sortedKey == pageKey()) {
             // The app refreshed the page while its jump-to-letter view is showing: stay sorted.
             sortedBase = rows
@@ -1177,11 +1225,12 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         content.post { updatePaging() }
         if (!animate) pendingTransition = null
         pendingTransition?.let { dir ->
-            // Push slides in from the end, pop from the start, tab switches cross-fade.
+            // Push slides in from the end, pop from the start, tab switches fade.
             content.animate().cancel()
             content.alpha = 0f
             content.translationX = dir * 48 * resources.displayMetrics.density
-            content.animate().alpha(1f).translationX(0f).setDuration(if (dir == 0) 200L else 300L).setInterpolator(emphasized).start()
+            content.animate().alpha(1f).translationX(0f).setStartDelay(0).setDuration(if (dir == 0) FADE_IN_MS else PUSH_MS)
+                .setInterpolator(emphasized).withLayer().start()
         }
         pendingTransition = null
     }
@@ -1216,10 +1265,11 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         const val MORE_ID = "testauto:more"
         const val SETTINGS_ID = "testauto:settings"
         const val KEY_SETTINGS_INTENT = "androidx.media.BrowserRoot.Extras.APPLICATION_PREFERENCES_USING_CAR_APP_LIBRARY_INTENT"
-        /** gearhead dimen app_bar_tab_inactive_alpha. */
-        const val TAB_INACTIVE_ALPHA = 0.56f
         const val AUTO_OPEN_WINDOW_MS = 5000L
         const val BANNER_MS = 5000L
+        const val FADE_OUT_MS = 70L
+        const val FADE_IN_MS = 150L
+        const val PUSH_MS = 220L
         const val NO_QUEUE_ID = -1L
         /** Below this many items Android Auto shows a scrollbar instead of the paging/A-Z column. */
         const val PAGING_MIN_ITEMS = 10

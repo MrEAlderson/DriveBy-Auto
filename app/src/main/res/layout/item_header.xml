@@ -19,6 +19,6 @@
         android:fontFamily="sans-serif-medium"
         android:maxLines="1"
         android:textColor="@color/car_text"
-        android:textSize="24sp" />
+        android:textSize="@dimen/section_text" />
 
 </LinearLayout>

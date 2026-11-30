@@ -24,6 +24,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.isVisible
 import com.google.android.material.button.MaterialButton
+import de.marcely.testauto.AppIdentity
 import de.marcely.testauto.ArtLoader
 import de.marcely.testauto.CarRail
 import de.marcely.testauto.MediaApp
@@ -68,9 +69,7 @@ class MessagingActivity : AppCompatActivity() {
             insets
         }
         hideSystemBars()
-        appIcon = ArtLoader.appIcon(this, app.packageName, px(72))
-        @Suppress("DEPRECATION")
-        setTaskDescription(ActivityManager.TaskDescription(getString(R.string.shortcut_label, app.label), appIcon))
+        bindIdentity()
         findViewById<View>(R.id.status_box).isVisible = false
         host = findViewById(R.id.template_host)
         banner = findViewById(R.id.banner)
@@ -87,9 +86,18 @@ class MessagingActivity : AppCompatActivity() {
         })
     }
 
+    /** The app's current name and icon, which the user may change inside the app. */
+    @Suppress("DEPRECATION")
+    private fun bindIdentity() {
+        AppIdentity.label(this, app.packageName)?.let { app = app.copy(label = it) }
+        appIcon = ArtLoader.appIcon(this, app.packageName, px(72))
+        setTaskDescription(ActivityManager.TaskDescription(getString(R.string.shortcut_label, app.label), appIcon))
+    }
+
     override fun onStart() {
         super.onStart()
         if (!::app.isInitialized) return
+        bindIdentity()
         rail.refresh()
         MessageCenter.addListener(listener)
         conversations.startWatching(exclude = app.packageName)

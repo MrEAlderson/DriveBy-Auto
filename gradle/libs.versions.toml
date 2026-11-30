@@ -9,8 +9,9 @@ material = "1.14.0"
 xposedApi = "82"
 recyclerview = "1.4.0"
 media = "1.7.0"
-carApp = "1.8.0-rc01"
+carApp = "1.9.0-alpha03"
 zxing = "3.5.3"
+palette = "1.0.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -23,6 +24,7 @@ xposed-api = { group = "de.robv.android.xposed", name = "api", version.ref = "xp
 androidx-media = { group = "androidx.media", name = "media", version.ref = "media" }
 androidx-car-app = { group = "androidx.car.app", name = "app", version.ref = "carApp" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
+androidx-palette = { group = "androidx.palette", name = "palette", version.ref = "palette" }
 material = { group = "com.google.android.material", name = "material", version.ref = "material" }
 
 [plugins]

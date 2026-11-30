@@ -33,11 +33,15 @@
                 android:layout_height="@dimen/app_bar_height"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingHorizontal="12dp">
+                android:paddingStart="@dimen/app_bar_start"
+                android:paddingEnd="@dimen/app_bar_end">
 
                 <ImageButton
                     android:id="@+id/btn_back"
                     style="@style/CarIconButton"
+                    android:layout_marginStart="-8dp"
+                    android:padding="11dp"
+                    android:scaleType="fitCenter"
                     android:contentDescription="@string/back"
                     android:src="@drawable/ic_back"
                     android:visibility="gone" />
@@ -64,22 +68,21 @@
                     android:id="@+id/header_title"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginHorizontal="12dp"
+                    android:layout_marginStart="@dimen/np_source_margin"
+                    android:layout_marginEnd="16dp"
                     android:layout_weight="1"
                     android:ellipsize="end"
-                    android:fontFamily="sans-serif-medium"
                     android:maxLines="1"
                     android:textColor="@color/car_text"
-                    android:textSize="22sp" />
+                    android:textSize="@dimen/np_title_text" />
 
                 <LinearLayout
                     android:id="@+id/tabs"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:layout_marginStart="16dp"
+                    android:layout_marginStart="@dimen/tabs_margin"
                     android:layout_weight="1"
                     android:orientation="horizontal"
-                    android:paddingVertical="6dp"
                     android:visibility="gone" />
 
                 <!-- Android Auto search bar: grey pill, search icon, query, dictation mic. -->
@@ -149,15 +152,18 @@
                         android:id="@+id/page_column"
                         android:layout_width="@dimen/page_column"
                         android:layout_height="match_parent"
-                        android:layout_marginStart="8dp"
+                        android:layout_marginStart="13dp"
                         android:gravity="center_horizontal"
                         android:orientation="vertical"
-                        android:paddingVertical="8dp"
+                        android:paddingTop="4dp"
+                        android:paddingBottom="9dp"
                         android:visibility="gone">
 
                         <ImageButton
                             android:id="@+id/btn_page_up"
                             style="@style/CarIconButton"
+                            android:padding="12dp"
+                            android:scaleType="fitCenter"
                             android:contentDescription="@string/page_up"
                             android:src="@drawable/ic_expand_less"
                             app:tint="@color/car_text2" />
@@ -169,16 +175,16 @@
 
                         <TextView
                             android:id="@+id/btn_alpha_jump"
-                            android:layout_width="40dp"
+                            android:layout_width="33dp"
                             android:layout_height="wrap_content"
                             android:background="@drawable/bg_alpha_jump"
                             android:contentDescription="@string/alpha_jump"
                             android:gravity="center"
-                            android:lineSpacingMultiplier="1.1"
-                            android:paddingVertical="14dp"
+                            android:lineSpacingMultiplier="1.06"
+                            android:paddingVertical="17dp"
                             android:text="@string/alpha_jump_label"
                             android:textColor="@color/car_text"
-                            android:textSize="19sp" />
+                            android:textSize="26sp" />
 
                         <Space
                             android:layout_width="0dp"
@@ -188,6 +194,8 @@
                         <ImageButton
                             android:id="@+id/btn_page_down"
                             style="@style/CarIconButton"
+                            android:padding="12dp"
+                            android:scaleType="fitCenter"
                             android:contentDescription="@string/page_down"
                             android:src="@drawable/ic_expand_more"
                             app:tint="@color/car_text2" />
@@ -217,8 +225,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="bottom|end"
-                    android:layout_marginEnd="15dp"
-                    android:layout_marginBottom="17dp"
+                    android:layout_marginEnd="16dp"
+                    android:layout_marginBottom="16dp"
                     android:gravity="center_horizontal"
                     android:orientation="vertical">
 

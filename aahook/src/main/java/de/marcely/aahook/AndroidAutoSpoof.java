@@ -326,6 +326,7 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
         });
 
         installControllerIdentitySpoof(lp);
+        installUriGrantForwarding(lp);
 
         XposedBridge.log(TAG + ": identity spoof installed in " + lp.packageName);
     }
@@ -353,7 +354,28 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
         if (comptInfo != null) hook(comptInfo, "getPackageName", asGearhead);
     }
 
-    /** Really-installed Android Auto packages, resolved once (so we never shadow a real one). */
+    /**
+     * Templated car apps serve their pictures from non-exported providers (Spotify's
+     * CalImageProvider) and grant the host read access by package name. We are that host, but the
+     * app was told it is Android Auto, so repeat each such grant for our own package.
+     */
+    private void installUriGrantForwarding(final LoadPackageParam lp) {
+        final Class<?> ctxImpl = XposedHelpers.findClassIfExists("android.app.ContextImpl", lp.classLoader);
+        if (ctxImpl == null) return;
+        hook(ctxImpl, "grantUriPermission", String.class, android.net.Uri.class, int.class, new XC_MethodHook() {
+            @Override protected void afterHookedMethod(MethodHookParam p) {
+                if (!isAndroidAuto(p.args[0])) return;
+                try {
+                    ((android.content.Context) p.thisObject).grantUriPermission(
+                            OUR_APP, (android.net.Uri) p.args[1], (Integer) p.args[2]);
+                } catch (Throwable t) {
+                    XposedBridge.log(TAG + ": could not forward a uri grant: " + t);
+                }
+            }
+        });
+    }
+
+    /** Really-installed Android Auto packages,resolved once (so we never shadow a real one). */
     private volatile java.util.Set<String> realAaCache = null;
 
     private boolean isReallyInstalled(PackageManager pm, String name) {

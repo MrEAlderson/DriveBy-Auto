@@ -23,6 +23,7 @@ import androidx.car.app.model.DistanceSpan
 import androidx.car.app.model.DurationSpan
 import androidx.car.app.model.ForegroundCarColorSpan
 import androidx.core.graphics.drawable.IconCompat
+import de.marcely.testauto.MediaAccent
 import de.marcely.testauto.R
 import java.text.DateFormat
 import java.util.Date
@@ -38,7 +39,7 @@ object CarModel {
 
     fun color(c: CarColor?, fallback: Int = WHITE): Int = when (c?.type) {
         null -> fallback
-        CarColor.TYPE_CUSTOM -> c.colorDark
+        CarColor.TYPE_CUSTOM -> MediaAccent.readable(c.color, c.colorDark) ?: fallback
         CarColor.TYPE_PRIMARY -> 0xFF8AB4F8.toInt()
         CarColor.TYPE_SECONDARY -> 0xFFC58AF9.toInt()
         CarColor.TYPE_RED -> 0xFFF28B82.toInt()
@@ -108,25 +109,46 @@ object CarModel {
      * Loads a car icon into [view]. Standard icons render immediately; app icons are decoded off
      * the main thread (they can be content URIs served by the app).
      */
-    fun icon(view: ImageView, icon: CarIcon?, appIcon: Bitmap?, defaultTint: Int? = null) {
+    fun icon(view: ImageView, icon: CarIcon?, appIcon: Bitmap?, defaultTint: Int? = null, onLoaded: (Drawable?) -> Unit = {}) {
         view.tag = icon
         if (icon == null) { view.setImageDrawable(null); return }
-        if (icon.type == CarIcon.TYPE_APP_ICON) { view.setImageBitmap(appIcon); view.imageTintList = null; return }
+        if (icon.type == CarIcon.TYPE_APP_ICON) { view.setImageBitmap(appIcon); view.imageTintList = null; onLoaded(view.drawable); return }
         val std = standard(view.context, icon.type)
         if (std != null) {
             view.setImageDrawable(std.mutate().apply { setTint(color(icon.tint, defaultTint ?: WHITE)) })
+            onLoaded(view.drawable)
             return
         }
-        view.setImageDrawable(null)
         val ctx = view.context.applicationContext
+        val key = cacheKey(icon.icon)
+        fun show(d: Drawable?) {
+            val tint = icon.tint?.let { color(it) } ?: defaultTint
+            view.setImageDrawable(d?.let { if (tint != null) it.mutate().apply { setTint(tint) } else it })
+            onLoaded(view.drawable)
+        }
+        // Seen before: show it at once, so that re-rendering a screen doesn't blink.
+        key?.let { loaded.get(it) }?.let { show(it.newDrawable(view.resources)); return }
+        view.setImageDrawable(null)
         pool.execute {
             val d = load(ctx, icon.icon)
             main.post {
-                if (view.tag !== icon) return@post
-                val tint = icon.tint?.let { color(it) } ?: defaultTint
-                view.setImageDrawable(d?.let { if (tint != null) it.mutate().apply { setTint(tint) } else it })
+                if (key != null) d?.constantState?.let { loaded.put(key, it) }
+                if (view.tag === icon) show(d)
             }
         }
+    }
+
+    private val loaded = android.util.LruCache<String, Drawable.ConstantState>(64)
+
+    /** Only resources and URIs say which picture they are; bitmaps are in memory anyway. */
+    private fun cacheKey(icon: IconCompat?): String? = try {
+        when (icon?.type) {
+            IconCompat.TYPE_RESOURCE -> "res:${icon.resPackage}/${icon.resId}"
+            IconCompat.TYPE_URI, IconCompat.TYPE_URI_ADAPTIVE_BITMAP -> icon.uri.toString()
+            else -> null
+        }
+    } catch (_: Exception) {
+        null
     }
 
     private fun standardOrLoaded(ctx: Context, icon: CarIcon): Drawable? =

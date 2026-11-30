@@ -155,11 +155,11 @@ object ArtLoader {
         return out.toByteArray()
     }
 
-    /** App icon rendered to a bitmap, used for shortcuts and the recents entry. */
+    /** App icon, as the launcher shows it, rendered to a bitmap, used for shortcuts and the recents entry. */
     fun appIcon(ctx: Context, pkg: String, sizePx: Int): Bitmap? {
-        val key = "icon:$pkg@$sizePx"
+        val key = "icon:${AppIdentity.iconKey(ctx, pkg)}@$sizePx"
         cache.get(key)?.let { return it }
-        val d = try { ctx.packageManager.getApplicationIcon(pkg) } catch (_: Exception) { return null }
+        val d = AppIdentity.icon(ctx, pkg) ?: return null
         val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         d.setBounds(0, 0, sizePx, sizePx)
         d.draw(Canvas(bmp))

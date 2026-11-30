@@ -41,6 +41,7 @@ import androidx.car.app.SurfaceContainer
 import androidx.car.app.messaging.model.ConversationItem
 import androidx.car.app.model.Alert
 import androidx.car.app.model.AlertCallback
+import androidx.car.app.model.TabTemplate
 import androidx.car.app.model.TemplateWrapper
 import androidx.car.app.serialization.Bundleable
 import androidx.core.view.ViewCompat
@@ -51,11 +52,13 @@ import androidx.core.view.isVisible
 import com.google.android.material.button.MaterialButton
 import de.marcely.testauto.ArtLoader
 import de.marcely.testauto.CarRail
+import de.marcely.testauto.EqualizerView
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaControllerCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import de.marcely.testauto.MediaApp
+import de.marcely.testauto.AppIdentity
 import de.marcely.testauto.PlaybackPanel
 import de.marcely.testauto.R
 import de.marcely.testauto.SpoofBridge
@@ -98,7 +101,10 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
     private lateinit var playback: PlaybackPanel
     private var mediaController: MediaControllerCompat? = null
     private val mediaCallback = object : MediaControllerCompat.Callback() {
-        override fun onPlaybackStateChanged(state: PlaybackStateCompat?) = playback.bindState(state)
+        override fun onPlaybackStateChanged(state: PlaybackStateCompat?) {
+            playback.bindState(state)
+            updateEqualizers(templateHost)
+        }
         override fun onMetadataChanged(metadata: MediaMetadataCompat?) = playback.bindMetadata(metadata)
         override fun onQueueChanged(queue: MutableList<MediaSessionCompat.QueueItem>?) = playback.onControllerChanged(mediaController)
         override fun onSessionDestroyed() = bindMediaController(null)
@@ -124,9 +130,8 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         setContentView(R.layout.activity_car_app)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setupWindow()
-        appIcon = ArtLoader.appIcon(this, app.packageName, (resources.displayMetrics.density * 72).toInt())
-        @Suppress("DEPRECATION")
-        setTaskDescription(ActivityManager.TaskDescription(getString(R.string.shortcut_label, app.label), appIcon))
+        appIcon = loadAppIcon()
+        applyTaskDescription()
 
         area = findViewById(R.id.app_area)
         surface = findViewById(R.id.surface)
@@ -146,9 +151,11 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         playback = PlaybackPanel(this, panelView, app.packageName, app.label, appIcon, { mediaController },
             object : PlaybackPanel.Callbacks {
                 override fun onSourceClicked() = rail.showLauncher(mediaOnly = true)
-                override fun onBrowseClicked() = hidePlaybackOverlay()
+                override fun onBrowseClicked() = goBack()
                 override fun onQueueClicked() = hidePlaybackOverlay()
-            })
+                override fun canSwipeClose() = playbackOverlaid() || currentDepth > 1
+                override fun onSwipeClosed() = if (playbackOverlaid()) hidePlaybackOverlay() else playback.slideOut { host.back() }
+            }, templated = true)
         host = CarAppHost(this, app.component, this)
         setupSurface()
         showConnectingDelayed()
@@ -164,10 +171,31 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
     override fun onStart() {
         super.onStart()
         if (!::host.isInitialized) return
+        refreshIdentity()
         rail.refresh()
         host.configuration = carConfiguration()
         host.start()
         conversations.startWatching(exclude = app.packageName)
+    }
+
+    private fun loadAppIcon() = ArtLoader.appIcon(this, app.packageName, (resources.displayMetrics.density * 72).toInt())
+
+    @Suppress("DEPRECATION")
+    private fun applyTaskDescription() =
+        setTaskDescription(ActivityManager.TaskDescription(getString(R.string.shortcut_label, app.label), appIcon))
+
+    /** The user may have changed the app's name or icon inside the app meanwhile. */
+    private fun refreshIdentity() {
+        val label = AppIdentity.label(this, app.packageName) ?: return
+        val icon = loadAppIcon()
+        if (label == app.label && icon === appIcon) return
+        app = app.copy(label = label)
+        appIcon = icon
+        renderer.appIcon = icon
+        applyTaskDescription()
+        findViewById<ImageView>(R.id.status_icon).setImageBitmap(icon)
+        playback.bindApp(label, icon)
+        current?.let { onTemplate(it) }
     }
 
     override fun onResume() {
@@ -244,7 +272,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         when {
             rail.isLauncherShowing -> rail.hideLauncher()
             conversations.handleBack() -> {}
-            playback.root.parent === overlayHost && playback.isVisible -> if (!playback.closeOverflow()) hidePlaybackOverlay()
+            playbackOverlaid() && playback.isVisible -> if (!playback.closeOverflow()) hidePlaybackOverlay()
             alertView != null -> dismissAlert(alertView!!.tag as Alert, AlertCallback.REASON_USER_ACTION)
             currentDepth > 1 -> host.back()
             else -> moveTaskToBack(true)
@@ -260,16 +288,24 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         val depth = wrapper.templateInfosForScreenStack.size.coerceAtLeast(1)
         val refresh = wrapper.id == current?.id
         val old = templateHost.getChildAt(templateHost.childCount - 1)
+        val oldTab = (current?.template as? TabTemplate)?.activeTabContentId
+        val tabSwitch = old != null && template is TabTemplate && oldTab != null && template.activeTabContentId != oldTab
         val oldScroll = old?.findViewWithTag<ScrollView>(TemplateRenderer.SCROLL_TAG)?.scrollY ?: 0
         val view = renderer.render(template)
         val useSurface = renderer.usesSurface(template)
         surface.isVisible = useSurface
-        area.setBackgroundColor(if (renderer.isMapTemplate(template) && !useSurface) 0xFF1B1D20.toInt() else 0)
+        // Apps sit on Android Auto's rounded grey panel; maps fill their area.
+        if (renderer.isMapTemplate(template)) area.setBackgroundColor(if (useSurface) 0 else 0xFF1B1D20.toInt())
+        else area.setBackgroundResource(R.drawable.bg_media_panel)
+        area.clipToOutline = !useSurface
         templateHost.addView(view, FrameLayout.LayoutParams(-1, -1))
 
-        if (refresh) {
-            // Same screen updated in place (Android Auto keeps the scroll position, no animation).
-            templateHost.removeView(old)
+        if (tabSwitch) {
+            fadeTabs(old!!, view)
+        } else if (refresh) {
+            // Same screen updated in place (Android Auto keeps the scroll position, no animation),
+            // except that content arriving after the spinner fades in.
+            if (old != null) replaceInPlace(old, view)
             if (oldScroll > 0) view.post { view.findViewWithTag<ScrollView>(TemplateRenderer.SCROLL_TAG)?.scrollTo(0, oldScroll) }
         } else {
             animateSwap(old, view, depth.compareTo(currentDepth))
@@ -279,13 +315,50 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         if (useSurface) view.post { reportVisibleArea(view) }
     }
 
+    /** A tab change: the header stays put, only the entries fade out and then in. */
+    private fun fadeTabs(old: View, new: View) {
+        renderer.headerOf(old)?.visibility = View.INVISIBLE
+        renderer.body(old).animate().alpha(0f).setStartDelay(0).setDuration(FADE_OUT_MS).withLayer()
+            .withEndAction { templateHost.removeView(old) }.start()
+        renderer.body(new).apply {
+            alpha = 0f
+            animate().alpha(1f).setStartDelay(FADE_OUT_MS).setDuration(FADE_IN_MS).withLayer().start()
+        }
+    }
+
+    private fun replaceInPlace(old: View, new: View) {
+        val before = renderer.body(old)
+        val after = renderer.body(new)
+        // An app may answer while the screen is still on its way in: carry that motion on.
+        new.alpha = old.alpha
+        new.translationX = old.translationX
+        new.translationY = old.translationY
+        if (new.alpha < 1f || new.translationX != 0f || new.translationY != 0f) {
+            new.animate().alpha(1f).translationX(0f).translationY(0f).setDuration(FADE_IN_MS).setInterpolator(emphasized).start()
+        }
+        val arrived = renderer.isLoading(old) && !renderer.isLoading(new)
+        if (arrived || before.alpha < 1f) {
+            if (after !== new || arrived) after.alpha = if (arrived) 0f else before.alpha
+            after.animate().alpha(1f).setDuration(FADE_IN_MS).withLayer().start()
+        }
+        old.animate().cancel()
+        templateHost.removeView(old)
+    }
+
     /** Push slides in from the end, pop from the start, same-level changes cross-fade. */
     private fun animateSwap(old: View?, new: View, direction: Int) {
         val shift = 56 * resources.displayMetrics.density * if (layoutDirectionRtl()) -1 else 1
         new.alpha = 0f
         new.translationX = direction * shift
-        new.animate().alpha(1f).translationX(0f).setDuration(if (direction == 0) 200 else 300).setInterpolator(emphasized).start()
-        old?.animate()?.alpha(0f)?.translationX(-direction * shift)?.setDuration(150)?.withEndAction { templateHost.removeView(old) }?.start()
+        new.animate().alpha(1f).translationX(0f).setDuration(if (direction == 0) FADE_IN_MS else PUSH_MS)
+            .setInterpolator(emphasized).withLayer().start()
+        old?.animate()?.alpha(0f)?.translationX(-direction * shift)?.setDuration(FADE_OUT_MS)?.withLayer()?.withEndAction { templateHost.removeView(old) }?.start()
+    }
+
+    /** The equalizer bars on a template only move while something plays. */
+    private fun updateEqualizers(v: View) {
+        if (v is EqualizerView) v.playing = playback.isPlaying
+        else if (v is android.view.ViewGroup) for (i in 0 until v.childCount) updateEqualizers(v.getChildAt(i))
     }
 
     private fun layoutDirectionRtl() = resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
@@ -380,6 +453,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         playback.onControllerChanged(c)
         playback.bindState(c?.playbackState)
         playback.bindMetadata(c?.metadata)
+        updateEqualizers(templateHost)
     }
 
     override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent?): Boolean {
@@ -389,10 +463,18 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         return super.onKeyDown(keyCode, event)
     }
 
-    override fun playbackView(): View {
-        playback.showTopBar = false
+    override fun playbackView(template: PlaybackPanel.TemplateSpec): View {
+        playback.template = template
+        // It may have been swiped away as part of an earlier screen.
+        playback.root.animate().cancel()
+        playback.root.translationY = 0f
+        playback.root.alpha = 1f
         return playback.root
     }
+
+    override fun hasMedia() = playback.hasMedia
+
+    override fun isPlaying() = playback.isPlaying
 
     override fun showPlayback() {
         val v = playback.root
@@ -401,12 +483,15 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
             v.visibility = View.GONE
             overlayHost.addView(v, 0, FrameLayout.LayoutParams(-1, -1))
         }
-        playback.showTopBar = true
+        playback.template = null
         playback.setVisible(true)
     }
 
+    /** Shown over the app's screens by us, rather than being one of them. */
+    private fun playbackOverlaid() = playback.root.parent === overlayHost
+
     private fun hidePlaybackOverlay() {
-        if (playback.root.parent === overlayHost) playback.setVisible(false)
+        if (playbackOverlaid()) playback.setVisible(false)
     }
 
     override fun onFinish() = moveTaskToBack(true).let {}
@@ -479,6 +564,9 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
     private val showConnecting = Runnable { showStatus(getString(R.string.cal_connecting), progress = true) }
 
     private val CONNECTING_DELAY_MS = 3000L
+    private val FADE_OUT_MS = 70L
+    private val FADE_IN_MS = 150L
+    private val PUSH_MS = 220L
 
     private fun showConnectingDelayed() {
         statusBox.removeCallbacks(showConnecting)

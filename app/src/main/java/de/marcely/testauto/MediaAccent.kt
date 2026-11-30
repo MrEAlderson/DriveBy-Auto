@@ -11,69 +11,90 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.LruCache
-import com.google.android.material.color.utilities.Hct
-import com.google.android.material.color.utilities.QuantizerCelebi
-import com.google.android.material.color.utilities.Score
+import androidx.core.graphics.ColorUtils
+import androidx.palette.graphics.Palette
 import com.google.android.material.color.utilities.TonalPalette
 import java.util.concurrent.Executors
 
 /**
- * The colours of Android Auto's playback view (play pill, progress wave, now-playing button).
+ * The colours of Android Auto's playback view (play pill, progress bar, now-playing button).
  *
- * Gearhead 18 builds a Material tonal palette (`ComposeMediaPalette`) seeded from the current
- * track's artwork; a `KEY_MEDIA_ACCENT_COLOR` in the track metadata overrides it. Without art we
+ * An app may dictate its accent ([fixed]): `MediaPlaybackStyle.mediaAccentColor` of its playback
+ * template, or `KEY_MEDIA_ACCENT_COLOR` in the track metadata. Otherwise gearhead 18 builds a
+ * Material tonal palette (`ComposeMediaPalette`) from the current track's artwork; without art we
  * fall back to `colorAccent` of the app's car theme, as gearhead's media package info does.
  */
-class MediaAccent(val color: Int) {
-    private val palette: TonalPalette = Hct.fromInt(color).let { TonalPalette.fromHueAndChroma(it.hue, maxOf(it.chroma, 48.0)) }
-
-    /** Fills on dark backgrounds (play pill, progress wave). Measured on AA 18.1: tone ~85. */
-    val light: Int get() = palette.tone(85)
-    /** Content on [light] (the play/pause glyph). Measured: tone ~20. */
-    val onLight: Int get() = palette.tone(20)
-    /** The now-playing button. Measured: tone ~45. */
-    val strong: Int get() = palette.tone(45)
-
+data class MediaAccent(
+    /** Fills on dark backgrounds (play pill, progress bar). */
+    val light: Int,
+    /** Content on [light] (the play/pause glyph). */
+    val onLight: Int,
+    /** The now-playing button. */
+    val strong: Int,
+) {
     companion object {
         private const val KEY_ACCENT = "androidx.car.app.mediaextensions.KEY_MEDIA_ACCENT_COLOR"
         private const val KEY_ACCENT_DARK = "androidx.car.app.mediaextensions.KEY_MEDIA_ACCENT_COLOR_DARK"
         private const val META_CAR_THEME = "com.google.android.gms.car.application.theme"
         /** Used when nothing else gives a colour (Android Auto's blue). */
         const val DEFAULT = 0xFF8AB4F8.toInt()
+        private const val BLACK = 0xFF000000.toInt()
+        private const val WHITE = 0xFFFFFFFF.toInt()
+        /** Android Auto's dark panel (`car_panel`). */
+        private const val SURFACE = 0xFF232529.toInt()
+        private const val MIN_CONTRAST = 3.0
 
-        /** Order: metadata override, artwork seed, app car-theme accent, default. */
-        @Suppress("DEPRECATION")
-        fun resolve(ctx: Context, pkg: String, artSeed: Int? = null, vararg extras: Bundle?): MediaAccent {
-            for (e in extras) {
-                if (e == null) continue
-                for (k in listOf(KEY_ACCENT_DARK, KEY_ACCENT)) {
-                    (e[k] as? Number)?.toInt()?.let { return MediaAccent(it) }
-                }
-            }
-            return MediaAccent(artSeed ?: themeAccent(ctx, pkg) ?: DEFAULT)
+        /** Palette of a seed colour, keeping its chroma. Tones measured on AA 18.1: 85 / 20 / 45. */
+        fun tonal(seed: Int): MediaAccent =
+            TonalPalette.fromInt(seed).let { MediaAccent(it.tone(85), it.tone(20), it.tone(45)) }
+
+        /** An app-chosen accent, used exactly as given. */
+        fun fixed(color: Int): MediaAccent {
+            val c = color or BLACK
+            return MediaAccent(c, if (contrast(c, BLACK) >= contrast(c, WHITE)) BLACK else WHITE, c)
         }
+
+        /** Order: template style, metadata override, artwork seed, app car-theme accent, default. */
+        fun resolve(ctx: Context, pkg: String, styleAccent: Int? = null, artSeed: Int? = null, metadata: Bundle? = null): MediaAccent =
+            (styleAccent ?: metadataAccent(metadata))?.let { fixed(it) }
+                ?: tonal(artSeed ?: themeAccent(ctx, pkg) ?: DEFAULT)
+
+        private fun metadataAccent(b: Bundle?): Int? {
+            @Suppress("DEPRECATION")
+            fun color(key: String) = (b?.get(key) as? Number)?.toInt()
+            return readable(color(KEY_ACCENT), color(KEY_ACCENT_DARK))
+        }
+
+        /**
+         * Which variant of an app's light/dark colour pair to draw on the car's dark surfaces. Apps
+         * disagree on whether "dark" means "for dark themes" or "the darker colour", so the pair is
+         * checked for contrast: the dark variant if it is visible, else whichever is clearer.
+         */
+        fun readable(light: Int?, dark: Int?): Int? {
+            if (light == null || dark == null) return dark ?: light
+            val d = contrast(dark, SURFACE)
+            return if (d >= MIN_CONTRAST || d >= contrast(light, SURFACE)) dark else light
+        }
+
+        private fun contrast(a: Int, b: Int) = ColorUtils.calculateContrast(a or BLACK, b or BLACK)
 
         /**
          * Android Auto's now-playing button: the app's own colour (car-theme accent), never the
          * artwork's, so it stays the same across tracks (e.g. always YT Music red).
          */
-        fun forApp(ctx: Context, pkg: String): MediaAccent = MediaAccent(themeAccent(ctx, pkg) ?: DEFAULT)
+        fun forApp(ctx: Context, pkg: String): MediaAccent = tonal(themeAccent(ctx, pkg) ?: DEFAULT)
 
         private val worker = Executors.newSingleThreadExecutor()
         private val main = Handler(Looper.getMainLooper())
         private val seeds = LruCache<Int, Int>(64)
 
-        /** Material's seed extraction (Celebi quantizer + Score) on a small copy of the art; result on the main thread. */
+        /** The artwork's dominant colour (AndroidX Palette); result on the main thread. */
         fun seedFromArt(art: Bitmap, onSeed: (Int?) -> Unit) {
             val id = System.identityHashCode(art)
             seeds.get(id)?.let { onSeed(it); return }
             worker.execute {
                 val seed = try {
-                    val small = Bitmap.createScaledBitmap(art, 112, 112, true)
-                    val px = IntArray(112 * 112)
-                    small.getPixels(px, 0, 112, 0, 0, 112, 112)
-                    if (small !== art) small.recycle()
-                    Score.score(QuantizerCelebi.quantize(px, 128), 1, 0, true).firstOrNull()
+                    Palette.from(art).generate().dominantSwatch?.rgb
                 } catch (_: Throwable) {
                     null
                 }

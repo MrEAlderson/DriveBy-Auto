@@ -93,7 +93,7 @@ class BrowseAdapter(
 
             title.text = d.title
             // Android Auto sets grid subtitles as large as titles, list subtitles smaller.
-            if (grid) subtitle.textSize = 17f
+            if (grid) subtitle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, res.getDimension(R.dimen.grid_title_text))
             // The current queue item keeps a plain title; trailing bars mark it (static while paused).
             nowPlaying?.let {
                 it.isVisible = row.active

@@ -38,11 +38,11 @@
         android:id="@+id/title"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="4dp"
         android:ellipsize="end"
         android:maxLines="1"
         android:textColor="@color/car_text"
-        android:textSize="20sp" />
+        android:textSize="@dimen/grid_title_text" />
 
     <include layout="@layout/view_subtitle_row" />
 </LinearLayout>

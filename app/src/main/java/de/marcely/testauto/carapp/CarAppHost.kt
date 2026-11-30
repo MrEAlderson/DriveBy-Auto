@@ -236,6 +236,7 @@ class CarAppHost(
         override fun navigationStarted() = main.post { listener.onNavigationActive(true) }.let {}
         override fun navigationEnded() = main.post { listener.onNavigationActive(false) }.let {}
         override fun updateTrip(trip: Bundleable?) {}
+        override fun setVoiceAssistantCapabilities(capabilities: Bundleable?) {}
         override fun getInterfaceVersion() = INavigationHost.VERSION
     }
 

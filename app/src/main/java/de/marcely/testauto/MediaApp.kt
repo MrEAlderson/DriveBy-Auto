@@ -34,14 +34,13 @@ data class MediaApp(
 
     val component: ComponentName get() = ComponentName(packageName, serviceClass)
 
-    /** Unique per app, so every app gets its own task / recents entry (documentLaunchMode). */
+    /** Unique per app (without its name, which can change), so every app gets its own task / recents entry (documentLaunchMode). */
     val uri: Uri
         get() = Uri.Builder()
             .scheme(URI_SCHEME)
             .authority(URI_HOST)
             .appendPath(packageName)
             .appendQueryParameter("svc", serviceClass)
-            .appendQueryParameter("label", label)
             .apply { if (carAppCategory != null) appendQueryParameter("cal", carAppCategory) }
             .apply { if (messaging) appendQueryParameter("msg", "1") }
             .build()
@@ -74,14 +73,15 @@ data class MediaApp(
             MAPS_PACKAGE to "google.navigation:/?free_nav=1",
         )
 
-        fun featuredRank(app: MediaApp): Int {
-            val l = app.label.lowercase()
+        /** By the name the app declares, so renaming it doesn't move it. */
+        private fun featuredRank(pm: PackageManager, app: MediaApp): Int {
+            val l = AppIdentity.appLabel(pm, app.packageName).orEmpty().lowercase()
             val i = FEATURED.indexOfFirst { l.contains(it) }
             return if (i < 0) FEATURED.size else i
         }
 
         /** A Car App Library service with its main category. */
-        private data class CarService(val packageName: String, val name: String, val category: String, val label: String)
+        private data class CarService(val packageName: String, val name: String, val category: String)
 
         private fun carServices(ctx: Context): List<CarService> {
             val pm = ctx.packageManager
@@ -93,7 +93,7 @@ data class MediaApp(
                     val cats = ri.filter?.categoriesIterator()?.asSequence()?.toList().orEmpty()
                     val category = cats.firstOrNull { it.startsWith(CATEGORY_PREFIX) && it != CATEGORY_FEATURE_CLUSTER }
                         ?: (CATEGORY_PREFIX + "OTHER")
-                    CarService(si.packageName, si.name, category, si.applicationInfo.loadLabel(pm).toString())
+                    CarService(si.packageName, si.name, category)
                 }
         }
 
@@ -101,6 +101,7 @@ data class MediaApp(
         fun discover(ctx: Context): List<MediaApp> {
             val pm = ctx.packageManager
             val cal = carServices(ctx)
+            val labels = AppIdentity.Labels(ctx)
             // Optionally show media apps through their own templated car screens instead.
             val templatedMedia = if (CarRail.Settings.templatedMedia(ctx))
                 cal.filter { it.category == CATEGORY_MEDIA }.map { it.packageName }.toSet() else emptySet()
@@ -111,14 +112,14 @@ data class MediaApp(
                 .filter { it.exported && it.packageName != ctx.packageName && it.packageName !in templatedMedia }
                 .distinctBy { it.packageName }
                 .map {
-                    MediaApp(it.packageName, it.name, it.applicationInfo.loadLabel(pm).toString(),
+                    MediaApp(it.packageName, it.name, labels[it.packageName],
                         settingsService = settingsByPkg[it.packageName]?.name)
                 }
                 .toList()
             val mediaPkgs = media.map { it.packageName }.toSet()
             val nav = NAV_APPS.entries.mapNotNull { (pkg, link) ->
-                val info = try { pm.getApplicationInfo(pkg, 0) } catch (_: Exception) { return@mapNotNull null }
-                MediaApp(pkg, "", info.loadLabel(pm).toString(), navDeepLink = link, projection = pkg == MAPS_PACKAGE)
+                try { pm.getApplicationInfo(pkg, 0) } catch (_: Exception) { return@mapNotNull null }
+                MediaApp(pkg, "", labels[pkg], navDeepLink = link, projection = pkg == MAPS_PACKAGE)
             }
             val navPkgs = nav.map { it.packageName }.toSet()
             // Media apps keep the media UI (like Android Auto); settings screens hang off them.
@@ -127,19 +128,19 @@ data class MediaApp(
                 .filter { !(it.category == CATEGORY_MEDIA && it.packageName in mediaPkgs) }
                 .filter { it.packageName !in navPkgs }
                 .distinctBy { it.packageName to it.category }
-                .map { MediaApp(it.packageName, it.name, it.label, carAppCategory = it.category) }
+                .map { MediaApp(it.packageName, it.name, labels[it.packageName], carAppCategory = it.category) }
                 .toList()
             // Messengers that support Android Auto only through notifications (no car app service).
             val taken = (media + nav + templated).map { it.packageName }.toSet()
-            val messengers = notificationMessengers(ctx).filter { it.packageName !in taken }
+            val messengers = notificationMessengers(ctx, labels).filter { it.packageName !in taken }
             return (media + nav + templated + messengers)
-                .sortedWith(compareBy<MediaApp> { featuredRank(it) }.thenBy { it.label.lowercase() })
+                .sortedWith(compareBy<MediaApp> { featuredRank(pm, it) }.thenBy { it.label.lowercase() })
         }
 
         private const val CAR_APP_META = "com.google.android.gms.car.application"
 
         /** Launchable apps whose Android Auto descriptor declares `<uses name="notification"/>`. */
-        private fun notificationMessengers(ctx: Context): List<MediaApp> {
+        private fun notificationMessengers(ctx: Context, labels: AppIdentity.Labels): List<MediaApp> {
             val pm = ctx.packageManager
             return pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), PackageManager.MATCH_DISABLED_COMPONENTS)
                 .asSequence()
@@ -149,7 +150,7 @@ data class MediaApp(
                 .mapNotNull { pkg ->
                     val ai = try { pm.getApplicationInfo(pkg, PackageManager.GET_META_DATA) } catch (_: Exception) { return@mapNotNull null }
                     if ("notification" !in carUses(pm, ai)) return@mapNotNull null
-                    MediaApp(pkg, "", ai.loadLabel(pm).toString(), messaging = true)
+                    MediaApp(pkg, "", labels[pkg], messaging = true)
                 }
                 .toList()
         }
@@ -180,7 +181,7 @@ data class MediaApp(
             val pkg = data.pathSegments.firstOrNull() ?: return null
             val pm = ctx.packageManager
             if (data.getQueryParameter("msg") == "1") {
-                val label = try { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() } catch (_: Exception) { return null }
+                val label = AppIdentity.label(ctx, pkg) ?: return null
                 return MediaApp(pkg, "", label, messaging = true)
             }
             data.getQueryParameter("cal")?.let { category ->
@@ -188,17 +189,13 @@ data class MediaApp(
                 val ok = pm.queryIntentServices(Intent(ACTION_CAR_APP).setPackage(pkg), PackageManager.MATCH_DISABLED_COMPONENTS)
                     .any { it.serviceInfo?.name == svc }
                 if (!ok) return null
-                val label = try { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() } catch (_: Exception) { pkg }
+                val label = AppIdentity.label(ctx, pkg) ?: pkg
                 return MediaApp(pkg, svc, label, carAppCategory = category)
             }
             // Re-resolve instead of trusting the stored class: app updates may rename the service.
             val svc = pm.queryIntentServices(Intent(ACTION_BROWSE).setPackage(pkg), 0)
                 .firstOrNull()?.serviceInfo ?: return null
-            val label = try {
-                svc.applicationInfo.loadLabel(pm).toString()
-            } catch (_: Exception) {
-                data.getQueryParameter("label") ?: pkg
-            }
+            val label = AppIdentity.label(ctx, pkg) ?: pkg
             val settings = carServices(ctx).firstOrNull { it.packageName == pkg && it.category == CATEGORY_SETTINGS }?.name
             return MediaApp(pkg, svc.name, label, settingsService = settings)
         }
@@ -219,7 +216,7 @@ data class MediaApp(
         fun classicMedia(ctx: Context, pkg: String): MediaApp? {
             val svc = ctx.packageManager.queryIntentServices(Intent(ACTION_BROWSE).setPackage(pkg), PackageManager.MATCH_DISABLED_COMPONENTS)
                 .firstOrNull { it.serviceInfo?.exported == true }?.serviceInfo ?: return null
-            return MediaApp(pkg, svc.name, svc.applicationInfo.loadLabel(ctx.packageManager).toString())
+            return MediaApp(pkg, svc.name, AppIdentity.label(ctx, pkg) ?: pkg)
         }
 
         /** A media app's settings screen as a launchable templated car app. */

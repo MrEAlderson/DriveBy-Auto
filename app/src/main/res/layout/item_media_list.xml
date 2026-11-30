@@ -6,7 +6,7 @@
     android:layout_height="wrap_content"
     android:background="?attr/selectableItemBackground"
     android:gravity="center_vertical"
-    android:minHeight="76dp"
+    android:minHeight="83dp"
     android:orientation="horizontal"
     android:paddingHorizontal="12dp"
     android:paddingVertical="8dp">
@@ -51,7 +51,7 @@
             android:ellipsize="end"
             android:maxLines="2"
             android:textColor="@color/car_text"
-            android:textSize="24sp" />
+            android:textSize="@dimen/list_title_text" />
 
         <include layout="@layout/view_subtitle_row" />
     </LinearLayout>
@@ -59,8 +59,8 @@
     <!-- Android Auto marks browsable rows with a trailing chevron. -->
     <ImageView
         android:id="@+id/chevron"
-        android:layout_width="32dp"
-        android:layout_height="32dp"
+        android:layout_width="38dp"
+        android:layout_height="38dp"
         android:layout_marginStart="12dp"
         android:importantForAccessibility="no"
         android:src="@drawable/ic_chevron"

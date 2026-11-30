@@ -40,6 +40,7 @@ dependencies {
     implementation(libs.androidx.media)
     implementation(libs.androidx.car.app)
     implementation(libs.zxing.core)
+    implementation(libs.androidx.palette)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)

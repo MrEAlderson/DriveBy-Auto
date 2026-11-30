@@ -1,6 +1,7 @@
 package de.marcely.testauto
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Resources
 import android.graphics.Bitmap
@@ -14,6 +15,7 @@ import android.os.SystemClock
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaControllerCompat
 import android.support.v4.media.session.PlaybackStateCompat
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.animation.PathInterpolator
@@ -23,13 +25,14 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
+import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import de.marcely.testauto.BrowseAdapter.Companion.number
 import kotlin.math.max
 
 /**
  * Android Auto 18's playback view (layout `view_now_playing`), driven by a media session: blurred
- * art backdrop, metadata, wavy progress bar, and the control row (accent play pill, skip buttons,
+ * art backdrop, metadata, progress bar, and the control row (accent play pill, skip buttons,
  * custom actions) with Android Auto's slot reservation and overflow rules, plus its motion
  * (slide-up, play/pause morph, track change).
  *
@@ -44,11 +47,17 @@ class PlaybackPanel(
     appIcon: Bitmap?,
     private val controller: () -> MediaControllerCompat?,
     private val callbacks: Callbacks,
+    /** Hosted for a Car App Library app: Android Auto then draws the flat progress bar. */
+    private val templated: Boolean = false,
 ) {
     interface Callbacks {
         fun onSourceClicked()
         fun onBrowseClicked()
         fun onQueueClicked()
+        /** Whether swiping the view down may close it now. */
+        fun canSwipeClose(): Boolean
+        /** Swiped down far enough: close it ([setVisible] or [slideOut] carry on from there). */
+        fun onSwipeClosed()
     }
 
     /** One slot of the playback control row. */
@@ -76,8 +85,9 @@ class PlaybackPanel(
     private val times: View = root.findViewById(R.id.np_times)
     private val pos: TextView = root.findViewById(R.id.np_pos)
     private val dur: TextView = root.findViewById(R.id.np_dur)
-    private val queue: View = root.findViewById(R.id.np_queue)
-    private val wave = WavyProgressDrawable(res.displayMetrics.density)
+    private val headerTitle: TextView = root.findViewById(R.id.np_header_title)
+    private val headerActions: LinearLayout = root.findViewById(R.id.np_header_actions)
+    private val progress = MediaProgressDrawable(d, if (templated) MediaProgressDrawable.Style.FLAT else MediaProgressDrawable.Style.WAVY)
     private val controls: LinearLayout = root.findViewById(R.id.np_controls)
     private val overflow: LinearLayout = root.findViewById(R.id.np_overflow)
     private val topBar: View = root.findViewById(R.id.np_top_bar)
@@ -101,7 +111,7 @@ class PlaybackPanel(
     /** Narrow (portrait) layouts shrink the control row. */
     private var compactControls = false
 
-    /** The app's accent: play pill, progress wave, and the host's now-playing button. */
+    /** The app's accent: play pill, progress bar, and the host's now-playing button. */
     var accent: MediaAccent = MediaAccent.resolve(ctx, packageName)
         private set
 
@@ -115,17 +125,18 @@ class PlaybackPanel(
     init {
         applyOrientation()
         // The text block's height changes with the title's line count and the overflow row.
-        info.addOnLayoutChangeListener { _, l, t, r, _, ol, ot, or, _ -> if (portrait && (t != ot || r - l != or - ol)) body.post { fitPortraitArt() } }
-        root.findViewById<ImageView>(R.id.np_app_icon).apply {
-            setImageBitmap(appIcon)
-            contentDescription = label
-        }
+        info.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob -> if (t != ot || b != ob || r - l != or - ol) body.post { fitArt() } }
+        bindApp(label, appIcon)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             bg.setRenderEffect(RenderEffect.createBlurEffect(80f, 80f, Shader.TileMode.CLAMP))
         }
-        seek.progressDrawable = wave
-        wave.color = accent.light
+        seek.progressDrawable = progress
+        progress.color = accent.light
         setupArtSwipe()
+        (root as SwipeDismissLayout).apply {
+            canDismiss = callbacks::canSwipeClose
+            onDismiss = callbacks::onSwipeClosed
+        }
         // Re-plan the custom action slots when the row's width changes (rotation, split screen).
         controls.addOnLayoutChangeListener { _, l, _, r, _, ol, _, or, _ ->
             if (r - l != or - ol) root.post { controlsSignature = null; bindControls() }
@@ -137,7 +148,6 @@ class PlaybackPanel(
             if (switcher) setOnClickListener { callbacks.onSourceClicked() } else background = null
         }
         root.findViewById<View>(R.id.np_browse).setOnClickListener { callbacks.onBrowseClicked() }
-        queue.setOnClickListener { callbacks.onQueueClicked() }
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) {
                 if (fromUser) pos.text = formatTime(p.toLong())
@@ -161,16 +171,21 @@ class PlaybackPanel(
         // Sizes come from values / values-port / values-sw600dp; re-read them, since rotation
         // doesn't re-inflate this view.
         topBar.layoutParams = topBar.layoutParams.apply { height = res.getDimensionPixelSize(R.dimen.np_bar_height) }
-        title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, res.getDimension(R.dimen.np_title_text))
-        subtitle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, res.getDimension(R.dimen.np_subtitle_text))
-        pos.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, res.getDimension(R.dimen.np_time_text))
-        dur.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, res.getDimension(R.dimen.np_time_text))
+        topBar.setPaddingRelative(topBar.paddingStart, 0, res.getDimensionPixelSize(R.dimen.np_bar_end), 0)
+        val source = root.findViewById<View>(R.id.np_source)
+        source.layoutParams = (source.layoutParams as LinearLayout.LayoutParams).apply { marginStart = res.getDimensionPixelSize(R.dimen.np_source_margin) }
+        headerTitle.layoutParams = (headerTitle.layoutParams as LinearLayout.LayoutParams).apply { marginStart = res.getDimensionPixelSize(R.dimen.np_header_title_margin) }
+        headerTitle.setTextSize(TypedValue.COMPLEX_UNIT_PX, res.getDimension(R.dimen.np_title_text))
+        title.setTextSize(TypedValue.COMPLEX_UNIT_PX, res.getDimension(R.dimen.np_title_text))
+        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_PX, res.getDimension(R.dimen.np_subtitle_text))
+        pos.setTextSize(TypedValue.COMPLEX_UNIT_PX, res.getDimension(R.dimen.np_time_text))
+        dur.setTextSize(TypedValue.COMPLEX_UNIT_PX, res.getDimension(R.dimen.np_time_text))
         val side = res.getDimensionPixelSize(R.dimen.np_side)
         column.setPadding(side, column.paddingTop, if (portrait) side else res.getDimensionPixelSize(R.dimen.np_art_margin_end), column.paddingBottom)
 
         val artSize = res.getDimensionPixelSize(R.dimen.np_art)
         art.layoutParams = (art.layoutParams as FrameLayout.LayoutParams).apply {
-            // Portrait: sized and centred by fitPortraitArt once the body is laid out.
+            // Sized and placed by fitArt once the body is laid out.
             width = artSize
             height = artSize
             gravity = if (portrait) Gravity.TOP or Gravity.CENTER_HORIZONTAL else Gravity.TOP or Gravity.END
@@ -193,11 +208,46 @@ class PlaybackPanel(
             gravity = if (portrait) Gravity.END else Gravity.NO_GRAVITY
             marginStart = if (portrait) 0 else (12 * d).toInt()
         }
-        if (portrait) body.post { fitPortraitArt() }
+        // Portrait: a short title keeps the room of a long one, so nothing moves between tracks.
+        // (It sits at the bottom of that room, next to the artist.)
+        title.minLines = if (portrait) 2 else 0
+        title.gravity = if (portrait) Gravity.BOTTOM else Gravity.TOP
+        // Likewise the actions row, whether or not the track has custom actions.
+        actionsRow.minimumHeight = if (portrait) res.getDimensionPixelSize(R.dimen.np_play) else 0
+        if (!portrait) insetSeekRow(0)
+        body.post { fitArt() }
         // The centred portrait row fits full-size buttons down to very narrow screens.
         compactControls = portrait && cfg.screenWidthDp < 360
         controlsSignature = null
+        boundQueue = null
+        if (ready) bindHeaderActions()
         if (ready) bindControls() // during setup the session isn't connected yet
+    }
+
+    private fun fitArt() {
+        if (body.width == 0 || info.height == 0) return
+        if (portrait) fitPortraitArt() else fitLandscapeArt()
+    }
+
+    /** Landscape: the art reaches from the top down to where the progress bar (its thumb) ends. */
+    private fun fitLandscapeArt() {
+        val top = (14 * d).toInt()
+        val barBottom = column.top + info.top + seekRow.top + seek.top + seek.height / 2 + (12 * d).toInt()
+        // The text beside it keeps at least half the width.
+        val size = minOf(barBottom - top, body.width / 2).coerceAtLeast((96 * d).toInt())
+        val lp = art.layoutParams as FrameLayout.LayoutParams
+        val margin = (barBottom - size).coerceAtLeast(0)
+        val textEnd = size + (24 * d).toInt()
+        val infoLp = info.layoutParams as LinearLayout.LayoutParams
+        if (infoLp.marginEnd != textEnd) {
+            infoLp.marginEnd = textEnd
+            info.layoutParams = infoLp
+        }
+        if (lp.width == size && lp.topMargin == margin) return
+        lp.width = size
+        lp.height = size
+        lp.topMargin = margin
+        art.layoutParams = lp
     }
 
     /**
@@ -205,19 +255,29 @@ class PlaybackPanel(
      * between the side margins) and is centred in it, instead of a fixed size with a gap below.
      */
     private fun fitPortraitArt() {
-        if (!portrait || body.width == 0) return
         val top = (14 * d).toInt()
         val gapBelow = (20 * d).toInt()
         val free = column.top + info.top - top - gapBelow
         val maxW = body.width - 2 * res.getDimensionPixelSize(R.dimen.np_side)
         val size = minOf(maxW, free).coerceAtLeast((96 * d).toInt())
         val margin = top + ((free - size) / 2).coerceAtLeast(0)
+        // Where the art can't be as wide as the screen allows, the progress bar narrows with it.
+        // (Only the bar's row: its height, and so the room for the art, doesn't change with it.)
+        insetSeekRow((maxW - size).coerceAtLeast(0) / 2)
         val lp = art.layoutParams as FrameLayout.LayoutParams
         if (lp.width == size && lp.topMargin == margin) return
         lp.width = size
         lp.height = size
         lp.topMargin = margin
         art.layoutParams = lp
+    }
+
+    private fun insetSeekRow(inset: Int) {
+        val lp = seekRow.layoutParams as LinearLayout.LayoutParams
+        if (lp.marginStart == inset && lp.marginEnd == inset) return
+        lp.marginStart = inset
+        lp.marginEnd = inset
+        seekRow.layoutParams = lp
     }
 
     /** Swiping the art sideways skips tracks (left: next, right: previous), where the app allows it. */
@@ -248,13 +308,73 @@ class PlaybackPanel(
     /** Decode size for the art: portrait art can be nearly as wide as the screen. */
     private fun artLoadSize(): Int {
         val base = res.getDimensionPixelSize(R.dimen.np_art)
-        return if (portrait) maxOf(base, (res.configuration.screenWidthDp * d).toInt()) else base
+        val cfg = res.configuration
+        return maxOf(base, ((if (portrait) cfg.screenWidthDp else cfg.screenHeightDp) * d).toInt())
     }
 
-    /** Templated apps draw their own header; hide ours then. */
-    var showTopBar: Boolean
-        get() = topBar.isVisible
-        set(v) { topBar.isVisible = v }
+    /** What a templated app's `MediaPlaybackTemplate` asks for. */
+    class TemplateSpec(
+        val title: CharSequence?,
+        val actions: List<HeaderAction>,
+        val accent: Int?,
+        val cap: MediaProgressDrawable.Cap,
+    )
+
+    /** Set while a playback template is shown: its header and style replace the defaults. */
+    var template: TemplateSpec? = null
+        set(v) {
+            field = v
+            headerTitle.text = v?.title
+            progress.cap = v?.cap ?: MediaProgressDrawable.Cap.DEFAULT
+            boundQueue = null
+            bindHeaderActions()
+            updateAccent()
+        }
+
+    /** Whether our own "Queue" button is currently in the header; null forces a rebuild. */
+    private var boundQueue: Boolean? = null
+
+    private fun bindHeaderActions() {
+        val t = template
+        val hasQueue = t == null && controller()?.queue?.isNotEmpty() == true
+        if (hasQueue == boundQueue) return
+        boundQueue = hasQueue
+        headerActions.removeAllViews()
+        val actions = t?.actions ?: if (!hasQueue) emptyList() else listOf(
+            HeaderAction(ctx.getString(R.string.queue), { it.setImageResource(R.drawable.ic_queue); it.imageTintList = ColorStateList.valueOf(ctx.getColor(R.color.np_text)) }) {
+                callbacks.onQueueClicked()
+            })
+        // Portrait headers have no room for several labelled buttons next to the title.
+        val iconsOnly = portrait && actions.size > 1
+        actions.forEachIndexed { i, a ->
+            headerActions.addView(a.createView(ctx, iconsOnly).apply {
+                if (i > 0) (layoutParams as LinearLayout.LayoutParams).marginStart = ((if (portrait) 8 else 16) * d).toInt()
+            })
+        }
+    }
+
+    /** The header's app icon: the app's monochrome logo if it has one, unless its launcher icon was changed. */
+    fun bindApp(label: CharSequence, icon: Bitmap?) {
+        val attribution = attributionIcon()
+        root.findViewById<SquareImageView>(R.id.np_app_icon).apply {
+            contentDescription = label
+            circle = attribution == null
+            scaleType = if (attribution == null) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
+            if (attribution == null) setImageBitmap(icon) else setImageDrawable(attribution)
+            val size = res.getDimensionPixelSize(if (attribution == null) R.dimen.np_app_icon else R.dimen.np_attribution_icon)
+            layoutParams = layoutParams.apply { width = size; height = size }
+        }
+    }
+
+    /** The app's monochrome logo (`androidx.car.app.TintableAttributionIcon`), tinted white as in Android Auto. */
+    private fun attributionIcon(): Drawable? = if (AppIdentity.hasCustomIcon(ctx, packageName)) null else try {
+        val app = ctx.packageManager.getApplicationInfo(packageName, PackageManager.GET_META_DATA)
+        val id = app.metaData?.getInt(META_ATTRIBUTION_ICON, 0) ?: 0
+        if (id == 0) null
+        else ctx.packageManager.getResourcesForApplication(app).getDrawable(id, null)?.mutate()?.apply { setTint(0xFFFFFFFF.toInt()) }
+    } catch (_: Exception) {
+        null
+    }
 
     val isVisible: Boolean get() = root.isVisible
 
@@ -268,7 +388,7 @@ class PlaybackPanel(
     // ---------------------------------------------------------------- session updates
 
     fun onControllerChanged(c: MediaControllerCompat?) {
-        queue.isVisible = c?.queue?.isNotEmpty() == true
+        bindHeaderActions()
         updateAccent()
         controlsSignature = null
         bindControls()
@@ -279,8 +399,7 @@ class PlaybackPanel(
         seek.isEnabled = (s?.actions ?: 0L) and PlaybackStateCompat.ACTION_SEEK_TO != 0L
         seek.thumb?.mutate()?.alpha = if (seek.isEnabled) 255 else 0
         bindControls()
-        queue.isVisible = controller()?.queue?.isNotEmpty() == true
-        wave.animating = isPlaying && root.isShown
+        bindHeaderActions()
         root.removeCallbacks(ticker)
         updateProgress()
         if (isPlaying) root.postDelayed(ticker, 500)
@@ -298,6 +417,10 @@ class PlaybackPanel(
             info.alpha = 0f; info.translationX = 24 * d
             info.animate().alpha(1f).translationX(0f).setDuration(350).setInterpolator(emphasized).start()
         }
+        if (trackKey != lastTrackKey || artDeadline == 0L) {
+            artShown = false
+            artDeadline = SystemClock.uptimeMillis() + ART_GRACE_MS
+        }
         lastTrackKey = trackKey
         title.text = desc?.title
         subtitle.text = desc?.subtitle ?: m?.getString(MediaMetadataCompat.METADATA_KEY_ARTIST)
@@ -310,23 +433,43 @@ class PlaybackPanel(
             ?: m?.getBitmap(MediaMetadataCompat.METADATA_KEY_ART)
             ?: desc?.iconBitmap
         val uri = desc?.iconUri
-            ?: m?.getString(MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI)?.let(android.net.Uri::parse)
-            ?: m?.getString(MediaMetadataCompat.METADATA_KEY_ART_URI)?.let(android.net.Uri::parse)
-        // Android Auto colours the player from the artwork (Material palette seeded by the art).
-        ArtLoader.load(art, bitmap, uri, artLoadSize(), R.drawable.ic_music_note) { b ->
-            artSeed = null
-            if (b == null) { updateAccent(); return@load }
-            val key = trackKey
-            MediaAccent.seedFromArt(b) { seed -> if (lastTrackKey == key) { artSeed = seed; updateAccent() } }
+            ?: m?.getString(MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI)?.takeIf { it.isNotBlank() }?.let(android.net.Uri::parse)
+            ?: m?.getString(MediaMetadataCompat.METADATA_KEY_ART_URI)?.takeIf { it.isNotBlank() }?.let(android.net.Uri::parse)
+        // Apps often publish a track before its picture; an update without one doesn't take it away again.
+        if (bitmap != null || uri != null || !artShown) {
+            art.removeCallbacks(artFallback)
+            // Android Auto colours the player from the artwork (Material palette seeded by the art).
+            ArtLoader.load(art, bitmap, uri, artLoadSize(), R.drawable.ic_music_note) { b ->
+                artSeed = null
+                if (b == null) { updateAccent(); awaitArt(); return@load }
+                artShown = true
+                val key = trackKey
+                MediaAccent.seedFromArt(b) { seed -> if (lastTrackKey == key) { artSeed = seed; updateAccent() } }
+            }
+            ArtLoader.load(bg, bitmap, uri, res.getDimensionPixelSize(R.dimen.np_art), 0)
         }
-        ArtLoader.load(bg, bitmap, uri, res.getDimensionPixelSize(R.dimen.np_art), 0)
         val length = m?.getLong(MediaMetadataCompat.METADATA_KEY_DURATION) ?: 0L
         seek.max = max(0L, length).toInt()
         dur.text = if (length > 0) " / " + formatTime(length) else ""
         // Live streams have no duration: Android Auto drops the progress bar for them.
-        seek.isVisible = length > 0
-        times.isVisible = length > 0
+        // Hidden, but keeping their room: nothing else moves.
+        seek.isInvisible = length <= 0
+        times.isInvisible = length <= 0
         updateProgress()
+    }
+
+    /** The current track's picture is showing. */
+    private var artShown = false
+    /** Until then (uptime) a missing picture counts as still loading. */
+    private var artDeadline = 0L
+    private val artFallback = Runnable { art.setImageResource(R.drawable.ic_music_note) }
+
+    /** No picture (yet): the loading skeleton, and only after a while the generic note. */
+    private fun awaitArt() {
+        val wait = artDeadline - SystemClock.uptimeMillis()
+        if (wait <= 0) return
+        art.setImageDrawable(SkeletonDrawable())
+        art.postDelayed(artFallback, wait)
     }
 
     fun stop() = root.removeCallbacks(ticker)
@@ -337,18 +480,31 @@ class PlaybackPanel(
     fun setVisible(visible: Boolean) {
         root.animate().cancel()
         val shift = root.height.takeIf { it > 0 }?.let { it * 0.1f } ?: (48 * d)
-        wave.animating = visible && isPlaying
-        if (visible && (!root.isVisible || root.alpha < 1f)) {
+        if (visible && (!root.isVisible || root.alpha < 1f || root.translationY != 0f)) {
             root.isVisible = true
             root.alpha = 0f
             root.translationY = shift
-            root.animate().alpha(1f).translationY(0f).setDuration(320).setInterpolator(emphasized).start()
+            root.animate().alpha(1f).translationY(0f).setDuration(280).setInterpolator(emphasized).withLayer().start()
         } else if (!visible && root.isVisible) {
             overflow.isVisible = false
-            root.animate().alpha(0f).translationY(shift).setDuration(200)
+            // Already dragged down: leave through the bottom instead of sinking a little.
+            val end = if (root.translationY > 0f) root.height.toFloat() else shift
+            root.animate().alpha(0f).translationY(end).setDuration(160).withLayer()
                 .setInterpolator(PathInterpolator(0.3f, 0f, 0.8f, 0.15f))
                 .withEndAction { root.isVisible = false; root.alpha = 1f; root.translationY = 0f }.start()
         }
+    }
+
+    /**
+     * Leaves downwards from where it was dragged to, then runs [then]. Used when the view is part of
+     * an app's own screen: the app has to close that, and if it doesn't, the view comes back.
+     */
+    fun slideOut(then: () -> Unit) {
+        root.animate().cancel()
+        root.animate().translationY(root.height.toFloat()).setDuration(200).withEndAction {
+            then()
+            root.postDelayed({ if (root.isAttachedToWindow && root.translationY > 0f) (root as SwipeDismissLayout).settle() }, 1000)
+        }.start()
     }
 
     /** Closes the overflow row if open; true if it was. */
@@ -397,10 +553,10 @@ class PlaybackPanel(
     var onAccentChanged: (() -> Unit)? = null
 
     private fun updateAccent() {
-        val a = MediaAccent.resolve(ctx, packageName, artSeed, metadata?.bundle)
-        if (a.color == accent.color && ready) return
+        val a = MediaAccent.resolve(ctx, packageName, template?.accent, artSeed, metadata?.bundle)
+        if (a == accent && ready) return
         accent = a
-        wave.color = a.light
+        progress.color = a.light
         playButton?.let { tintPlay(it) }
         onAccentChanged?.invoke()
     }
@@ -470,7 +626,11 @@ class PlaybackPanel(
                     controls.addView(slotView(c), LinearLayout.LayoutParams(wrap, wrap).apply { if (i > 0) marginStart = gap })
                 }
             }
-            actionsRow.isVisible = portrait && right.isNotEmpty()
+            actionsRow.visibility = when {
+                !portrait -> View.GONE
+                right.isEmpty() -> View.INVISIBLE
+                else -> View.VISIBLE
+            }
             bindOverflow()
         }
         val playing = isPlaying
@@ -526,17 +686,17 @@ class PlaybackPanel(
             setImageResource(icon)
             contentDescription = ctx.getString(desc)
             scaleType = ImageView.ScaleType.FIT_CENTER
-            val pad = if (play) (size * 0.27f).toInt() else (size * 0.22f).toInt()
+            val pad = if (play) (size * 0.2f).toInt() else (size * 0.18f).toInt()
             setPadding(pad, pad, pad, pad)
             background = ctx.getDrawable(if (play) R.drawable.bg_play_pill else R.drawable.bg_round_button)
-            imageTintList = ColorStateList.valueOf(ctx.getColor(R.color.car_text))
+            imageTintList = ColorStateList.valueOf(ctx.getColor(R.color.np_text))
             setOnClickListener { onClick() }
         }
 
     private fun customButton(a: PlaybackStateCompat.CustomAction, size: Int) = ImageButton(ctx).apply {
         contentDescription = a.name
         scaleType = ImageView.ScaleType.FIT_CENTER
-        val pad = (size * 0.22f).toInt()
+        val pad = (size * 0.18f).toInt()
         setPadding(pad, pad, pad, pad)
         background = ctx.getDrawable(R.drawable.bg_round_button)
         setImageDrawable(remoteDrawable(a.icon) ?: ctx.getDrawable(R.drawable.ic_more))
@@ -559,7 +719,7 @@ class PlaybackPanel(
 
     private fun remoteDrawable(resId: Int): Drawable? = try {
         val r = remoteRes ?: ctx.packageManager.getResourcesForApplication(packageName).also { remoteRes = it }
-        r.getDrawable(resId, null)?.mutate()?.apply { setTint(0xFFFFFFFF.toInt()) }
+        r.getDrawable(resId, null)?.mutate()?.apply { setTint(ctx.getColor(R.color.np_text)) }
     } catch (_: Exception) {
         null
     }
@@ -567,10 +727,13 @@ class PlaybackPanel(
     private fun Bundle?.flag(key: String) = this?.getBoolean(key, false) == true || number(key) == 1L
 
     companion object {
+        /** How long a track may take to come up with a picture before the generic note shows. */
+        private const val ART_GRACE_MS = 5000L
         /** Custom actions on the right of the control row (AA 18 shows four with YT Music). */
         private const val MAX_RIGHT = 4
         /** Portrait: the actions row spans the width, so one more fits. */
         private const val MAX_RIGHT_PORTRAIT = 5
+        private const val META_ATTRIBUTION_ICON = "androidx.car.app.TintableAttributionIcon"
         private const val RESERVE_PREV = "android.media.playback.ALWAYS_RESERVE_SPACE_FOR.ACTION_SKIP_TO_PREVIOUS"
         private const val RESERVE_NEXT = "android.media.playback.ALWAYS_RESERVE_SPACE_FOR.ACTION_SKIP_TO_NEXT"
         private const val RESERVE_PREV_LEGACY = "com.google.android.gms.car.media.ALWAYS_RESERVE_SPACE_FOR.ACTION_SKIP_TO_PREVIOUS"

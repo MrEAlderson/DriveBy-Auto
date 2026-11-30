@@ -6,7 +6,10 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 
-/** Checks once per app start (from the launcher or any shortcut) that the AA Spoof module matches this app. */
+/**
+ * Once per app start (from the launcher or any shortcut): checks that the AA Spoof module matches
+ * this app, and brings the pinned shortcuts up to date.
+ */
 class CarMediaApp : Application() {
     override fun onCreate() {
         super.onCreate()
@@ -14,6 +17,7 @@ class CarMediaApp : Application() {
             override fun onActivityResumed(activity: Activity) {
                 unregisterActivityLifecycleCallbacks(this)
                 checkModule(activity)
+                syncShortcuts()
             }
             override fun onActivityCreated(activity: Activity, state: Bundle?) {}
             override fun onActivityStarted(activity: Activity) {}
@@ -23,6 +27,12 @@ class CarMediaApp : Application() {
             override fun onActivityDestroyed(activity: Activity) {}
         })
     }
+
+    /** Pinned shortcuts follow apps that were renamed or got another icon meanwhile. */
+    private fun syncShortcuts() = Thread {
+        // Throws while the user is locked or when the launcher limits updates; the next start retries.
+        try { Shortcuts.sync(this, MediaApp.discover(this)) } catch (_: IllegalStateException) {}
+    }.start()
 
     private fun checkModule(activity: Activity) = Thread {
         if (SpoofModule.state(this) != SpoofModule.State.OUTDATED) return@Thread

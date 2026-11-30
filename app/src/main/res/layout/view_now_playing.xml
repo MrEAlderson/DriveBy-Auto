@@ -3,9 +3,9 @@
     Android Auto 18 playback view (measured on AA 18.1 / YT Music): blurred-art backdrop; top bar with
     back arrow, app icon and an outlined Queue pill; art at the top end; title, artist and a wavy
     progress bar with "pos / length" bottom start; a pill play button, skip buttons, and the app's
-    custom actions along the bottom.
+    custom actions along the bottom. Dragging it down closes it.
 -->
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<de.marcely.testauto.SwipeDismissLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/now_playing"
     android:layout_width="match_parent"
@@ -26,7 +26,8 @@
         android:id="@+id/np_scrim"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="@color/np_scrim" />
+        android:alpha="0.76"
+        android:background="?attr/carPanelColor" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -40,12 +41,14 @@
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="12dp"
-            android:paddingEnd="16dp">
+            android:paddingEnd="@dimen/np_bar_end">
 
             <ImageButton
                 android:id="@+id/np_browse"
                 style="@style/CarIconButton"
                 android:contentDescription="@string/back"
+                android:padding="11dp"
+                android:scaleType="fitCenter"
                 android:src="@drawable/ic_back" />
 
             <!-- Media source icon; tapping opens the source switcher. -->
@@ -53,7 +56,7 @@
                 android:id="@+id/np_source"
                 android:layout_width="@dimen/touch"
                 android:layout_height="@dimen/touch"
-                android:layout_marginStart="24dp"
+                android:layout_marginStart="@dimen/np_source_margin"
                 android:background="@drawable/bg_round_button">
 
                 <de.marcely.testauto.SquareImageView
@@ -66,39 +69,25 @@
                     app:circle="true" />
             </FrameLayout>
 
-            <Space
+            <!-- Templated apps: their header's title. -->
+            <TextView
+                android:id="@+id/np_header_title"
                 android:layout_width="0dp"
-                android:layout_height="0dp"
-                android:layout_weight="1" />
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/np_header_title_margin"
+                android:layout_marginEnd="16dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/car_text"
+                android:textSize="@dimen/np_title_text" />
 
+            <!-- Outlined buttons: "Queue", or a templated app's own header actions. -->
             <LinearLayout
-                android:id="@+id/np_queue"
+                android:id="@+id/np_header_actions"
                 android:layout_width="wrap_content"
-                android:layout_height="@dimen/np_queue_height"
-                android:background="@drawable/bg_outline_pill"
-                android:contentDescription="@string/queue"
-                android:gravity="center"
-                android:orientation="horizontal"
-                android:paddingStart="22dp"
-                android:paddingEnd="26dp"
-                android:visibility="gone">
-
-                <ImageView
-                    android:layout_width="28dp"
-                    android:layout_height="28dp"
-                    android:importantForAccessibility="no"
-                    android:src="@drawable/ic_queue"
-                    app:tint="@color/car_text" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
-                    android:fontFamily="sans-serif-medium"
-                    android:text="@string/queue"
-                    android:textColor="@color/car_text"
-                    android:textSize="@dimen/np_queue_text" />
-            </LinearLayout>
+                android:layout_height="wrap_content"
+                android:orientation="horizontal" />
         </LinearLayout>
 
         <FrameLayout
@@ -170,7 +159,7 @@
                             android:layout_weight="1"
                             android:ellipsize="end"
                             android:maxLines="1"
-                            android:textColor="@color/car_text2"
+                            android:textColor="@color/np_text2"
                             android:textSize="@dimen/np_subtitle_text" />
                     </LinearLayout>
 
@@ -199,7 +188,8 @@
                             android:layout_weight="1"
                             android:maxHeight="24dp"
                             android:minHeight="24dp"
-                            android:paddingHorizontal="0dp"
+                            android:paddingStart="0dp"
+                            android:paddingEnd="0dp"
                             android:splitTrack="false"
                             android:thumb="@android:color/transparent" />
 
@@ -213,14 +203,14 @@
                                 android:id="@+id/np_pos"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:textColor="@color/car_text"
+                                android:textColor="@color/np_text"
                                 android:textSize="@dimen/np_time_text" />
 
                             <TextView
                                 android:id="@+id/np_dur"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:textColor="@color/car_text"
+                                android:textColor="@color/np_text"
                                 android:textSize="@dimen/np_time_text" />
                         </LinearLayout>
                     </LinearLayout>
@@ -258,4 +248,4 @@
             </LinearLayout>
         </FrameLayout>
     </LinearLayout>
-</FrameLayout>
+</de.marcely.testauto.SwipeDismissLayout>

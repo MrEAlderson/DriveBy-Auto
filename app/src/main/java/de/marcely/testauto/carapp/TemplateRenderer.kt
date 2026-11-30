@@ -4,17 +4,20 @@ package de.marcely.testauto.carapp
 
 import android.annotation.SuppressLint
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Typeface
+import android.graphics.drawable.InsetDrawable
+import android.os.Build
 import android.text.Editable
 import android.text.TextWatcher
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -24,6 +27,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.car.app.OnDoneCallback
+import androidx.car.app.annotations.ExperimentalCarApi
 import androidx.car.app.media.model.MediaPlaybackTemplate
 import androidx.car.app.model.GridSection
 import androidx.car.app.model.RowSection
@@ -37,6 +41,7 @@ import de.marcely.testauto.EqualizerView
 import androidx.car.app.messaging.model.ConversationItem
 import androidx.car.app.model.Action
 import androidx.car.app.model.ActionStrip
+import androidx.car.app.model.CarColor
 import androidx.car.app.model.CarIcon
 import androidx.car.app.model.CarText
 import androidx.car.app.model.GridItem
@@ -52,6 +57,7 @@ import androidx.car.app.model.PaneTemplate
 import androidx.car.app.model.PlaceListMapTemplate
 import androidx.car.app.model.Row
 import androidx.car.app.model.SearchTemplate
+import androidx.car.app.model.StrokeCap
 import androidx.car.app.model.TabTemplate
 import androidx.car.app.model.Template
 import androidx.car.app.model.signin.InputSignInMethod
@@ -70,6 +76,12 @@ import androidx.car.app.navigation.model.TravelEstimate
 import androidx.core.view.isVisible
 import com.google.android.material.button.MaterialButton
 import androidx.appcompat.widget.SwitchCompat
+import de.marcely.testauto.CarRail
+import de.marcely.testauto.CarTabs
+import de.marcely.testauto.MediaAccent
+import de.marcely.testauto.HeaderAction
+import de.marcely.testauto.MediaProgressDrawable
+import de.marcely.testauto.PlaybackPanel
 import de.marcely.testauto.R
 import de.marcely.testauto.SquareImageView
 import kotlin.math.max
@@ -81,7 +93,8 @@ import kotlin.math.max
  */
 class TemplateRenderer(
     private val activity: AppCompatActivity,
-    private val appIcon: Bitmap?,
+    /** Render again after changing it. */
+    var appIcon: Bitmap?,
     private val callbacks: Callbacks,
 ) {
     interface Callbacks {
@@ -91,9 +104,12 @@ class TemplateRenderer(
         fun openConversation(item: ConversationItem)
         fun openUrl(url: String)
         /** Android Auto's playback view for templated media apps (null if none yet). */
-        fun playbackView(): View?
+        fun playbackView(template: PlaybackPanel.TemplateSpec): View?
         /** The standard "now playing" action: show the playback view. */
         fun showPlayback()
+        /** Whether the app's media session has something to show / is playing. */
+        fun hasMedia(): Boolean
+        fun isPlaying(): Boolean
     }
 
     private val ctx = activity
@@ -116,7 +132,20 @@ class TemplateRenderer(
         centeredText(ctx.getString(R.string.cal_render_failed, t.javaClass.simpleName, e.javaClass.simpleName))
     }
 
-    private fun renderOrThrow(t: Template): View = when (t) {
+    /** Templates drawn as a card over a map get a small header instead of the full-width one. */
+    private var compactHeaders = false
+
+    private fun renderOrThrow(t: Template): View {
+        val outer = compactHeaders
+        compactHeaders = outer || isMapTemplate(t)
+        try {
+            return build(t)
+        } finally {
+            compactHeaders = outer
+        }
+    }
+
+    private fun build(t: Template): View = when (t) {
         is ListTemplate -> list(t)
         is GridTemplate -> grid(t)
         is PaneTemplate -> pane(t)
@@ -175,7 +204,7 @@ class TemplateRenderer(
         val items = list.items.filterIsInstance<GridItem>()
         if (items.isEmpty()) return@page centeredText(CarModel.text(ctx, list.noItemsMessage))
         val body = column().apply { setPadding(px(16), 0, px(16), px(16)) }
-        body.addView(gridRows(items, t.itemSize, t.itemImageShape == 2))
+        body.addView(gridRows(items, gridCell(t.itemSize), t.itemImageShape == 2))
         notifyVisible(list, items.size)
         withFabs(scroll(body), t.actions)
     }
@@ -186,21 +215,57 @@ class TemplateRenderer(
 
     private fun paneBody(p: Pane, compact: Boolean): View {
         if (p.isLoading) return spinner()
-        val rows = column().apply { setPadding(px(16), 0, px(16), px(8)) }
+        if (compact) return column().apply {
+            val rows = column().apply { setPadding(px(16), 0, px(16), px(8)) }
+            p.rows.forEach { rows.addView(row(it, null, -1)) }
+            addView(scroll(rows), lp(-1, 0, 1f))
+            if (p.actions.isNotEmpty()) addView(actionButtons(p.actions, center = false), lp(-1, -2))
+        }
+        // Full-width pane (measured on AA 18): large rows, the image top end, wide buttons below.
+        val portrait = isPortrait()
+        val rows = column().apply { setPadding(px(18), 0, px(16), px(8)) }
         p.rows.forEach { rows.addView(row(it, null, -1)) }
-        val content = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        content.addView(scroll(rows), lp(0, -1, 1f))
-        val image = p.image
-        if (image != null && !compact) {
-            content.addView(SquareImageView(ctx).apply {
-                cornerRadius = px(16).toFloat()
-                scaleType = ImageView.ScaleType.CENTER_CROP
+        val content = LinearLayout(ctx).apply { orientation = if (portrait) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL }
+        content.addView(scroll(rows), if (portrait) lp(-1, -2) else lp(0, -1, 1f))
+        p.image?.let { image ->
+            val view = ImageView(ctx).apply {
+                scaleType = if (portrait) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.FIT_START
+                adjustViewBounds = true
                 CarModel.icon(this, image, appIcon)
-            }, LinearLayout.LayoutParams(-2, -1).apply { setMargins(px(8), px(8), px(24), px(24)) })
+            }
+            if (portrait) {
+                content.addView(view, lp(-1, 0, 1f).apply { setMargins(px(16), px(8), px(16), px(16)) })
+            } else {
+                // As tall as the space above the buttons, up to a third of the width.
+                val size = (ctx.resources.displayMetrics.widthPixels - railWidth()) / 3
+                view.maxWidth = size
+                view.maxHeight = size
+                content.addView(view, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = px(16); bottomMargin = px(16) })
+            }
         }
         return column().apply {
             addView(content, lp(-1, 0, 1f))
-            if (p.actions.isNotEmpty()) addView(actionButtons(p.actions, center = false), lp(-1, -2))
+            if (p.actions.isNotEmpty()) addView(paneButtons(p.actions), lp(-1, -2))
+        }
+    }
+
+    /** Pane actions: centred, each half the width; a single one spans the width in portrait. */
+    private fun paneButtons(actions: List<Action>) = LinearLayout(ctx).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER
+        setPadding(px(16), 0, px(16), px(16))
+        val fill = actions.size > 1 || isPortrait()
+        if (!fill) weightSum = 2f
+        actions.forEachIndexed { i, a ->
+            val v = actionView(a, toolbar = false)
+            if (v is MaterialButton) {
+                v.minimumHeight = px(64)
+                v.maxLines = 1
+                v.textSize = if (isPortrait() && actions.size > 1) 18f else 25f
+                v.setPadding(px(16), 0, px(16), 0)
+                v.iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
+            }
+            addView(v, lp(0, -2, 1f).apply { if (i > 0) marginStart = px(8) })
         }
     }
 
@@ -269,21 +334,29 @@ class TemplateRenderer(
     }
 
     private fun tabs(t: TabTemplate): View {
+        val res = ctx.resources
         val bar = toolbar().apply {
+            layoutParams = lp(-1, res.getDimensionPixelSize(R.dimen.app_bar_height))
+            setPaddingRelative(res.getDimensionPixelSize(R.dimen.app_bar_start), 0, res.getDimensionPixelSize(R.dimen.app_bar_end), 0)
             // Newer apps may leave the header action out; the getter then throws.
-            (runCatching { t.headerAction }.getOrNull() ?: Action.APP_ICON).let { addView(headerActionView(it)) }
-            val strip = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val start = runCatching { t.headerAction }.getOrNull() ?: Action.APP_ICON
+            if (start.type == Action.TYPE_APP_ICON) addView(FrameLayout(ctx).apply {
+                val size = res.getDimensionPixelSize(R.dimen.app_header_icon)
+                addView(SquareImageView(ctx).apply { circle = true; setImageBitmap(appIcon) }, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
+            }, lp(px(56), px(56))) else addView(headerActionView(start))
+            val strip = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+            val iconsOnly = CarRail.Settings.tabsIconsOnly(ctx)
             for (tab in t.tabs) {
-                val v = activity.layoutInflater.inflate(R.layout.item_tab, strip, false)
-                v.findViewById<TextView>(R.id.tab_label).text = CarModel.text(ctx, tab.title)
-                CarModel.icon(v.findViewById(R.id.tab_icon), tab.icon, appIcon)
                 val selected = tab.contentId == t.activeTabContentId
-                v.isSelected = selected
-                v.alpha = if (selected) 1f else 0.7f
-                v.setOnClickListener { if (!selected) t.tabCallbackDelegate.sendTabSelected(tab.contentId, callbacks.done()) }
-                strip.addView(v)
+                CarTabs.add(strip, CarModel.text(ctx, tab.title), selected, showIcon = true, showLabel = !iconsOnly,
+                    bindIcon = {
+                        tab.icon.tint?.let { tint -> it.imageTintList = ColorStateList.valueOf(CarModel.color(tint)) }
+                        CarModel.icon(it, tab.icon, appIcon)
+                    }) {
+                    if (!selected) t.tabCallbackDelegate.sendTabSelected(tab.contentId, callbacks.done())
+                }
             }
-            addView(HorizontalScrollView(ctx).apply { isHorizontalScrollBarEnabled = false; addView(strip) }, lp(0, -1, 1f).apply { marginStart = px(8) })
+            addView(strip, lp(0, -1, 1f).apply { marginStart = res.getDimensionPixelSize(R.dimen.tabs_margin) })
         }
         return page(bar) {
             if (t.isLoading) return@page spinner()
@@ -369,7 +442,7 @@ class TemplateRenderer(
         val delegate = section.itemsDelegate
         val size = delegate.size
         if (size == 0) {
-            holder.addView(textView(CarModel.text(ctx, section.noItemsMessage), 18f, text2).apply { setPadding(px(12), px(16), px(12), px(16)) })
+            holder.addView(emptyText(CarModel.text(ctx, section.noItemsMessage)))
             return
         }
         holder.addView(spinner(), lp(-1, px(96)))
@@ -379,7 +452,7 @@ class TemplateRenderer(
                 activity.runOnUiThread {
                     holder.removeAllViews()
                     when (section) {
-                        is GridSection -> holder.addView(gridRows(items.filterIsInstance<GridItem>(), section.itemSize,
+                        is GridSection -> holder.addView(gridRows(items.filterIsInstance<GridItem>(), gridCell(section.itemSize),
                             section.itemImageShape == GridSection.ITEM_IMAGE_SHAPE_CIRCLE))
                         else -> {
                             val selectable = (section as? RowSection)?.isSelectionGroup == true
@@ -400,16 +473,27 @@ class TemplateRenderer(
         })
     }
 
-    /** Templated media apps: their header over Android Auto's playback view. */
+    /**
+     * Templated media apps: Android Auto's playback view with the template's title and header
+     * actions in its top bar, in the style the app asks for.
+     */
+    @OptIn(ExperimentalCarApi::class)
     private fun mediaPlayback(t: MediaPlaybackTemplate): View {
-        val panel = callbacks.playbackView() ?: return spinner()
+        val style = t.style
+        val actions = t.header?.endHeaderActions.orEmpty().map { headerAction(it) }
+        val panel = callbacks.playbackView(PlaybackPanel.TemplateSpec(
+            title = CarModel.text(ctx, t.header?.title),
+            actions = actions,
+            accent = style?.mediaAccentColor?.let { CarModel.color(it) },
+            cap = when (style?.progressBarStrokeCap) {
+                StrokeCap.ROUND -> MediaProgressDrawable.Cap.ROUND
+                StrokeCap.SQUARE -> MediaProgressDrawable.Cap.SQUARE
+                else -> MediaProgressDrawable.Cap.DEFAULT
+            },
+        )) ?: return spinner()
         (panel.parent as? ViewGroup)?.removeView(panel)
         panel.visibility = View.VISIBLE
-        val headerView = header(t.header, null, null, null)
-        return FrameLayout(ctx).apply {
-            addView(panel, FrameLayout.LayoutParams(-1, -1))
-            headerView?.let { addView(it, FrameLayout.LayoutParams(-1, px(64))) }
-        }
+        return FrameLayout(ctx).apply { addView(panel, FrameLayout.LayoutParams(-1, -1)) }
     }
 
     private fun qrCode(text: String, size: Int): Bitmap {
@@ -506,7 +590,7 @@ class TemplateRenderer(
         if (list == null) return col
         val items = list.items
         if (items.isEmpty()) {
-            col.addView(textView(CarModel.text(ctx, list.noItemsMessage), 18f, text2).apply { setPadding(px(12), px(24), px(12), px(24)) })
+            col.addView(emptyText(CarModel.text(ctx, list.noItemsMessage)))
             return col
         }
         items.forEachIndexed { i, item ->
@@ -526,6 +610,8 @@ class TemplateRenderer(
     }
 
     private fun row(r: Row, list: ItemList?, index: Int, radio: Boolean? = null): View {
+        val large = !compactHeaders
+        val res = ctx.resources
         val v = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -555,9 +641,20 @@ class TemplateRenderer(
             }, lp(size, size).apply { marginEnd = px(20) })
         }
         val texts = column()
-        texts.addView(textView(CarModel.text(ctx, r.title), 19f, white).apply { maxLines = 2 })
+        texts.addView(textView(CarModel.text(ctx, r.title), 19f, white).apply {
+            if (large) setTextSize(TypedValue.COMPLEX_UNIT_PX, res.getDimension(R.dimen.list_title_text))
+            maxLines = 2
+        })
         r.texts.take(2).forEach { t ->
-            CarModel.text(ctx, t)?.let { texts.addView(textView(it, 15f, text2).apply { maxLines = 2 }, lp(-1, -2).apply { topMargin = px(2) }) }
+            CarModel.text(ctx, t)?.let {
+                texts.addView(textView(it, 15f, if (large) ctx.getColor(R.color.np_text2) else text2).apply {
+                    maxLines = if (large) 4 else 2
+                    if (large) {
+                        setTextSize(TypedValue.COMPLEX_UNIT_PX, res.getDimension(R.dimen.list_text))
+                        setLineSpacing(px(2).toFloat(), 1f)
+                    }
+                }, lp(-1, -2).apply { topMargin = if (large) 0 else px(2) })
+            }
         }
         v.addView(texts, lp(0, -2, 1f))
         if (r.numericDecoration != Row.NO_DECORATION) {
@@ -580,8 +677,8 @@ class TemplateRenderer(
         }
         if (r.isBrowsable) {
             v.addView(ImageView(ctx).apply {
-                setImageResource(R.drawable.ic_chevron); imageTintList = ColorStateList.valueOf(text2)
-            }, lp(px(28), px(28)).apply { marginStart = px(8) })
+                setImageResource(R.drawable.ic_chevron); imageTintList = ColorStateList.valueOf(if (large) white else text2)
+            }, if (large) lp(px(38), px(38)) else lp(px(28), px(28)).apply { marginStart = px(8) })
         }
         val click = r.onClickDelegate
         when {
@@ -626,12 +723,14 @@ class TemplateRenderer(
         return v
     }
 
-    private fun gridRows(items: List<GridItem>, itemSize: Int, circle: Boolean): View {
-        val cfg = ctx.resources.configuration
-        val railDp = if (cfg.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE && de.marcely.testauto.CarRail.Settings.showRail(ctx))
-            ctx.resources.getDimension(R.dimen.rail_width) / dp else 0f
-        val availDp = cfg.screenWidthDp - railDp - 32
-        val minCell = when (itemSize) { GridTemplate.ITEM_SIZE_SMALL -> 120; GridTemplate.ITEM_SIZE_LARGE -> 220; 8 -> 280; else -> 168 }
+    private fun isPortrait() = ctx.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+
+    /** Width the side rail takes from the screen, in px. */
+    private fun railWidth() =
+        if (!isPortrait() && CarRail.Settings.showRail(ctx)) ctx.resources.getDimensionPixelSize(R.dimen.rail_width) else 0
+
+    private fun gridRows(items: List<GridItem>, minCell: Int, circle: Boolean): View {
+        val availDp = (ctx.resources.displayMetrics.widthPixels - railWidth()) / dp - 32
         val cols = max(2, (availDp / minCell).toInt())
         val body = column()
         items.chunked(cols).forEach { rowItems ->
@@ -643,10 +742,21 @@ class TemplateRenderer(
         return body
     }
 
+    /**
+     * Narrowest cell (dp, gap included) per item size; as many as fit make a row. AA 18 shows four
+     * extra-large section items per row on an 812dp wide panel.
+     */
+    private fun gridCell(size: Int) = if (isPortrait()) when (size) { GridTemplate.ITEM_SIZE_SMALL -> 110; else -> 160 } else when (size) {
+        GridTemplate.ITEM_SIZE_SMALL -> 120
+        GridTemplate.ITEM_SIZE_LARGE -> 190
+        8 -> 280
+        else -> 168
+    }
+
     private fun gridItem(g: GridItem, circle: Boolean): View {
+        // Cells carry 8dp of padding: 16dp gaps, and 24dp from the panel's edge to the art.
         val v = column().apply {
-            setPadding(px(10), px(10), px(10), px(10))
-            background = ctx.getDrawable(R.drawable.bg_list_row)
+            setPadding(px(8), 0, px(8), px(16))
             g.onClickDelegate?.let { click -> setOnClickListener { click.sendClick(callbacks.done()) } }
         }
         val box = FrameLayout(ctx)
@@ -656,7 +766,7 @@ class TemplateRenderer(
             val icon = g.imageType == GridItem.IMAGE_TYPE_ICON
             box.addView(SquareImageView(ctx).apply {
                 this.circle = circle
-                cornerRadius = px(12).toFloat()
+                cornerRadius = ctx.resources.getDimension(R.dimen.car_grid_art_radius)
                 scaleType = if (icon) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
                 if (icon) { background = ctx.getDrawable(R.drawable.bg_category_tile); setPadding(px(28), px(28), px(28), px(28)) }
                 CarModel.icon(this, g.image, appIcon)
@@ -667,9 +777,15 @@ class TemplateRenderer(
                 }, FrameLayout.LayoutParams(px(14), px(14), Gravity.TOP or Gravity.END).apply { setMargins(0, px(6), px(6), 0) })
             }
         }
+        box.foreground = ctx.getDrawable(R.drawable.bg_list_row)
         v.addView(box)
-        v.addView(textView(CarModel.text(ctx, g.title), 17f, white).apply { gravity = Gravity.CENTER_HORIZONTAL }, lp(-1, -2).apply { topMargin = px(8) })
-        CarModel.text(ctx, g.text)?.let { v.addView(textView(it, 14f, text2).apply { gravity = Gravity.CENTER_HORIZONTAL }) }
+        val size = ctx.resources.getDimension(R.dimen.grid_title_text)
+        fun line(text: CharSequence?, color: Int) = textView(text, 0f, color).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, size)
+            maxLines = 1
+        }
+        v.addView(line(CarModel.text(ctx, g.title), white), lp(-1, -2).apply { topMargin = px(4) })
+        CarModel.text(ctx, g.text)?.let { v.addView(line(it, ctx.getColor(R.color.np_text2))) }
         return v
     }
 
@@ -680,16 +796,44 @@ class TemplateRenderer(
         val t = CarModel.text(ctx, h?.title ?: title)
         val end = h?.endHeaderActions ?: strip?.actions.orEmpty()
         if (start == null && t == null && end.isEmpty()) return null
-        return toolbar().apply {
+        if (compactHeaders) return toolbar().apply {
             if (start != null) addView(headerActionView(start))
             addView(textView(t, 22f, white).apply {
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
             }, lp(0, -2, 1f).apply { marginStart = px(12); marginEnd = px(12) })
             end.forEach { addView(actionView(it, toolbar = true)) }
         }
+        // Android Auto 18's header: large title, outlined actions.
+        val res = ctx.resources
+        val portrait = isPortrait()
+        return toolbar().apply {
+            layoutParams = lp(-1, res.getDimensionPixelSize(R.dimen.np_bar_height))
+            setPaddingRelative(px(12), 0, res.getDimensionPixelSize(R.dimen.np_bar_end), 0)
+            if (start != null) addView(headerActionView(start).apply {
+                if (start.type == Action.TYPE_BACK) setPadding(px(11), px(11), px(11), px(11))
+            })
+            addView(textView(t, 0f, white).apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, res.getDimension(R.dimen.np_title_text))
+                maxLines = 1
+            }, lp(0, -2, 1f).apply { marginStart = px(if (portrait) 8 else if (start == null) 18 else 30); marginEnd = px(16) })
+            end.forEachIndexed { i, a ->
+                val v = if (a.type == Action.TYPE_CUSTOM) {
+                    val label = CarModel.text(ctx, a.title)
+                    headerAction(a).createView(ctx, iconOnly = (portrait && end.size > 1) || (label?.length ?: 0) > 14)
+                } else actionView(a, toolbar = true)
+                if (i > 0) (v.layoutParams as? LinearLayout.LayoutParams)?.marginStart = px(if (portrait) 8 else 16)
+                addView(v)
+            }
+        }
     }
+
+    private fun headerAction(a: Action) = HeaderAction(
+        title = CarModel.text(ctx, a.title),
+        bindIcon = a.icon?.let { icon -> { v: ImageView -> CarModel.icon(v, icon, appIcon, ctx.getColor(R.color.np_text)) } },
+        enabled = a.isEnabled,
+        onClick = { actionClick(a) },
+    )
 
     private fun headerActionView(a: Action): View = when (a.type) {
         Action.TYPE_APP_ICON -> FrameLayout(ctx).apply {
@@ -699,27 +843,29 @@ class TemplateRenderer(
         else -> actionView(a, toolbar = true)
     }
 
+    private fun actionClick(a: Action) {
+        when {
+            a.type == Action.TYPE_MEDIA_PLAYBACK && a.onClickDelegate == null -> callbacks.showPlayback()
+            a.type == Action.TYPE_BACK && a.onClickDelegate == null -> callbacks.onBack()
+            else -> a.onClickDelegate?.sendClick(callbacks.done())
+        }
+    }
+
     private fun actionView(a: Action, toolbar: Boolean, floating: Boolean = false): View {
         val title = CarModel.text(ctx, a.title)
-        val click: () -> Unit = {
-            when {
-                a.type == Action.TYPE_MEDIA_PLAYBACK -> callbacks.showPlayback()
-                a.type == Action.TYPE_BACK && a.onClickDelegate == null -> callbacks.onBack()
-                else -> a.onClickDelegate?.sendClick(callbacks.done())
-            }
-        }
+        val click: () -> Unit = { actionClick(a) }
         val v: View = if (a.type == Action.TYPE_MEDIA_PLAYBACK) {
             // Android Auto's "now playing" button: animated bars.
             FrameLayout(ctx).apply {
                 background = ctx.getDrawable(R.drawable.bg_round_button)
-                addView(EqualizerView(ctx).apply { playing = true }, FrameLayout.LayoutParams(px(24), px(24), Gravity.CENTER))
+                addView(EqualizerView(ctx).apply { playing = callbacks.isPlaying() }, FrameLayout.LayoutParams(px(24), px(24), Gravity.CENTER))
                 layoutParams = lp(px(56), px(56))
                 setOnClickListener { click() }
             }
         } else if (title == null || (toolbar && a.icon != null && title.length > 14)) {
             iconButton(0, a.icon, floating, click)
         } else {
-            pill(title, primary = a.flags and Action.FLAG_PRIMARY != 0, icon = a.icon, bg = a.backgroundColor?.let { CarModel.color(it) }, onClick = click)
+            pill(title, primary = a.flags and Action.FLAG_PRIMARY != 0, icon = a.icon, bg = a.backgroundColor?.takeIf { it.type != CarColor.TYPE_DEFAULT }?.let { CarModel.color(it) }, onClick = click)
         }
         if (!a.isEnabled) { v.isEnabled = false; v.alpha = 0.4f }
         return v
@@ -734,27 +880,48 @@ class TemplateRenderer(
         }
     }
 
+    /** Android Auto's floating buttons, bottom end. Now-playing shows only while there is media. */
     private fun withFabs(content: View, actions: List<Action>): View {
-        if (actions.isEmpty()) return content
+        val shown = actions.filter { it.type != Action.TYPE_MEDIA_PLAYBACK || callbacks.hasMedia() }
+        if (shown.isEmpty()) return content
         return FrameLayout(ctx).apply {
             addView(content)
             addView(LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
-                actions.forEach { a ->
-                    addView(iconButton(0, a.icon, floating = true) { a.onClickDelegate?.sendClick(callbacks.done()) }.apply {
-                        background = ctx.getDrawable(R.drawable.bg_play_button)?.mutate()?.apply {
-                            setTint(CarModel.color(a.backgroundColor, ctx.getColor(R.color.car_accent)))
-                        }
-                        (this as ImageButton).imageTintList = ColorStateList.valueOf(0xFF202124.toInt())
-                    }, lp(px(64), px(64)).apply { topMargin = px(12) })
+                val size = ctx.resources.getDimensionPixelSize(R.dimen.fab_size)
+                // The now-playing button sits below the others.
+                shown.sortedBy { it.type == Action.TYPE_MEDIA_PLAYBACK }.forEachIndexed { i, a ->
+                    addView(fab(a), lp(size, size).apply { if (i > 0) topMargin = px(17) })
                 }
-            }, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, px(24), px(24)) })
+            }, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, px(16), px(16)) })
+        }
+    }
+
+    private fun fab(a: Action): View {
+        val fill = CarModel.color(a.backgroundColor, ctx.getColor(R.color.car_accent))
+        val glyph = MediaAccent.fixed(fill).onLight
+        if (a.type == Action.TYPE_MEDIA_PLAYBACK) return FrameLayout(ctx).apply {
+            background = ctx.getDrawable(R.drawable.bg_fab_now_playing)?.mutate()
+            backgroundTintList = ColorStateList.valueOf(fill)
+            contentDescription = ctx.getString(R.string.now_playing)
+            addView(EqualizerView(ctx).apply { color = glyph; playing = callbacks.isPlaying() }, FrameLayout.LayoutParams(px(20), px(14), Gravity.CENTER))
+            setOnClickListener { actionClick(a) }
+        }
+        return ImageButton(ctx).apply {
+            background = ctx.getDrawable(R.drawable.bg_play_button)?.mutate()?.apply { setTint(fill) }
+            contentDescription = CarModel.text(ctx, a.title)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(px(16), px(16), px(16), px(16))
+            a.icon?.let { CarModel.icon(this, it, appIcon) }
+            imageTintList = ColorStateList.valueOf(glyph)
+            setOnClickListener { actionClick(a) }
         }
     }
 
     private fun pill(text: CharSequence, primary: Boolean, icon: CarIcon? = null, bg: Int? = null, onClick: () -> Unit) =
         MaterialButton(ctx).apply {
             this.text = text
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             isAllCaps = false
             letterSpacing = 0f
             textSize = 18f
@@ -762,13 +929,11 @@ class TemplateRenderer(
             insetTop = 0; insetBottom = 0
             cornerRadius = px(999)
             setPadding(px(28), 0, px(28), 0)
-            val fill = bg ?: if (primary) ctx.getColor(R.color.car_accent) else ctx.getColor(R.color.car_surface2)
+            val fill = bg ?: ctx.getColor(if (primary) R.color.car_accent else R.color.car_fab_secondary)
             backgroundTintList = ColorStateList.valueOf(fill)
-            setTextColor(if (primary || bg != null) 0xFF202124.toInt() else white)
+            setTextColor(if (primary || bg != null) 0xFF202124.toInt() else ctx.getColor(R.color.np_text))
             if (icon != null) {
-                val iv = ImageView(ctx)
-                CarModel.icon(iv, icon, appIcon)
-                iv.drawable?.let { this.icon = it; iconSize = px(24) }
+                CarModel.icon(ImageView(ctx), icon, appIcon) { d -> this.icon = d; iconSize = px(24) }
             }
             setOnClickListener { onClick() }
         }
@@ -785,12 +950,20 @@ class TemplateRenderer(
     // ---------------------------------------------------------------- small view helpers
 
     private fun page(header: View?, body: () -> View) = column().apply {
-        header?.let { addView(it, lp(-1, px(64))) }
+        header?.let { it.tag = HEADER_TAG; addView(it, lp(-1, it.layoutParams.height)) }
         addView(body(), lp(-1, 0, 1f))
     }
 
+    /** What is below a page's header (the whole view if it has none): the part that fades. */
+    fun body(v: View): View =
+        (v as? ViewGroup)?.takeIf { it.childCount == 2 && it.getChildAt(0).tag == HEADER_TAG }?.getChildAt(1) ?: v
+
+    fun headerOf(v: View): View? = (v as? ViewGroup)?.getChildAt(0)?.takeIf { it.tag == HEADER_TAG }
+
+    fun isLoading(v: View) = v.findViewWithTag<View>(LOADING_TAG) != null
+
     private fun stripHeader(v: ViewGroup): View {
-        if (v.childCount > 1 && v.getChildAt(0).layoutParams.height == px(64)) v.removeViewAt(0)
+        if (v.childCount > 1 && v.getChildAt(0).tag == HEADER_TAG) v.removeViewAt(0)
         return v
     }
 
@@ -803,12 +976,31 @@ class TemplateRenderer(
 
     private fun sectionHeader(text: CharSequence?) = textView(text, 20f, white).apply {
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        setPadding(px(12), px(24), px(12), px(8))
+        if (compactHeaders) setPadding(px(12), px(24), px(12), px(8)) else {
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, ctx.resources.getDimension(R.dimen.section_text))
+            setPadding(px(16), px(9), px(16), px(8))
+        }
         isVisible = text != null
+    }
+
+    /** An empty list's or section's message. */
+    private fun emptyText(text: CharSequence?) = textView(text, 18f, text2).apply {
+        if (compactHeaders) setPadding(px(12), px(16), px(12), px(16)) else {
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, ctx.resources.getDimension(R.dimen.section_text))
+            setTextColor(ctx.getColor(R.color.car_empty_text))
+            setPadding(px(24), px(13), px(24), px(16))
+        }
     }
 
     private fun scroll(child: View) = ScrollView(ctx).apply {
         isVerticalScrollBarEnabled = true
+        // Android Auto's thin, always visible bar, a little off the panel's edge.
+        isScrollbarFadingEnabled = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            verticalScrollbarThumbDrawable = InsetDrawable(ctx.getDrawable(R.drawable.scrollbar_thumb), 0, 0, px(8), 0)
+            scrollBarSize = px(12)
+        }
+        scrollBarStyle = View.SCROLLBARS_OUTSIDE_OVERLAY
         isFillViewport = true
         clipToPadding = false
         tag = SCROLL_TAG
@@ -816,6 +1008,7 @@ class TemplateRenderer(
     }
 
     private fun spinner() = FrameLayout(ctx).apply {
+        tag = LOADING_TAG
         addView(ProgressBar(ctx).apply { indeterminateTintList = ColorStateList.valueOf(white) }, FrameLayout.LayoutParams(px(56), px(56), Gravity.CENTER))
     }
 
@@ -843,5 +1036,7 @@ class TemplateRenderer(
 
     companion object {
         const val SCROLL_TAG = "car_scroll"
+        private const val HEADER_TAG = "car_header"
+        private const val LOADING_TAG = "car_loading"
     }
 }

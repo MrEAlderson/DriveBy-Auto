@@ -13,7 +13,8 @@
         android:id="@+id/app_area"
         android:layout_width="0dp"
         android:layout_height="match_parent"
-        android:layout_weight="1">
+        android:layout_weight="1"
+        android:background="@drawable/bg_media_panel">
 
         <!-- Map apps draw here (navigation / map templates). -->
         <SurfaceView
@@ -36,7 +37,7 @@
             android:id="@+id/status_box"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="@color/car_bg"
+            android:background="?attr/carPanelColor"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center"

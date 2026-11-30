@@ -17,8 +17,13 @@
     <color name="car_tab_selected">#FF3B4757</color>
     <color name="car_fab">#FF014A79</color>
     <color name="car_fab_secondary">#FF3A3E46</color>
-    <color name="np_scrim">#E0141216</color>
-    <color name="car_outline">#99FFFFFF</color>
+    <!-- Playback view: time, controls and header buttons / artist. -->
+    <color name="np_text">#FFE2E6EE</color>
+    <color name="np_text2">#FFC8CDD6</color>
+    <!-- Selected tab label; an empty section's message (templates). -->
+    <color name="car_tab_label">#FFCED9EA</color>
+    <color name="car_empty_text">#FFE0CFF0</color>
+    <color name="car_outline">#FF8C929B</color>
     <!-- Sampled from Android Auto 18.1: search bar pill, jump-to-letter keys, list dividers. -->
     <color name="car_fab_icon">#FFE2E6EE</color>
     <!-- Glyph on the blue search square (queue page, AA 18.1). -->
@@ -28,31 +33,46 @@
     <color name="car_key_disabled">#FF2C3035</color>
     <color name="car_key_text_disabled">#61FFFFFF</color>
     <color name="car_divider">#12FFFFFF</color>
-    <color name="car_scrollbar">#66FFFFFF</color>
+    <color name="car_scrollbar">#33FFFFFF</color>
 
     <dimen name="rail_width">80dp</dimen>
     <dimen name="rail_app">56dp</dimen>
     <dimen name="toolbar_height">64dp</dimen>
-    <dimen name="app_bar_height">84dp</dimen>
+    <!-- App bar with tabs (media library and templated tabs), measured on Android Auto 18. -->
+    <dimen name="app_bar_height">102dp</dimen>
+    <dimen name="app_bar_start">21dp</dimen>
+    <dimen name="app_bar_end">17dp</dimen>
+    <dimen name="tabs_margin">13dp</dimen>
+    <dimen name="tab_pill_width">82dp</dimen>
+    <dimen name="tab_pill_height">50dp</dimen>
     <dimen name="tab_icon">24dp</dimen>
-    <dimen name="app_bar_tab_icon">28dp</dimen>
-    <dimen name="app_bar_tab_text">19sp</dimen>
-    <dimen name="app_header_icon">44dp</dimen>
+    <dimen name="app_bar_tab_icon">33dp</dimen>
+    <dimen name="app_bar_tab_text">25sp</dimen>
+    <dimen name="app_header_icon">47dp</dimen>
     <dimen name="panel_radius">24dp</dimen>
     <dimen name="fab_size">64dp</dimen>
     <dimen name="page_column">56dp</dimen>
     <dimen name="list_art">56dp</dimen>
     <dimen name="list_art_radius">8dp</dimen>
     <dimen name="grid_art">200dp</dimen>
-    <dimen name="grid_art_radius">16dp</dimen>
+    <dimen name="grid_art_radius">27dp</dimen>
+    <dimen name="car_grid_art_radius">16dp</dimen>
+    <dimen name="grid_title_text">25sp</dimen>
+    <dimen name="list_title_text">28sp</dimen>
+    <dimen name="list_text">26sp</dimen>
+    <dimen name="section_text">26sp</dimen>
     <!-- gearhead grid_item_max_width: columns are as many 201dp cells as fit. -->
     <dimen name="grid_cell_min">201dp</dimen>
     <dimen name="np_art">209dp</dimen>
     <dimen name="np_art_margin_end">31dp</dimen>
     <dimen name="np_bar_height">96dp</dimen>
-    <dimen name="np_app_icon">52dp</dimen>
-    <dimen name="np_queue_height">60dp</dimen>
-    <dimen name="np_queue_text">24sp</dimen>
+    <dimen name="np_app_icon">48dp</dimen>
+    <dimen name="np_attribution_icon">45dp</dimen>
+    <dimen name="np_source_margin">35dp</dimen>
+    <dimen name="np_header_title_margin">22dp</dimen>
+    <dimen name="np_bar_end">25dp</dimen>
+    <dimen name="np_header_button">64dp</dimen>
+    <dimen name="np_header_button_text">25sp</dimen>
     <dimen name="np_side">33dp</dimen>
     <dimen name="np_bottom">17dp</dimen>
     <dimen name="np_title_text">32sp</dimen>
@@ -61,7 +81,7 @@
     <dimen name="np_controls_gap">20dp</dimen>
     <dimen name="np_play_width">125dp</dimen>
     <dimen name="np_slot_gap">18dp</dimen>
-    <dimen name="np_art_radius">16dp</dimen>
+    <dimen name="np_art_radius">12dp</dimen>
     <dimen name="np_slot">64dp</dimen>
     <dimen name="np_play">64dp</dimen>
     <dimen name="custom_action">64dp</dimen>
