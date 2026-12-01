@@ -29,7 +29,7 @@ class CarLaunchActivity : Activity() {
     }
 
     private fun installed(entry: String): Intent? {
-        val own = MediaApp.fromIntent(this, intent)
+        val own = MediaApp.fromIntent(this, intent)?.takeIf(::mayOpen)
         val picked = if (CarSession.onVirtualDisplay(this)) CarSession.choice(this, entry) else null
         // Opened afresh: what was picked before is over.
         if (picked == null) CarSession.forget(this, entry)
@@ -37,8 +37,15 @@ class CarLaunchActivity : Activity() {
         return Shortcuts.launchIntent(this, app).putExtra(CarSession.EXTRA_ENTRY, entry)
     }
 
+    /**
+     * Any app may send us an address. An ordinary Android app runs by way of root, so only one
+     * that the user added, or that is listed anyway as a game for the car, is opened that way.
+     */
+    private fun mayOpen(app: MediaApp): Boolean = !app.android ||
+        app.packageName in CarRail.Settings.androidApps(this) || MediaApp.isParkedGame(this, app.packageName)
+
     private fun universal(): Intent? {
-        val picked = CarSession.choice(this, CarSession.UNIVERSAL)
+        val picked = CarSession.choice(this, CarSession.UNIVERSAL)?.takeIf(::mayOpen)
         val app = picked ?: MediaApp.discover(this).firstOrNull() ?: return null
         return Shortcuts.launchIntent(this, app)
             .putExtra(CarSession.EXTRA_ENTRY, CarSession.UNIVERSAL)

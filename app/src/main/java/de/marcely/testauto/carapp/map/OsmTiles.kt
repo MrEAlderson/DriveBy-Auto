@@ -45,6 +45,9 @@ object OsmTiles {
     private val failed = ConcurrentHashMap<Tile, Long>()
     @Volatile private var trimmed = false
 
+    /** Gives memory back when the system asks for it; tiles are read from disk again. */
+    fun trimMemory() = memory.trimToSize(KEPT_IN_MEMORY / 4)
+
     /** The tile if it is at hand. */
     fun cached(tile: Tile): MapTile? = memory.get(tile)
 

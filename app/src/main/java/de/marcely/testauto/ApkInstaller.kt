@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import java.io.File
 
 /** Installs APKs through the system installer, or silently with root (`pm install`). */
@@ -35,19 +36,44 @@ object ApkInstaller {
     }
 
     /**
-     * Root install with `pm`: no confirmation dialog, downgrades allowed. If a non-system copy with
-     * a different certificate (or one that can't be downgraded) blocks it, that copy is removed
-     * first. A differently signed *system* package can't be replaced this way.
-     * Returns an error, or null on success. Blocking.
+     * Root install with `pm`: no confirmation dialog, downgrades allowed. If a copy with a
+     * different certificate (or one that can't be downgraded) blocks it, the user is asked before
+     * that copy is removed, data and all. A differently signed *system* package can't be replaced
+     * this way.
+     *
+     * [done] gets an error, or null on success, on a background thread; it isn't called if the
+     * user declines. Blocking: call off the main thread.
      */
-    fun root(pkg: String, parts: List<File>, installerPackage: String? = null): String? {
-        var out = rootInstall(parts, installerPackage)
-        if (BLOCKED.any { it in out }) {
-            su("pm uninstall $pkg")
-            out = rootInstall(parts, installerPackage)
+    fun root(
+        activity: Activity, pkg: String, parts: List<File>, installerPackage: String? = null,
+        done: (String?) -> Unit,
+    ) {
+        val out = rootInstall(parts, installerPackage)
+        if (BLOCKED.none { it in out }) {
+            done(outcome(out))
+            return
         }
-        return if (out.contains("Success")) null else pmError(out)
+        activity.runOnUiThread {
+            if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+            AlertDialog.Builder(activity)
+                .setTitle(R.string.replace_title)
+                .setMessage(activity.getString(R.string.replace_body, pkg, pmError(out)))
+                .setPositiveButton(R.string.replace_confirm) { _, _ ->
+                    Thread {
+                        try {
+                            su("pm uninstall $pkg")
+                            done(outcome(rootInstall(parts, installerPackage)))
+                        } catch (e: Exception) {
+                            android.util.Log.w("ApkInstaller", "replacing $pkg failed", e)
+                        }
+                    }.start()
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+        }
     }
+
+    private fun outcome(out: String): String? = if (out.contains("Success")) null else pmError(out)
 
     private val BLOCKED = listOf("INSTALL_FAILED_UPDATE_INCOMPATIBLE", "signatures do not match", "INSTALL_FAILED_VERSION_DOWNGRADE")
 

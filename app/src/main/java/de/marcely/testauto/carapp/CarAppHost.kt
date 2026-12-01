@@ -44,9 +44,9 @@ import de.marcely.testauto.SpoofBridge
  * accept allow-listed, Google-signed hosts); the module makes that identity check out.
  */
 class CarAppHost(
-    private val ctx: Context,
+    context: Context,
     private val component: ComponentName,
-    private val listener: Listener,
+    listener: Listener,
 ) {
     interface Listener {
         fun onTemplate(wrapper: TemplateWrapper)
@@ -64,6 +64,13 @@ class CarAppHost(
         fun onMediaSession(token: MediaSessionCompat.Token)
     }
 
+    /**
+     * The screen. The car app holds our binders, and through them this host, for as long as it
+     * likes: [destroy] cuts the way from here to the screen, which could not be freed otherwise.
+     */
+    private var screen: Context? = context
+    private var target: Listener? = listener
+
     private val main = Handler(Looper.getMainLooper())
     private var carApp: ICarApp? = null
     private var appManager: IAppManager? = null
@@ -80,7 +87,7 @@ class CarAppHost(
     @Volatile private var generation = 0
 
     /** Car display configuration given to the app (size, density, night mode). */
-    var configuration: Configuration = Configuration(ctx.resources.configuration)
+    var configuration: Configuration = Configuration(context.resources.configuration)
         set(value) {
             field = value
             if (ready) call("onConfigurationChanged", { a, cb -> a.onConfigurationChanged(value, cb) })
@@ -96,26 +103,27 @@ class CarAppHost(
     private fun bind() {
         main.removeCallbacks(rebind)
         if (bound) return
+        val ctx = screen ?: return
         val intent = Intent(SERVICE_ACTION).setComponent(component)
         bound = try {
             ctx.bindService(intent, connection, BIND_FLAGS)
         } catch (e: SecurityException) {
             false
         }
-        if (!bound) listener.onFailure("Could not bind ${component.flattenToShortString()}", false)
+        if (!bound) target?.onFailure("Could not bind ${component.flattenToShortString()}", false)
         else main.postDelayed(connectTimeout, CONNECT_TIMEOUT_MS)
     }
 
     /** A service that crashes while being created never connects, so no callback would tell us. */
     private val connectTimeout = Runnable {
         stop()
-        listener.onFailure("${component.packageName} did not start its car screen", false)
+        target?.onFailure("${component.packageName} did not start its car screen", false)
     }
 
     /** An app that throws while checking the handshake never answers it (the calls are one-way). */
     private val startTimeout = Runnable {
         stop()
-        listener.onFailure("${component.packageName} did not answer the car connection", false)
+        target?.onFailure("${component.packageName} did not answer the car connection", false)
     }
 
     /** After a binding has died: a named one, so that [stop] can call it off. */
@@ -137,10 +145,17 @@ class CarAppHost(
         generation++
         ready = false
         resumed = false
-        if (bound) try { ctx.unbindService(connection) } catch (_: Exception) {}
+        if (bound) try { screen?.unbindService(connection) } catch (_: Exception) {}
         bound = false
         carApp = null
         appManager = null
+    }
+
+    /** For good: the screen is going away. */
+    fun destroy() {
+        stop()
+        screen = null
+        target = null
     }
 
     fun resume() {
@@ -171,7 +186,7 @@ class CarAppHost(
             // Unpacked where it arrives, off the main thread: templates can be large.
             m.getTemplate(callback("getTemplate", onMain = false) { result ->
                 val wrapper = result?.get() as? TemplateWrapper ?: return@callback
-                main.post { if (asked == generation) listener.onTemplate(wrapper) }
+                main.post { if (asked == generation) target?.onTemplate(wrapper) }
             })
         } catch (e: Exception) {
             Log.w(TAG, "getTemplate", e)
@@ -195,7 +210,7 @@ class CarAppHost(
             // declares a car service its build doesn't contain): give up instead of looping.
             if (!ready && ++deathsBeforeReady >= MAX_STARTUP_DEATHS) {
                 stop()
-                listener.onFailure("${component.packageName} stopped while starting its car screen", false)
+                target?.onFailure("${component.packageName} stopped while starting its car screen", false)
                 return
             }
             val wasReady = ready
@@ -207,7 +222,7 @@ class CarAppHost(
                 // The system may bring it back, but need not: not waited for without end.
                 cancelTimeouts()
                 main.postDelayed(connectTimeout, RECONNECT_TIMEOUT_MS)
-                listener.onConnectionLost()
+                target?.onConnectionLost()
             }
         }
 
@@ -215,9 +230,9 @@ class CarAppHost(
             val wasReady = ready
             val wasResumed = resumed
             stop()
-            if (wasReady) listener.onConnectionLost()
+            if (wasReady) target?.onConnectionLost()
             else if (++deathsBeforeReady >= MAX_STARTUP_DEATHS) {
-                listener.onFailure("${component.packageName} stopped while starting its car screen", false)
+                target?.onFailure("${component.packageName} stopped while starting its car screen", false)
                 return
             }
             // The screen is as much on show for the new connection as it was for this one.
@@ -227,7 +242,7 @@ class CarAppHost(
 
         override fun onNullBinding(name: ComponentName) {
             stop()
-            listener.onFailure("${component.packageName} refused the car connection", false)
+            target?.onFailure("${component.packageName} refused the car connection", false)
         }
     }
 
@@ -240,6 +255,7 @@ class CarAppHost(
                 fail("This app needs car API level ${info.minCarAppApiLevel}; this host supports $ours.", false)
                 return@call
             }
+            val ctx = screen ?: return@call
             val hostPackage = if (SpoofBridge.active(ctx)) SpoofBridge.GEARHEAD else ctx.packageName
             val hs = Bundleable.create(HandshakeInfo(hostPackage, level))
             call("onHandshakeCompleted", { a, cb -> a.onHandshakeCompleted(hs, cb) }) {
@@ -271,7 +287,7 @@ class CarAppHost(
 
     /** Passes something the app asked for on to the screen, while the app is connected. */
     private fun deliver(what: Listener.() -> Unit) {
-        main.post { if (bound) listener.what() }
+        main.post { if (bound) target?.what() }
     }
 
     private val appHost = object : IAppHost.Stub() {
@@ -392,7 +408,7 @@ class CarAppHost(
     private fun fail(message: String, unknownHost: Boolean, asked: Int = generation) = main.post {
         if (asked != generation) return@post
         cancelTimeouts()
-        listener.onFailure(message, unknownHost)
+        target?.onFailure(message, unknownHost)
     }
 
     companion object {

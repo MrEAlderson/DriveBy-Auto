@@ -69,7 +69,6 @@ public class CarUiEntryImpl {
             appLayout = new FrameLayout(c);
             appLayout.setLayoutParams(new ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            appLayout.setBackgroundColor(0xFF802020); // DEBUG: visible tint to confirm the layout is shown
             FrameLayout content = new FrameLayout(c);
             content.setId(CONTENT_ID);
             content.setLayoutParams(new ViewGroup.LayoutParams(

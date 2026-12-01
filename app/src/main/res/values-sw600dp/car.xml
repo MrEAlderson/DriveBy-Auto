@@ -3,7 +3,6 @@
 <resources>
     <dimen name="rail_width">96dp</dimen>
     <dimen name="rail_app">64dp</dimen>
-    <dimen name="toolbar_height">76dp</dimen>
     <dimen name="app_bar_height">102dp</dimen>
     <dimen name="app_bar_start">21dp</dimen>
     <dimen name="app_bar_end">17dp</dimen>
@@ -15,7 +14,6 @@
     <dimen name="list_title_text">28sp</dimen>
     <dimen name="list_text">26sp</dimen>
     <dimen name="section_text">26sp</dimen>
-    <dimen name="tab_icon">28dp</dimen>
     <dimen name="app_bar_tab_icon">33dp</dimen>
     <dimen name="app_bar_tab_text">25sp</dimen>
     <dimen name="fab_size">76dp</dimen>

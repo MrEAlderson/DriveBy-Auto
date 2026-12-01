@@ -150,6 +150,9 @@ object CarModel {
             (value.newDrawable() as? android.graphics.drawable.BitmapDrawable)?.bitmap?.allocationByteCount ?: 4096
     }
 
+    /** Gives memory back when the system asks for it. */
+    fun trimMemory() = loaded.trimToSize(loaded.maxSize() / 2)
+
     /** Only resources and URIs say which picture they are; bitmaps are in memory anyway. */
     private fun cacheKey(icon: IconCompat?): String? = try {
         when (icon?.type) {

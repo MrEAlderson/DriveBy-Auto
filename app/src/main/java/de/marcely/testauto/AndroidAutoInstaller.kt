@@ -90,6 +90,8 @@ object AndroidAutoInstaller {
         Thread {
             val result = try { inspect(activity, uri) } catch (e: Exception) { e.message ?: e.toString() }
             activity.runOnUiThread {
+                // Reading a large file takes long enough to have left meanwhile.
+                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 if (result is String) {
                     AlertDialog.Builder(activity).setMessage(result).setPositiveButton(android.R.string.ok, null).show()
                     return@runOnUiThread
@@ -99,7 +101,9 @@ object AndroidAutoInstaller {
                     .setTitle(R.string.aa_confirm_title)
                     .setMessage(activity.getString(R.string.aa_confirm_body, b.version, b.parts.size, b.cert.take(16)))
                     .setPositiveButton(R.string.aa_install_normal) { _, _ -> Thread { installNormally(activity, b.parts) }.start() }
-                    .setNeutralButton(R.string.aa_install_root) { _, _ -> Thread { report(activity, ApkInstaller.root(PACKAGE, b.parts, "com.android.vending")) }.start() }
+                    .setNeutralButton(R.string.aa_install_root) { _, _ ->
+                        Thread { ApkInstaller.root(activity, PACKAGE, b.parts, "com.android.vending") { report(activity, it) } }.start()
+                    }
                     .setNegativeButton(android.R.string.cancel, null)
                     .show()
             }

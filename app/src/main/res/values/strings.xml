@@ -45,7 +45,6 @@
     <string name="voice_unavailable_maps">Voice search is not available on this device. Type your search instead.</string>
     <string name="switch_source">Change app</string>
     <string name="now_playing">Now playing</string>
-    <string name="browse">Browse</string>
     <string name="explicit_badge">E</string>
     <string name="downloaded">Downloaded</string>
     <string name="more_actions">More actions</string>
@@ -85,11 +84,9 @@
     <string name="setting_rail_body">Clock, apps, recents and voice on the left.</string>
     <string name="aa_install_store">Get Android Auto</string>
     <string name="aa_install_apk">Install from APK file…</string>
-    <string name="aa_install_bad_sig">This APK is not Android Auto signed by Google. Not installing it.</string>
     <string name="aa_install_failed">Installation failed: %1$s</string>
     <string name="aa_install_done">Android Auto installed.</string>
     <string name="aa_try_anyway">Try without Android Auto (Experimental)</string>
-    <string name="aa_installed">Android Auto is installed</string>
     <string name="aa_no_store">No app store found. Use \"Install from APK file\" with an APK you downloaded yourself.</string>
     <string name="setting_popups_title">Message pop-ups</string>
     <string name="setting_popups_body">Show new messages on car screens.</string>
@@ -244,6 +241,9 @@
     <string name="spoof_install_done">AA Spoof installed.</string>
     <string name="app_install_done">App installed.</string>
     <string name="later">Later</string>
+    <string name="replace_title">Remove the installed copy?</string>
+    <string name="replace_body">The installed %1$s blocks this install:\n%2$s\n\nRemoving it deletes its data.</string>
+    <string name="replace_confirm">Remove and install</string>
 
     <!-- Why a car screen can't be shown, when the Android Auto setup is the reason -->
     <string name="problem_aa_missing">%1$s can\'t be shown because Android Auto is missing.\n\nYou chose \"Real Android Auto\", but it isn\'t installed on this phone. Install it (from a store, or from an APK file on Car Media\'s main screen), or use the spoof instead.</string>

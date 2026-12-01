@@ -199,6 +199,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     private lateinit var messageText: TextView
     private lateinit var messageAction: Button
     private lateinit var messageAction2: Button
+    private lateinit var messageAction3: Button
     private lateinit var errorPanel: View
     private lateinit var errorText: TextView
     private lateinit var errorAction: Button
@@ -339,6 +340,15 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
             playback.stop()
             conversations.stopWatching()
             conversations.stopSpeech()
+            // Full-page pictures and built lists are large, and made again as needed. Not while
+            // dictating, which returns to the search over them.
+            if (!search.isDictating) {
+                underSearchBar = null
+                underResults = null
+                underSorted = null
+                underlay.setImageDrawable(null)
+                dropKeptLists()
+            }
         }
         super.onStop()
     }
@@ -537,6 +547,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         messageText = findViewById(R.id.message_text)
         messageAction = findViewById(R.id.message_action)
         messageAction2 = findViewById(R.id.message_action2)
+        messageAction3 = findViewById(R.id.message_action3)
         errorPanel = findViewById(R.id.error_panel)
         errorText = findViewById(R.id.error_text)
         errorAction = findViewById(R.id.error_action)
@@ -870,6 +881,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
             if (!hasAccess) getString(R.string.grant_access) to {
                 startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             } else null,
+            getString(R.string.retry) to { reconnect() },
         )
     }
 
@@ -1939,6 +1951,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         text: String,
         action: Pair<String, () -> Unit>? = null,
         action2: Pair<String, () -> Unit>? = null,
+        action3: Pair<String, () -> Unit>? = null,
     ) {
         stopAwaiting()
         startup.dismiss()
@@ -1946,7 +1959,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         hideLoading(fade = false)
         messageBox.isVisible = true
         messageText.text = text
-        for ((btn, a) in listOf(messageAction to action, messageAction2 to action2)) {
+        for ((btn, a) in listOf(messageAction to action, messageAction2 to action2, messageAction3 to action3)) {
             btn.isVisible = a != null
             if (a != null) {
                 btn.text = a.first

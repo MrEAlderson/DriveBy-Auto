@@ -99,12 +99,13 @@ object SpoofModule {
     private fun installRoot(activity: Activity) {
         Toast.makeText(activity, R.string.spoof_installing, Toast.LENGTH_SHORT).show()
         Thread {
-            val error = try {
-                ApkInstaller.root(PACKAGE, listOf(extract(activity)))
+            try {
+                ApkInstaller.root(activity, PACKAGE, listOf(extract(activity))) { error ->
+                    if (error != null) fail(activity, error) else activateBlocking(activity)
+                }
             } catch (e: Exception) {
-                e.message ?: e.toString()
+                fail(activity, e.message ?: e.toString())
             }
-            if (error != null) fail(activity, error) else activateBlocking(activity)
         }.start()
     }
 
@@ -118,7 +119,7 @@ object SpoofModule {
         val ok = ModuleScope.activate(activity.packageName)
         activity.runOnUiThread {
             if (ok) restartApp(activity)
-            else if (!activity.isFinishing) AlertDialog.Builder(activity)
+            else if (!activity.isFinishing && !activity.isDestroyed) AlertDialog.Builder(activity)
                 .setMessage(R.string.spoof_activate_failed)
                 .setPositiveButton(android.R.string.ok, null)
                 .show()

@@ -29,8 +29,11 @@ object Navigation {
     fun isDestination(uri: String) = uri.startsWith(GEO) || uri.startsWith(GOOGLE)
 
     /** The apps that can be the standard one: those with a car screen of their own showing a map. */
-    fun apps(ctx: Context): List<MediaApp> =
-        MediaApp.discover(ctx).filter { it.projection || it.carAppCategory == MediaApp.CATEGORY_NAVIGATION }
+    fun apps(ctx: Context): List<MediaApp> = among(MediaApp.discover(ctx))
+
+    /** The same, out of apps already looked up. */
+    fun among(apps: List<MediaApp>): List<MediaApp> =
+        apps.filter { it.projection || it.carAppCategory == MediaApp.CATEGORY_NAVIGATION }
 
     /** The standard one among [apps]; null if none was chosen or it is gone. */
     fun standard(ctx: Context, apps: List<MediaApp>): MediaApp? {

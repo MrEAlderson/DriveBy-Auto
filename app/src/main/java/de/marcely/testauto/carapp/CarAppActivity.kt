@@ -407,7 +407,13 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         if (::host.isInitialized) {
             templateHost.removeCallbacks(letGo)
             bindMediaController(null)
-            host.stop()
+            host.destroy()
+        }
+        if (::renderer.isInitialized) {
+            // Nothing that waits to be drawn gets drawn any more.
+            dropWaiting()
+            finishTabSwitch()
+            topView = null
         }
         if (::area.isInitialized) inside.close(animate = false)
         if (::statusBox.isInitialized) statusBox.removeCallbacks(showConnecting)
@@ -978,6 +984,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
     }
 
     private fun show(wrapper: TemplateWrapper) {
+        if (isDestroyed) return
         if (templateHost.isBusy) { deferred = wrapper; return }
         val template = wrapper.template
         val depth = wrapper.templateInfosForScreenStack.size.coerceAtLeast(1)
@@ -1425,6 +1432,8 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         updateEqualizers(fabHost)
     }
 
+    // isMediaSessionKey is public from Android 12 on; the head unit this is for runs a newer one.
+    @SuppressLint("NewApi")
     override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent?): Boolean {
         // Steering-wheel / hardware media keys go to a templated media app's session.
         val c = mediaController
@@ -1649,9 +1658,21 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         },
     ))
 
-    override fun done(): OnDoneCallback = object : OnDoneCallback {
+    override fun done(): OnDoneCallback = Done(this)
+
+    /**
+     * What the app answers to a tap. It holds on to this as long as it likes, so the screen is
+     * only held weakly.
+     */
+    private class Done(activity: CarAppActivity) : OnDoneCallback {
+        private val screen = java.lang.ref.WeakReference(activity)
+
+        // Called on a binder thread.
         override fun onFailure(response: Bundleable) {
-            onToast(getString(R.string.load_failed), Toast.LENGTH_SHORT)
+            val activity = screen.get() ?: return
+            activity.runOnUiThread {
+                if (!activity.isDestroyed) activity.onToast(activity.getString(R.string.load_failed), Toast.LENGTH_SHORT)
+            }
         }
     }
 
@@ -1660,8 +1681,14 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
             navigate(url)
             return
         }
+        val address = Uri.parse(url)
+        // The address is the app's: anything but a web page is only shown.
+        if (address.scheme?.lowercase() !in WEB_SCHEMES) {
+            onToast(url, Toast.LENGTH_LONG)
+            return
+        }
         try {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            startActivity(Intent(Intent.ACTION_VIEW, address).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (_: ActivityNotFoundException) {
             onToast(url, Toast.LENGTH_LONG)
         }
@@ -1750,5 +1777,6 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
     companion object {
         const val EXTRA_EMBEDDED = "de.marcely.testauto.EMBEDDED"
         private const val REQUEST_LOCATION = 71
+        private val WEB_SCHEMES = setOf("http", "https")
     }
 }

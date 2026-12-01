@@ -15,6 +15,7 @@ import android.support.v4.media.MediaDescriptionCompat
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.LruCache
 import android.widget.ImageView
 import java.io.ByteArrayOutputStream
@@ -35,6 +36,8 @@ object ArtLoader {
     const val SKELETON = -1
     private const val FADE_MS = 150
     private const val MAX_BYTES = 8 * 1024 * 1024
+    private const val FAILURE_MS = 10_000L
+    private val WEB_SCHEMES = setOf("http", "https")
 
     private val cache = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 8).toInt()) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
@@ -45,6 +48,21 @@ object ArtLoader {
             isDaemon = true
             priority = Thread.NORM_PRIORITY - 1
         }
+    }
+    /** A view waiting for the picture it asked for under [key]. */
+    private class Waiter(val view: ImageView, val key: String, val placeholder: Int, val onBitmap: ((Bitmap?) -> Unit)?) {
+        /** The view may have been recycled for another item meanwhile. */
+        val stillWanted: Boolean get() = view.tag == key
+    }
+
+    /** Pictures waiting for their turn or under way, each with those waiting for it. Guarded by itself. */
+    private val jobs = HashMap<String, MutableList<Waiter>>()
+    /** When (uptime) web pictures failed. */
+    private val failedAt = LruCache<String, Long>(200)
+
+    /** For other work off the main thread, which may take long: the pictures don't wait behind it. */
+    private val work = Executors.newFixedThreadPool(2) { r ->
+        Thread(r, "work-${threadId.incrementAndGet()}").apply { isDaemon = true }
     }
     /** For what is on the device already: it mustn't wait behind slow downloads in [pool]. */
     private val local = Executors.newFixedThreadPool(2) { r ->
@@ -84,29 +102,70 @@ object ArtLoader {
         if (view.tag == key && view.drawable is SkeletonDrawable) return
         view.tag = key
         cache.get(key)?.let { view.setImageBitmap(it); onBitmap?.invoke(it); return }
+        // A web picture that has just failed isn't fetched again at once: on a weak connection
+        // those tries hold up everything else. Not where asking again is how it is waited for.
+        val remembered = reject == null && placeholder != SKELETON && uri.scheme?.lowercase() in WEB_SCHEMES
+        if (remembered && failedAt.get(key)?.let { SystemClock.uptimeMillis() - it < FAILURE_MS } == true) {
+            showPlaceholder(view, placeholder)
+            onBitmap?.invoke(null)
+            return
+        }
         view.setImageDrawable(if (placeholder != 0) SkeletonDrawable() else null)
+        val waiter = Waiter(view, key, placeholder, onBitmap)
+        val job = "$key|${reject != null}"
+        synchronized(jobs) {
+            jobs[job]?.let { waiting ->
+                waiting.removeAll { it.view === view }
+                waiting += waiter
+                return
+            }
+            jobs[job] = mutableListOf(waiter)
+        }
         val appCtx = view.context.applicationContext
-        pool.execute {
-            val bmp = (try { decode(appCtx, uri, sizePx) } catch (_: Throwable) { null }
-                ?: proxiedWebUri(uri)?.let { try { decode(appCtx, it, sizePx) } catch (_: Throwable) { null } })
+        pool.execute { fetch(appCtx, job, key, uri, sizePx, reject, remembered) }
+    }
+
+    private fun fetch(
+        ctx: Context, job: String, key: String, uri: Uri, sizePx: Int,
+        reject: ((Bitmap) -> Boolean)?, remembered: Boolean,
+    ) {
+        // Scrolled past while it waited for its turn: not fetched at all.
+        synchronized(jobs) {
+            if (jobs[job]?.any { it.stillWanted } != true) {
+                jobs.remove(job)
+                return
+            }
+        }
+        var bmp: Bitmap? = null
+        try {
+            bmp = (try { decode(ctx, uri, sizePx) } catch (_: Throwable) { null }
+                ?: proxiedWebUri(uri)?.let { try { decode(ctx, it, sizePx) } catch (_: Throwable) { null } })
                 // Counts as not there yet: not kept, so that asking again reads it anew.
                 ?.takeUnless { reject?.invoke(it) == true }
-            if (bmp != null) cache.put(key, bmp)
+            bmp?.let { cache.put(key, it) }
+        } finally {
+            val result = bmp
             main.post {
-                // The view may have been recycled for another item meanwhile.
-                if (view.tag == key) {
-                    if (bmp != null) {
-                        fadeIn(view, BitmapDrawable(view.resources, bmp), fromSkeleton = placeholder != 0)
-                    } else {
-                        // So that asking again tries again.
-                        if (placeholder == SKELETON) view.tag = null
-                        showPlaceholder(view, placeholder)
-                    }
-                    onBitmap?.invoke(bmp)
-                }
+                if (result == null && remembered) failedAt.put(key, SystemClock.uptimeMillis())
+                synchronized(jobs) { jobs.remove(job).orEmpty() }.filter { it.stillWanted }.forEach { show(it, result) }
             }
         }
     }
+
+    private fun show(waiter: Waiter, bmp: Bitmap?) {
+        val view = waiter.view
+        if (bmp != null) {
+            fadeIn(view, BitmapDrawable(view.resources, bmp), fromSkeleton = waiter.placeholder != 0)
+        } else {
+            // So that asking again tries again.
+            if (waiter.placeholder == SKELETON) view.tag = null
+            showPlaceholder(view, waiter.placeholder)
+        }
+        waiter.onBitmap?.invoke(bmp)
+    }
+
+    /** Gives memory back when the system asks for it. */
+    fun trimMemory() = cache.trimToSize(cache.maxSize() / 2)
 
     /**
      * Whether [bitmap] is the picture an app puts in while it has no cover yet: a flat, dark or
@@ -157,10 +216,15 @@ object ArtLoader {
         fade.startTransition(FADE_MS)
     }
 
-    /** Runs [work] off the main thread. What it throws is logged: uncaught, it would end the app. */
-    fun background(work: () -> Unit) = local.execute {
+    /** Runs [task] off the main thread. What it throws is logged: uncaught, it would end the app. */
+    fun background(task: () -> Unit) = work.execute { guarded(task) }
+
+    /** The same for reading a picture that is on the device, which mustn't wait behind other work. */
+    fun picture(task: () -> Unit) = local.execute { guarded(task) }
+
+    private fun guarded(task: () -> Unit) {
         try {
-            work()
+            task()
         } catch (e: Throwable) {
             android.util.Log.e("ArtLoader", "background work failed", e)
         }

@@ -711,7 +711,7 @@ class TemplateRenderer(
      * [t]'s bars. In a folder opened from it ([inFolder]), any tab leads out of the folder, the
      * selected one too.
      */
-    @OptIn(ExperimentalCarApi::class)
+    @androidx.annotation.OptIn(ExperimentalCarApi::class)
     private fun tabBars(t: TabTemplate, inFolder: Boolean): Bars {
         val res = ctx.resources
         val bottom = CarRail.Settings.tabsAtBottom(ctx)
@@ -1036,7 +1036,7 @@ class TemplateRenderer(
      * Templated media apps: Android Auto's playback view with the template's title and header
      * actions in its top bar, in the style the app asks for.
      */
-    @OptIn(ExperimentalCarApi::class)
+    @androidx.annotation.OptIn(ExperimentalCarApi::class)
     private fun mediaPlayback(t: MediaPlaybackTemplate): View {
         val style = t.style
         val actions = t.header?.endHeaderActions.orEmpty().map { headerAction(it) }
@@ -1057,7 +1057,7 @@ class TemplateRenderer(
     }
 
     /** Car API 9's banner: a card with a title, and images or buttons around and below it. */
-    @OptIn(ExperimentalCarApi::class)
+    @androidx.annotation.OptIn(ExperimentalCarApi::class)
     private fun banner(b: Banner): View {
         fun element(e: BannerElement): View? = if (e.type == BannerElement.TYPE_ACTION) e.action?.let { actionView(it, toolbar = true) }
         else e.image?.let { image ->

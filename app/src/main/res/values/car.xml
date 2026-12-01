@@ -10,12 +10,10 @@
     <color name="car_text2">#B3FFFFFF</color>
     <color name="car_text3">#80FFFFFF</color>
     <color name="car_accent">#FF8AB4F8</color>
-    <color name="car_error">#FF5C2B29</color>
     <color name="car_scrim">#B8000000</color>
     <!-- Sampled from Android Auto 18.1 (YT Music): app area panel, selected tab pill, search FAB. -->
     <color name="car_panel">#FF232529</color>
     <color name="car_tab_selected">#FF3B4757</color>
-    <color name="car_fab">#FF014A79</color>
     <color name="car_fab_secondary">#FF3A3E46</color>
     <color name="car_place_edge">#FF3C4045</color>
     <!-- Playback view: time, controls and header buttons / artist. -->
@@ -30,7 +28,6 @@
     <!-- Sampled from Android Auto 18.1: search bar pill, jump-to-letter keys, list dividers. -->
     <color name="car_fab_icon">#FFE2E6EE</color>
     <!-- Glyph on the blue search square (queue page, AA 18.1). -->
-    <color name="car_fab_primary_icon">#FFD3E5FF</color>
     <color name="car_search_bar">#FF3A3E46</color>
     <color name="car_key">#FF505A6B</color>
     <color name="car_key_disabled">#08FFFFFF</color>
@@ -40,7 +37,6 @@
 
     <dimen name="rail_width">80dp</dimen>
     <dimen name="rail_app">56dp</dimen>
-    <dimen name="toolbar_height">64dp</dimen>
     <!-- App bar with tabs (media library and templated tabs), measured on Android Auto 18. -->
     <dimen name="app_bar_height">102dp</dimen>
     <dimen name="app_bar_start">21dp</dimen>
@@ -48,7 +44,6 @@
     <dimen name="tabs_margin">13dp</dimen>
     <dimen name="tab_pill_width">82dp</dimen>
     <dimen name="tab_pill_height">50dp</dimen>
-    <dimen name="tab_icon">24dp</dimen>
     <dimen name="app_bar_tab_icon">33dp</dimen>
     <dimen name="app_bar_tab_text">25sp</dimen>
     <dimen name="app_header_icon">47dp</dimen>

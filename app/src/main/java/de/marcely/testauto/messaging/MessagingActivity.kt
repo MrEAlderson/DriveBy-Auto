@@ -22,6 +22,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.doOnPreDraw
 import androidx.core.view.isVisible
 import com.google.android.material.button.MaterialButton
 import de.marcely.testauto.AppIdentity
@@ -44,6 +45,7 @@ class MessagingActivity : AppCompatActivity() {
     private lateinit var host: FrameLayout
     private val notice by lazy { de.marcely.testauto.CarBanner(findViewById(R.id.banner)) }
     private var appIcon: Bitmap? = null
+    private var conversationList: ScrollView? = null
     private val d by lazy { resources.displayMetrics.density }
     private fun px(v: Int) = (v * d).toInt()
 
@@ -146,6 +148,9 @@ class MessagingActivity : AppCompatActivity() {
     }
 
     private fun render() {
+        // Built anew on every message: the list stays where it was scrolled to.
+        val scrolled = conversationList?.scrollY ?: 0
+        conversationList = null
         host.removeAllViews()
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val bar = LinearLayout(this).apply {
@@ -175,7 +180,10 @@ class MessagingActivity : AppCompatActivity() {
             else -> {
                 val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(16), 0, px(16), px(16)) }
                 convs.forEach { list.addView(row(it)) }
-                page.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
+                val scroll = ScrollView(this).apply { addView(list) }
+                if (scrolled > 0) scroll.doOnPreDraw { scroll.scrollTo(0, scrolled) }
+                conversationList = scroll
+                page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
             }
         }
         host.addView(page, FrameLayout.LayoutParams(-1, -1))

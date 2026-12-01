@@ -99,7 +99,7 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
      * permission. Every other caller and permission is untouched.
      */
     /**
-     * Logs every service bind/start in Maps and stands in for gearhead's car-startup service, so the
+     * Stands in for gearhead's car-startup service in Maps, so the
      * gms-car client can launch Maps' map CarActivity onto the projected display. Trace-driven: the
      * StartupBinder logs transactions so the protocol can be filled in.
      */
@@ -107,21 +107,12 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
         final Class<?> ctxImpl = XposedHelpers.findClassIfExists("android.app.ContextImpl", lp.classLoader);
         if (ctxImpl == null) return;
 
-        // Log every startService so the sequence is visible.
-        hook(ctxImpl, "startService", android.content.Intent.class, new XC_MethodHook() {
-            @Override protected void beforeHookedMethod(MethodHookParam p) {
-                android.content.Intent i = (android.content.Intent) p.args[0];
-                XposedBridge.log(TAG + "-UI: startService " + (i == null ? null : i.getComponent()));
-            }
-        });
-
-        // bindService(Intent, ServiceConnection, int): log all; stand in for the gearhead startup service.
+        // bindService(Intent, ServiceConnection, int): stand in for the gearhead startup service.
         hook(ctxImpl, "bindService", android.content.Intent.class,
                 android.content.ServiceConnection.class, int.class, new XC_MethodHook() {
             @Override protected void beforeHookedMethod(MethodHookParam p) {
                 final android.content.Intent intent = (android.content.Intent) p.args[0];
                 final android.content.ComponentName cn = intent == null ? null : intent.getComponent();
-                XposedBridge.log(TAG + "-UI: bindService " + cn + " action=" + (intent == null ? null : intent.getAction()));
                 if (cn != null && cn.getClassName().contains("Startup")
                         && GEARHEAD.equals(cn.getPackageName()) && !realAaInstalled()) {
                     final android.content.ServiceConnection conn = (android.content.ServiceConnection) p.args[1];
@@ -399,12 +390,16 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
         if (set == null) {
             set = new java.util.HashSet<>();
             try {
-                for (PackageInfo pi : pm.getInstalledPackages(0)) {
+                java.util.List<PackageInfo> installed = pm.getInstalledPackages(0);
+                for (PackageInfo pi : installed) {
                     if (isAndroidAuto(pi.packageName)) set.add(pi.packageName);
                 }
-            } catch (Throwable ignored) {
+                // Only a look that worked is remembered; otherwise the next caller looks again.
+                // (There is no device without any package.)
+                if (!installed.isEmpty()) realAaCache = set;
+            } catch (Throwable t) {
+                XposedBridge.log(TAG + ": can't look for Android Auto: " + t);
             }
-            realAaCache = set;
         }
         // With the real Android Auto (gearhead) installed, fabricate NO Android Auto package at all:
         // Maps picks the first AA host whose package validates, so a fabricated bumblebee would win

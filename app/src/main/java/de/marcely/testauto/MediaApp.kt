@@ -103,11 +103,13 @@ data class MediaApp(
         /** A Car App Library service with its main category. */
         private data class CarService(val packageName: String, val name: String, val category: String)
 
-        private fun carServices(ctx: Context): List<CarService> {
+        /** All car services, or only those of [onlyPackage]: looking through every app takes long. */
+        private fun carServices(ctx: Context, onlyPackage: String? = null): List<CarService> {
             val pm = ctx.packageManager
             val declared = CarDeclarations(pm)
             // Apps often ship their car service disabled until Android Auto shows up; list those too.
-            return pm.queryIntentServices(Intent(ACTION_CAR_APP), PackageManager.GET_RESOLVED_FILTER or PackageManager.MATCH_DISABLED_COMPONENTS)
+            return pm.queryIntentServices(Intent(ACTION_CAR_APP).setPackage(onlyPackage),
+                PackageManager.GET_RESOLVED_FILTER or PackageManager.MATCH_DISABLED_COMPONENTS)
                 .mapNotNull { ri ->
                     val si = ri.serviceInfo ?: return@mapNotNull null
                     if (!si.exported || si.packageName == ctx.packageName || si.packageName in HIDDEN) return@mapNotNull null
@@ -181,6 +183,9 @@ data class MediaApp(
                 .filter { it != ctx.packageName && it !in HIDDEN && ctx.packageManager.getLaunchIntentForPackage(it) != null }
                 .map { MediaApp(it, "", labels[it], android = true) }
                 .toList()
+
+        fun isParkedGame(ctx: Context, pkg: String): Boolean =
+            parkedGames(ctx, AppIdentity.Labels(ctx)).any { it.packageName == pkg }
 
         /** The Android apps the user put into the app switcher, if that is switched on. */
         fun androidApps(ctx: Context): List<MediaApp> {
@@ -281,7 +286,7 @@ data class MediaApp(
             }
             data.getQueryParameter("cal")?.let { category ->
                 val svc = data.getQueryParameter("svc") ?: return null
-                val ok = carServices(ctx).any { it.packageName == pkg && it.name == svc }
+                val ok = carServices(ctx, pkg).any { it.name == svc }
                 if (!ok) return null
                 val label = AppIdentity.label(ctx, pkg) ?: pkg
                 return MediaApp(pkg, svc, label, carAppCategory = category)
@@ -292,7 +297,7 @@ data class MediaApp(
 
         /** [pkg]'s own templated media screen, if it ships one. */
         fun templatedMediaService(ctx: Context, pkg: String): String? =
-            carServices(ctx).firstOrNull { it.packageName == pkg && it.category == CATEGORY_MEDIA }?.name
+            carServices(ctx, pkg).firstOrNull { it.category == CATEGORY_MEDIA }?.name
 
         /**
          * [app] in the form the settings ask for now: a media app either as its media library or
@@ -333,7 +338,7 @@ data class MediaApp(
             if (!CarDeclarations(ctx.packageManager).has(pkg, USES_MEDIA)) return null
             val svc = ctx.packageManager.queryIntentServices(Intent(ACTION_BROWSE).setPackage(pkg), PackageManager.MATCH_DISABLED_COMPONENTS)
                 .firstOrNull { it.serviceInfo?.exported == true }?.serviceInfo ?: return null
-            val settings = carServices(ctx).firstOrNull { it.packageName == pkg && it.category == CATEGORY_SETTINGS }?.name
+            val settings = carServices(ctx, pkg).firstOrNull { it.category == CATEGORY_SETTINGS }?.name
             return MediaApp(pkg, svc.name, AppIdentity.label(ctx, pkg) ?: pkg, settingsService = settings)
         }
 

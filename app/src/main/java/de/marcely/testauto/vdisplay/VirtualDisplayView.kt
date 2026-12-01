@@ -47,6 +47,8 @@ class VirtualDisplayView(context: Context) : TextureView(context), TextureView.S
     private var released = false
     private var hadContent = false
     private var emptyChecks = 0
+    /** Something was started on the display, which is watched for closing. */
+    private var watching = false
     private val main = Handler(Looper.getMainLooper())
     /** Blocking calls to the helper, in order. */
     private val worker = Executors.newSingleThreadExecutor()
@@ -67,7 +69,8 @@ class VirtualDisplayView(context: Context) : TextureView(context), TextureView.S
                     // Twice in a row: between two activities there may briefly be none. Nothing
                     // ever appearing counts too, after longer.
                     if (emptyChecks >= if (hadContent) 2 else 12) onEmpty()
-                    else main.postDelayed(this, WATCH_MS)
+                    // Less often while all is well.
+                    else watchIn(if (tasks > 0) SETTLED_WATCH_MS else WATCH_MS)
                 }
             }
         }
@@ -76,6 +79,17 @@ class VirtualDisplayView(context: Context) : TextureView(context), TextureView.S
     init {
         surfaceTextureListener = this
         isFocusable = true
+    }
+
+    /** The next look, unless nobody can see the screen: it is made up when it comes back. */
+    private fun watchIn(delay: Long, visible: Boolean = windowVisibility == VISIBLE) {
+        main.removeCallbacks(watch)
+        if (watching && !released && visible) main.postDelayed(watch, delay)
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        watchIn(WATCH_MS, visibility == VISIBLE)
     }
 
     /** Starts [target] on the display, as soon as the view has its size. */
@@ -114,7 +128,8 @@ class VirtualDisplayView(context: Context) : TextureView(context), TextureView.S
                 if (released) return@post
                 if (started) {
                     onStarted()
-                    main.postDelayed(watch, WATCH_MS)
+                    watching = true
+                    watchIn(WATCH_MS)
                 } else onFailed(!connected)
             }
         }
@@ -180,5 +195,6 @@ class VirtualDisplayView(context: Context) : TextureView(context), TextureView.S
 
     private companion object {
         const val WATCH_MS = 400L
+        const val SETTLED_WATCH_MS = 1000L
     }
 }

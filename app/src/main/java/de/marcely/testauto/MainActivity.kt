@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -29,6 +31,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
+import androidx.lifecycle.Lifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.bottomnavigation.BottomNavigationView
@@ -42,6 +45,12 @@ import kotlin.math.roundToInt
 class MainActivity : AppCompatActivity() {
 
     private var apps: List<MediaApp> = emptyList()
+    private val main = Handler(Looper.getMainLooper())
+    /** Which look for apps is the latest. */
+    private var discovery = 0
+    private val discoverApps = Runnable { discoverApps() }
+    /** Apps are being looked up for a dialog: a second tap must not bring a second one. */
+    private var gatheringChoices = false
     private val adapter = AppAdapter()
     private lateinit var accessCard: View
     private lateinit var aaCard: View
@@ -77,7 +86,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val packageReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = refresh()
+        // An update announces itself several times over.
+        override fun onReceive(context: Context, intent: Intent) = refresh(PACKAGE_SETTLE_MS)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -214,8 +224,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** The navigation apps with their icons, and leaving it to the car screen to ask. */
-    private fun chooseNavigationApp() {
-        val choices: List<MediaApp?> = listOf(null) + Navigation.apps(this)
+    private fun chooseNavigationApp() = choosing({ Navigation.apps(it) }, ::showNavigationApps)
+
+    private fun showNavigationApps(found: List<MediaApp>) {
+        val choices: List<MediaApp?> = listOf(null) + found
         val size = (40 * resources.displayMetrics.density).toInt()
         val list = object : ArrayAdapter<MediaApp?>(this, R.layout.item_pick_app, R.id.pick_label, choices) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
@@ -352,8 +364,9 @@ class MainActivity : AppCompatActivity() {
     // ── App switcher multi-select ──────────────────────────────────────────
 
     /** Multi-select of the apps the in-car switcher lists. */
-    private fun chooseSwitcherApps() {
-        val all = MediaApp.discover(this)
+    private fun chooseSwitcherApps() = choosing({ MediaApp.discover(it) }, ::showSwitcherApps)
+
+    private fun showSwitcherApps(all: List<MediaApp>) {
         val current = CarRail.Settings.switcherApps(this)
         val checked = BooleanArray(all.size) { current == null || all[it].shortcutId in current }
         AlertDialog.Builder(this)
@@ -483,8 +496,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Every app on the phone with its icon, to take one over. */
-    private fun chooseIconApp() {
-        val all = MediaApp.launchableApps(this)
+    private fun chooseIconApp() = choosing({ MediaApp.launchableApps(it) }, ::showIconApps)
+
+    private fun showIconApps(all: List<MediaApp>) {
         val size = (40 * resources.displayMetrics.density).toInt()
         val list = object : ArrayAdapter<MediaApp>(this, R.layout.item_pick_app, R.id.pick_label, all) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
@@ -515,8 +529,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Multi-select of the Android apps to add to the switcher, each with its dpi. */
-    private fun chooseAndroidApps() {
-        val all = MediaApp.launchableApps(this)
+    private fun chooseAndroidApps() = choosing({ MediaApp.launchableApps(it) }, ::showAndroidApps)
+
+    private fun showAndroidApps(all: List<MediaApp>) {
         val current = CarRail.Settings.androidApps(this)
         val checked = BooleanArray(all.size) { all[it].packageName in current }
         val densities = Array(all.size) { CarRail.Settings.androidAppDensity(this, all[it].packageName) }
@@ -635,6 +650,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        main.removeCallbacks(discoverApps)
         unregisterReceiver(packageReceiver)
         super.onStop()
     }
@@ -646,19 +662,51 @@ class MainActivity : AppCompatActivity() {
         checkSetup()
     }
 
-    private fun refresh() {
-        apps = MediaApp.discover(this)
-        val installed = apps
-        // Draws the pinned apps' icons.
-        ArtLoader.background { Shortcuts.sync(applicationContext, installed) }
-        adapter.notifyDataSetChanged()
-        emptyText.isVisible = apps.isEmpty()
+    private fun refresh(appsDelayMs: Long = 0) {
+        main.removeCallbacks(discoverApps)
+        main.postDelayed(discoverApps, appsDelayMs)
         val granted = NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
         accessCard.isVisible = !granted
         refreshAaMode()
         refreshUniversal()
         refreshQuickButtonsRow()
         refreshNavigationAppRow()
+    }
+
+    /** Going through every installed app takes long: not on the main thread. */
+    private fun discoverApps() {
+        val mine = ++discovery
+        val context = applicationContext
+        ArtLoader.background {
+            val found = MediaApp.discover(context)
+            runOnUiThread {
+                if (mine != discovery || isDestroyed) return@runOnUiThread
+                apps = found
+                adapter.notifyDataSetChanged()
+                emptyText.isVisible = found.isEmpty()
+                refreshNavigationAppRow()
+            }
+            // Draws the pinned apps' icons.
+            Shortcuts.sync(context, found)
+        }
+    }
+
+    /** Runs [gather] off the main thread, then [show] with what it found, if still on screen. */
+    private fun <T> choosing(gather: (Context) -> T, show: (T) -> Unit) {
+        if (gatheringChoices) return
+        gatheringChoices = true
+        val context = applicationContext
+        ArtLoader.background {
+            val found = runCatching { gather(context) }
+            runOnUiThread {
+                gatheringChoices = false
+                if (isFinishing || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@runOnUiThread
+                show(found.getOrElse {
+                    android.util.Log.w("MainActivity", "can't list the apps", it)
+                    return@runOnUiThread
+                })
+            }
+        }
     }
 
     // ── Spoof / real Android Auto ──────────────────────────────────────────
@@ -727,6 +775,7 @@ class MainActivity : AppCompatActivity() {
 
     private companion object {
         const val STATE_PAGE = "page"
+        const val PACKAGE_SETTLE_MS = 500L
         const val DENSITY_STEP = 0.05f
     }
 

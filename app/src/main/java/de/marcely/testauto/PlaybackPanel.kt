@@ -563,7 +563,7 @@ class PlaybackPanel(
         root.findViewById<View>(R.id.np_app_icon).contentDescription = label
         showAppIcon(arrived = false)
         // The logo is a picture of the app's: loaded off the main thread.
-        ArtLoader.background {
+        ArtLoader.picture {
             val logo = attributionIcon()
             main.post {
                 val arrived = !logoKnown || (logo == null && launcherIcon == null)
@@ -642,7 +642,7 @@ class PlaybackPanel(
         }
         val request = ++queueRequest
         if (c == null) return
-        ArtLoader.background {
+        queueReader.execute {
             val items = try { c.queue.orEmpty() } catch (_: Exception) { emptyList() }
             val title = try { c.queueTitle } catch (_: Exception) { null }
             main.post {
@@ -696,8 +696,11 @@ class PlaybackPanel(
             m?.getString(MediaMetadataCompat.METADATA_KEY_ART_URI)?.takeIf { it.isNotBlank() }?.let(android.net.Uri::parse))
         // A drawable out of the app itself is never a track's cover.
         val uri = uris.firstOrNull { !it.scheme.equals(android.content.ContentResolver.SCHEME_ANDROID_RESOURCE, true) }
-        android.util.Log.d("PlaybackArt", "bitmaps=" +
-            bitmaps.map { "${it.width}x${it.height}" + if (ArtLoader.isStandIn(it)) " stand-in" else "" } + " uris=$uris")
+        // Off unless asked for: `adb shell setprop log.tag.PlaybackArt DEBUG`.
+        if (android.util.Log.isLoggable(ART_TAG, android.util.Log.DEBUG)) {
+            android.util.Log.d(ART_TAG, "bitmaps=" +
+                bitmaps.map { "${it.width}x${it.height}" + if (ArtLoader.isStandIn(it)) " stand-in" else "" } + " uris=$uris")
+        }
         // Apps often publish a track before its picture; an update without one doesn't take it away again.
         if (bitmap != null || uri != null || !artShown) {
             // Android Auto colours the player from the artwork (Material palette seeded by the art).
@@ -1091,7 +1094,7 @@ class PlaybackPanel(
     /** A custom action's icon is the media app's: loaded off the main thread, then faded in. */
     private fun bindActionIcon(button: ImageButton, resId: Int) {
         actionIcons[resId]?.let { button.setImageDrawable(it.newDrawable(res)); return }
-        ArtLoader.background {
+        ArtLoader.picture {
             val icon = remoteDrawable(resId)
             main.post {
                 icon?.constantState?.let { actionIcons[resId] = it }
@@ -1109,6 +1112,11 @@ class PlaybackPanel(
     private fun Bundle?.flag(key: String) = this?.getBoolean(key, false) == true || number(key) == 1L
 
     companion object {
+        /** An app that doesn't answer holds up its own thread only. */
+        private val queueReader = java.util.concurrent.Executors.newCachedThreadPool { r ->
+            Thread(r, "queue-reader").apply { isDaemon = true }
+        }
+        private const val ART_TAG = "PlaybackArt"
         /** Portrait: the share of the width the cover takes at most. */
         /** A cut-off header title showing no more letters than this is hidden. */
         private const val STUBBY_TITLE = 5

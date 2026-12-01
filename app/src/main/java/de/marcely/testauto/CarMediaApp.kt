@@ -7,6 +7,8 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatDelegate
 import de.marcely.testauto.carapp.CarAppActivity
+import de.marcely.testauto.carapp.CarModel
+import de.marcely.testauto.carapp.map.OsmTiles
 import de.marcely.testauto.messaging.MessagingActivity
 import de.marcely.testauto.projection.CarProjectionActivity
 
@@ -34,6 +36,17 @@ class CarMediaApp : Application() {
             override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) {}
             override fun onActivityDestroyed(activity: Activity) {}
         })
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // Newer Android only ever says "hidden" or "in the background"; the former is too early.
+        @Suppress("DEPRECATION")
+        if (level >= TRIM_MEMORY_BACKGROUND || level == TRIM_MEMORY_RUNNING_CRITICAL) {
+            ArtLoader.trimMemory()
+            CarModel.trimMemory()
+            OsmTiles.trimMemory()
+        }
     }
 
     /**
@@ -77,7 +90,7 @@ class CarMediaApp : Application() {
             if (activity !is MainActivity) {
                 // Don't cover a car screen with a dialog.
                 Toast.makeText(this, R.string.spoof_outdated_toast, Toast.LENGTH_LONG).show()
-            } else if (!activity.isFinishing) AlertDialog.Builder(activity)
+            } else if (!activity.isFinishing && !activity.isDestroyed) AlertDialog.Builder(activity)
                 .setTitle(R.string.spoof_outdated_title)
                 .setMessage(getString(R.string.spoof_outdated, SpoofModule.installedVersion(this), SpoofModule.appVersion(this)))
                 .setPositiveButton(R.string.spoof_update) { _, _ -> SpoofModule.install(activity) }

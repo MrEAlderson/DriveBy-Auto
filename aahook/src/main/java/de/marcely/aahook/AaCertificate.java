@@ -67,6 +67,11 @@ final class AaCertificate {
         }
     }
 
+    /**
+     * Writes Signature's private field. This runs inside the hooked app, where Vector lifts the
+     * restriction on non-SDK members. To be checked again when a hooked app targets API 37.
+     */
+    @android.annotation.SuppressLint({"SoonBlockedPrivateApi", "DiscouragedPrivateApi"})
     private static void setAaCert(Signature s) throws Exception {
         Field f = Signature.class.getDeclaredField("mSignature");
         f.setAccessible(true);
