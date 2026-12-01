@@ -109,8 +109,19 @@ data class MediaAccent(
          * gearhead `mhm`: theme = media service meta-data `com.google.android.gms.car.application.theme`,
          * else the same application meta-data, else the application theme; then its `colorAccent`.
          */
-        private fun themeAccent(ctx: Context, pkg: String): Int? = themeCache.getOrPut(pkg) {
-            try {
+        private fun themeAccent(ctx: Context, pkg: String): Int? {
+            // Not getOrPut, which takes a remembered "none" (null) for nothing remembered.
+            if (!themeCache.containsKey(pkg)) themeCache[pkg] = readThemeAccent(ctx, pkg)
+            return themeCache[pkg]
+        }
+
+        /** Has [pkg]'s colour read anew: an update may have changed it. */
+        fun forget(pkg: String) {
+            themeCache.remove(pkg)
+        }
+
+        private fun readThemeAccent(ctx: Context, pkg: String): Int? {
+            return try {
                 val pm = ctx.packageManager
                 val app = pm.getApplicationInfo(pkg, PackageManager.GET_META_DATA)
                 val service = pm.queryIntentServices(Intent(MediaApp.ACTION_BROWSE).setPackage(pkg), PackageManager.GET_META_DATA)

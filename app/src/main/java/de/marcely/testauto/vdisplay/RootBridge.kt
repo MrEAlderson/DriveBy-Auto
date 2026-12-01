@@ -58,31 +58,37 @@ object RootBridge {
         // Exported: root isn't this app. The token keeps others out.
         ContextCompat.registerReceiver(ctx, receiver, IntentFilter(RootProtocol.ACTION_CONNECTED),
             ContextCompat.RECEIVER_EXPORTED)
+        var process: java.lang.Process? = null
+        var attached = false
         try {
             val command = "CLASSPATH='${ctx.applicationInfo.sourceDir}' exec app_process /system/bin " +
                 "${RootHelper::class.java.name} ${ctx.packageName} $token"
-            val process = ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
+            val started = ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
+            process = started
             // Its output must be read, or it stops once the pipe is full. Ending early (no root)
             // ends the wait.
             Thread {
                 try {
-                    process.inputStream.bufferedReader().forEachLine { Log.i(TAG, "helper: $it") }
+                    started.inputStream.bufferedReader().forEachLine { Log.i(TAG, "helper: $it") }
                 } catch (_: Exception) {}
                 arrived.countDown()
             }.apply { isDaemon = true }.start()
             arrived.await(CONNECT_TIMEOUT_S, TimeUnit.SECONDS)
+            received?.let { binder ->
+                attached = transact(binder, RootProtocol.ATTACH) {
+                    writeInt(Process.myUid())
+                    writeStrongBinder(life)
+                } != null
+                if (attached) helper = binder
+            }
         } catch (e: Exception) {
             Log.w(TAG, "no root helper", e)
         } finally {
             ctx.unregisterReceiver(receiver)
+            // Left alone, an unanswered root prompt would keep su and its reader for good.
+            if (!attached) process?.destroyForcibly()
         }
-        val binder = received ?: return false
-        val ok = transact(binder, RootProtocol.ATTACH) {
-            writeInt(Process.myUid())
-            writeStrongBinder(life)
-        } != null
-        if (ok) helper = binder
-        return ok
+        return attached
     }
 
     /** Starts [target] on a display of ours. Blocks: not for the main thread. */

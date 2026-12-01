@@ -42,15 +42,29 @@ object SystemCheck {
     @Volatile var last: State? = null
         private set
 
+    /** The checks asked for so far, and which of them [last] is from. Main thread only. */
+    private var asked = 0
+    private var answered = 0
+
     private val main by lazy { Handler(Looper.getMainLooper()) }
 
-    /** Checks off the main thread; [then] runs on it. */
+    /**
+     * Checks off the main thread; [then] runs on it. Call on the main thread. Checks can
+     * overlap and finish out of turn: [then] gets what the latest one to have been asked for
+     * and finished has found, so an old result never replaces a newer one.
+     */
     fun check(ctx: Context, then: (State) -> Unit) {
         val app = ctx.applicationContext
+        val number = ++asked
         Thread {
             val state = checkPatiently(app)
-            last = state
-            main.post { then(state) }
+            main.post {
+                if (number > answered) {
+                    answered = number
+                    last = state
+                }
+                then(last ?: state)
+            }
         }.start()
     }
 

@@ -11,6 +11,7 @@ import android.os.Looper
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
+import de.marcely.testauto.sendFromScreen
 
 /**
  * Conversations from apps' messaging notifications — the way Android Auto supports messengers
@@ -33,7 +34,7 @@ object MessageCenter {
         val canReply: Boolean get() = replyAction?.remoteInputs?.isNotEmpty() == true
 
         fun markRead(ctx: Context) {
-            try { markReadAction?.actionIntent?.send() } catch (_: PendingIntent.CanceledException) {}
+            try { markReadAction?.actionIntent?.sendFromScreen() } catch (_: PendingIntent.CanceledException) {}
             remove(key)
         }
 
@@ -44,7 +45,7 @@ object MessageCenter {
                 val intent = Intent()
                 val results = Bundle().apply { inputs.forEach { putCharSequence(it.resultKey, text) } }
                 RemoteInput.addResultsToIntent(inputs, intent, results)
-                action.actionIntent?.send(ctx, 0, intent)
+                action.actionIntent?.sendFromScreen(ctx, intent)
                 true
             } catch (_: Exception) {
                 false

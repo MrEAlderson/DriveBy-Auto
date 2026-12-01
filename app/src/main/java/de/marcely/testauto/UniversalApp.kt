@@ -138,8 +138,8 @@ object UniversalApp {
     /** Installs it, or updates the installed one, which is how its icon changes. */
     fun install(activity: Activity) {
         val label = activity.getString(R.string.universal_label)
-        CarAppPackages.installStub(activity, PACKAGE, label) {
-            CarAppPackages.build(activity, PACKAGE, label, URI.toString(), icon(activity))
+        CarAppPackages.installStub(activity, PACKAGE, label) { ctx ->
+            CarAppPackages.build(ctx, PACKAGE, label, URI.toString(), icon(ctx))
         }
     }
 

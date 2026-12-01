@@ -23,7 +23,6 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.WeakHashMap
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -165,7 +164,10 @@ object ArtLoader {
     }
 
     /** Gives memory back when the system asks for it. */
-    fun trimMemory() = cache.trimToSize(cache.maxSize() / 2)
+    fun trimMemory() {
+        cache.trimToSize(cache.maxSize() / 2)
+        lastMade.trimToSize(lastMade.maxSize() / 2)
+    }
 
     /**
      * Whether [bitmap] is the picture an app puts in while it has no cover yet: a flat, dark or
@@ -231,7 +233,9 @@ object ArtLoader {
     }
 
     /** The last picture made for each slot, to show while it is made again. */
-    private val lastMade = ConcurrentHashMap<String, Bitmap>()
+    private val lastMade = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 16).toInt()) {
+        override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
+    }
 
     /**
      * Makes a picture off the main thread. [onBitmap] gets the previous one of [slot] at once if
@@ -242,7 +246,7 @@ object ArtLoader {
         if (known != null) onBitmap(known, false)
         local.execute {
             val bmp = try { make() } catch (_: Throwable) { null }
-            if (bmp != null) lastMade[slot] = bmp else lastMade.remove(slot)
+            if (bmp != null) lastMade.put(slot, bmp) else lastMade.remove(slot)
             main.post { if (known == null || bmp !== known) onBitmap(bmp, known == null) }
         }
     }

@@ -473,6 +473,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
 
     /** The user may have changed the app's name or icon inside the app meanwhile. */
     private fun refreshIdentity() {
+        MediaAccent.forget(app.packageName)
         val label = AppIdentity.label(this, app.packageName) ?: return
         if (label != app.label) {
             app = app.copy(label = label)
@@ -879,13 +880,15 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
             getString(if (hasAccess) R.string.browse_refused_controls else R.string.browse_refused, app.label),
             getString(R.string.open_app, app.label) to { openMediaApp() },
             if (!hasAccess) getString(R.string.grant_access) to {
-                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                startSafely(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             } else null,
             getString(R.string.retry) to { reconnect() },
         )
     }
 
     override fun onControllerChanged(controller: MediaControllerCompat?) = playback.onControllerChanged(controller)
+
+    override fun onExtras(extras: Bundle?) = playback.onExtrasChanged(extras)
 
     override fun onPlaybackState(state: PlaybackStateCompat?) {
         playback.bindState(state)
@@ -1155,7 +1158,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
      */
     private fun openEmbedded(title: CharSequence, intent: PendingIntent, below: View?, onCanceled: () -> Unit) {
         val send = {
-            try { intent.send() } catch (_: PendingIntent.CanceledException) { onCanceled() }
+            try { intent.sendFromScreen() } catch (_: PendingIntent.CanceledException) { onCanceled() }
         }
         // Only activities have something to show.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !intent.isActivity) send()

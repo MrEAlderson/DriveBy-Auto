@@ -31,6 +31,7 @@ object OsmTiles {
     private const val DISK_LIMIT = 50L * 1024 * 1024
     private const val TIMEOUT_MS = 10_000
     private const val KEPT_IN_MEMORY = 48
+    private const val READS_PER_TRIM = 200
 
     data class Tile(val zoom: Int, val x: Int, val y: Int)
 
@@ -43,7 +44,8 @@ object OsmTiles {
     /** The tiles under way, each with those waiting for it. Guarded by itself. */
     private val loading = HashMap<Tile, MutableList<Waiting>>()
     private val failed = ConcurrentHashMap<Tile, Long>()
-    @Volatile private var trimmed = false
+    /** Tiles fetched until the folder is looked at again; none yet, so the first read does. */
+    private var untilTrim = 0
 
     /** Gives memory back when the system asks for it; tiles are read from disk again. */
     fun trimMemory() = memory.trimToSize(KEPT_IN_MEMORY / 4)
@@ -74,7 +76,7 @@ object OsmTiles {
             try {
                 if (synchronized(loading) { loading[tile].orEmpty().any { it.wanted() } }) {
                     tried = true
-                    trim(directory)
+                    trimNowAndThen(directory)
                     read = load(directory, tile)
                     val arrivedTile = read
                     if (arrivedTile == null) {
@@ -84,6 +86,10 @@ object OsmTiles {
                         memory.put(tile, arrivedTile)
                     }
                 }
+            } catch (e: Throwable) {
+                // Uncaught on this thread it would end the app. The map does without the tile.
+                Log.e(TAG, "tile $tile failed", e)
+                failed[tile] = SystemClock.elapsedRealtime()
             } finally {
                 val waiting = synchronized(loading) { loading.remove(tile).orEmpty() }
                 // Also after a failure: the map then asks again, later. One that wasn't tried
@@ -143,11 +149,16 @@ object OsmTiles {
         return maxOf(WEEK_MS, (seconds ?: 0) * 1000)
     }
 
-    /** Once per start: the oldest tiles go while the folder is too large. */
+    /** At the first read and every so many after it. */
     @Synchronized
+    private fun trimNowAndThen(directory: File) {
+        if (untilTrim-- > 0) return
+        untilTrim = READS_PER_TRIM
+        trim(directory)
+    }
+
+    /** The oldest tiles go while the folder is too large. */
     private fun trim(directory: File) {
-        if (trimmed) return
-        trimmed = true
         // The picture tiles of earlier builds.
         directory.resolveSibling("osm").deleteRecursively()
         val files = directory.listFiles() ?: return

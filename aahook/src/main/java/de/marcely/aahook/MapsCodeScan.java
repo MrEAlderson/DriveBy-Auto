@@ -2,6 +2,7 @@ package de.marcely.aahook;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.SystemClock;
 import android.text.TextUtils;
 
 import java.io.File;
@@ -39,7 +40,10 @@ final class MapsCodeScan {
         } catch (Throwable t) {
             XposedBridge.log(TAG + ": no kept scan: " + t);
         }
+        long started = SystemClock.elapsedRealtime();
         MapsCodeScan found = search(apk);
+        // On Maps' main thread: how long it takes shows whether it may stay there.
+        XposedBridge.log(TAG + ": read Maps' code in " + (SystemClock.elapsedRealtime() - started) + " ms");
         if (kept != null) found.keep(kept, key);
         return found;
     }

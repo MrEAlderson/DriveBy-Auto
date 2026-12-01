@@ -17,6 +17,12 @@ class LazyRows : RecyclerView.Adapter<LazyRows.Holder>() {
 
     private val sections = ArrayList<Section>()
 
+    /**
+     * What waits for an app's answer to fill a section. Held here, and so only for as long as
+     * the list is: the app, which keeps its end for as long as it likes, only holds it weakly.
+     */
+    val awaited = HashSet<Any>()
+
     class Holder(val box: FrameLayout) : RecyclerView.ViewHolder(box)
 
     fun add(entries: List<() -> View>): Section {

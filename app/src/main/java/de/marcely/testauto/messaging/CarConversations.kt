@@ -258,6 +258,9 @@ class CarConversations(
         } catch (_: ActivityNotFoundException) {
             pendingReply = null
             typedReply(c)
+        } catch (_: SecurityException) {
+            pendingReply = null
+            typedReply(c)
         }
     }
 

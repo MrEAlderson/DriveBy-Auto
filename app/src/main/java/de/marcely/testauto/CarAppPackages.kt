@@ -1,7 +1,6 @@
 package de.marcely.testauto
 
 import android.app.Activity
-import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
@@ -11,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 import de.marcely.testauto.apk.ApkBuilder
 import de.marcely.testauto.apk.ApkSigner
 import java.io.ByteArrayOutputStream
@@ -65,36 +65,39 @@ object CarAppPackages {
 
     fun isInstalled(ctx: Context, app: MediaApp): Boolean = installedPackage(ctx, app) != null
 
-    fun install(activity: Activity, app: MediaApp) = installStub(activity, packageFor(app), app.label) {
-        build(activity, packageFor(app), activity.getString(R.string.shortcut_label, app.label), app.uri.toString(),
-            Shortcuts.badgedIcon(activity, app))
+    fun install(activity: Activity, app: MediaApp) = installStub(activity, packageFor(app), app.label) { ctx ->
+        build(ctx, packageFor(app), ctx.getString(R.string.shortcut_label, app.label), app.uri.toString(),
+            Shortcuts.badgedIcon(ctx, app))
     }
 
     /** Builds an app with [apk] and installs it, or updates the one installed as [pkg]. */
-    fun installStub(activity: Activity, pkg: String, name: String, apk: () -> ByteArray) {
+    fun installStub(activity: Activity, pkg: String, name: String, apk: (Context) -> ByteArray) {
         if (!activity.packageManager.canRequestPackageInstalls()) {
-            activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}")))
+            activity.startSafely(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}")))
             return
         }
         Toast.makeText(activity, activity.getString(R.string.installing_app, name), Toast.LENGTH_SHORT).show()
-        Thread {
-            val error = try {
-                commit(activity, pkg, apk())
-                null
-            } catch (e: Exception) {
-                e.message ?: e.toString()
-            }
-            if (error != null) activity.runOnUiThread {
-                Toast.makeText(activity, activity.getString(R.string.install_app_failed, error), Toast.LENGTH_LONG).show()
-            }
-        }.start()
+        buildAndCommit(activity.applicationContext, pkg, apk)
     }
+
+    /** Apart from [installStub], so that the thread has no way to the screen. */
+    private fun buildAndCommit(ctx: Context, pkg: String, apk: (Context) -> ByteArray) = Thread {
+        val error = try {
+            commit(ctx, pkg, apk(ctx))
+            null
+        } catch (e: Exception) {
+            e.message ?: e.toString()
+        }
+        if (error != null) ContextCompat.getMainExecutor(ctx).execute {
+            Toast.makeText(ctx, ctx.getString(R.string.install_app_failed, error), Toast.LENGTH_LONG).show()
+        }
+    }.start()
 
     fun uninstall(activity: Activity, app: MediaApp) =
         uninstall(activity, installedPackage(activity, app) ?: packageFor(app))
 
     fun uninstall(activity: Activity, pkg: String) {
-        activity.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")))
+        activity.startSafely(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")))
     }
 
     /** The template with the given package name, label, launch target and icon, signed. */
@@ -121,19 +124,14 @@ object CarAppPackages {
 
     private fun png(b: Bitmap) = ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
 
-    private fun commit(activity: Activity, pkg: String, apk: ByteArray) {
-        val installer = activity.packageManager.packageInstaller
+    private fun commit(ctx: Context, pkg: String, apk: ByteArray) {
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(pkg)
             // We installed these apps, so updating one (its new icon) needs no confirmation.
             if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         }
-        val id = installer.createSession(params)
-        installer.openSession(id).use { session ->
+        ApkInstaller.commit(ctx, params) { session ->
             session.openWrite("base.apk", 0, apk.size.toLong()).use { out -> out.write(apk); session.fsync(out) }
-            val pi = PendingIntent.getBroadcast(activity, id, Intent(activity, ApkInstaller.ResultReceiver::class.java),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
-            session.commit(pi.intentSender)
         }
     }
 }

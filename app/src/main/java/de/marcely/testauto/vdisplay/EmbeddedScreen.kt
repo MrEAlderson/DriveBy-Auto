@@ -25,6 +25,8 @@ class EmbeddedScreen(private val host: FrameLayout) {
     private var panel: View? = null
     private var display: VirtualDisplayView? = null
     private var started = false
+    /** Removes the panel on its way out, which [panel] no longer is; null if there is none. */
+    private var removeLeaving: (() -> Unit)? = null
     private val context = host.context
     private val density = context.resources.displayMetrics.density
     private val emphasized = PathInterpolator(0.05f, 0.7f, 0.1f, 1f)
@@ -150,17 +152,26 @@ class EmbeddedScreen(private val host: FrameLayout) {
         return true
     }
 
+    /** Without [animate], one still on its way out is gone at once too, as a screen's end needs. */
     fun close(animate: Boolean = true) {
+        if (!animate) removeLeaving?.invoke()
         val root = panel ?: return
         val view = display
         panel = null
         display = null
         onClosed()
         val remove = {
+            removeLeaving = null
             view?.release()
             (root.parent as? ViewGroup)?.removeView(root)
         }
         if (animate && root.isAttachedToWindow) {
+            // One left over from before goes first: only one is kept track of.
+            removeLeaving?.invoke()
+            removeLeaving = {
+                root.animate().cancel()
+                remove()
+            }
             root.animate().alpha(0f).translationY(SLIDE_DP * density).setDuration(FADE_OUT_MS)
                 .setInterpolator(AccelerateInterpolator()).withEndAction { remove() }.start()
         } else {

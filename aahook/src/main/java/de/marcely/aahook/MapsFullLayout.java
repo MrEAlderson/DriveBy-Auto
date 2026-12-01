@@ -4,9 +4,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
 
-import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.lang.reflect.Method;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -106,13 +105,15 @@ final class MapsFullLayout {
         return value instanceof Enum && name.equals(((Enum<?>) value).name());
     }
 
+    /** The whole entry, in one array of its size: a dex file is too large to hold twice. */
     static byte[] read(ZipFile zip, ZipEntry entry) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream((int) entry.getSize());
-        try (InputStream in = zip.getInputStream(entry)) {
-            byte[] buffer = new byte[1 << 16];
-            for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
+        long size = entry.getSize();
+        if (size < 0 || size > Integer.MAX_VALUE) throw new IOException("no usable size: " + entry.getName());
+        byte[] bytes = new byte[(int) size];
+        try (DataInputStream in = new DataInputStream(zip.getInputStream(entry))) {
+            in.readFully(bytes);
         }
-        return out.toByteArray();
+        return bytes;
     }
 
     private MapsFullLayout() {

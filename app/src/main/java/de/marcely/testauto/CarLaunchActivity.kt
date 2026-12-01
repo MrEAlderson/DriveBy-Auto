@@ -3,6 +3,7 @@ package de.marcely.testauto
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
 import android.widget.Toast
 
 /**
@@ -13,13 +14,30 @@ import android.widget.Toast
  * A virtual display opens an installed app again whenever it reloads. There the window gets back
  * what it showed last ([CarSession]); on the phone's own screen the app opens as itself. The
  * universal app shows what was picked last everywhere.
+ *
+ * It shows nothing itself. Finding the screen may mean going through every installed app, which
+ * happens off the main thread: see-through until then.
  */
 class CarLaunchActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val target = intent?.data?.let { data ->
-            if (data == UniversalApp.URI) universal() else installed(data.toString())
-        }
+        val onVirtualDisplay = CarSession.onVirtualDisplay(this)
+        Thread {
+            val target = try {
+                intent?.data?.let { data ->
+                    if (data == UniversalApp.URI) universal() else installed(data.toString(), onVirtualDisplay)
+                }
+            } catch (e: Exception) {
+                Log.w("CarLaunchActivity", "can't find the screen to open", e)
+                null
+            }
+            runOnUiThread { open(target) }
+        }.start()
+    }
+
+    private fun open(target: Intent?) {
+        // Left meanwhile: nothing is to come up over what the user went to.
+        if (isFinishing || isDestroyed) return
         if (target == null) {
             Toast.makeText(this, R.string.shortcut_app_missing, Toast.LENGTH_LONG).show()
         } else {
@@ -28,9 +46,9 @@ class CarLaunchActivity : Activity() {
         finish()
     }
 
-    private fun installed(entry: String): Intent? {
+    private fun installed(entry: String, onVirtualDisplay: Boolean): Intent? {
         val own = MediaApp.fromIntent(this, intent)?.takeIf(::mayOpen)
-        val picked = if (CarSession.onVirtualDisplay(this)) CarSession.choice(this, entry) else null
+        val picked = if (onVirtualDisplay) CarSession.choice(this, entry) else null
         // Opened afresh: what was picked before is over.
         if (picked == null) CarSession.forget(this, entry)
         val app = picked ?: own ?: return null

@@ -152,7 +152,7 @@
             android:excludeFromRecents="true"
             android:exported="true"
             android:noHistory="true"
-            android:theme="@android:style/Theme.NoDisplay">
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter>
                 <action android:name="de.marcely.testauto.OPEN_CAR" />
                 <category android:name="android.intent.category.DEFAULT" />

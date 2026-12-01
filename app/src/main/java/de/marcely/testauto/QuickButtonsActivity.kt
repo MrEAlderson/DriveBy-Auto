@@ -66,14 +66,16 @@ class QuickButtonsActivity : AppCompatActivity() {
 
     private fun refresh() {
         if (dragging) return
-        val labels = AppIdentity.Labels(this)
-        val orders = QuickButtons.changedApps(this).mapNotNull { pkg -> QuickButtons.load(this, pkg)?.let { pkg to it } }
-            .sortedBy { labels[it.first].lowercase() }.toMap()
+        val changed = QuickButtons.changedApps(this)
+        // One at a time: going through every installed app would hold up the screen.
+        val labels = changed.associateWith { AppIdentity.label(this, it) ?: it }
+        val orders = changed.mapNotNull { pkg -> QuickButtons.load(this, pkg)?.let { pkg to it } }
+            .sortedBy { labels.getValue(it.first).lowercase() }.toMap()
         empty.isVisible = orders.isEmpty()
         if (orders == shown && list.childCount == orders.size) return
         shown = orders
         list.removeAllViews()
-        for ((pkg, buttons) in orders) list.addView(card(pkg, labels[pkg], buttons))
+        for ((pkg, buttons) in orders) list.addView(card(pkg, labels.getValue(pkg), buttons))
     }
 
     private fun card(pkg: String, label: String, buttons: List<QuickButtons.Button>): View {

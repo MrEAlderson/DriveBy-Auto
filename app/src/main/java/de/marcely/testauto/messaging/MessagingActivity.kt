@@ -31,6 +31,7 @@ import de.marcely.testauto.CarRail
 import de.marcely.testauto.MediaApp
 import de.marcely.testauto.R
 import de.marcely.testauto.SquareImageView
+import de.marcely.testauto.startSafely
 
 /**
  * Android Auto screen for a messenger without a car app of its own (Telegram, Signal, Messages…):
@@ -174,7 +175,7 @@ class MessagingActivity : AppCompatActivity() {
         val convs = MessageCenter.forPackage(app.packageName)
         when {
             !MessageCenter.connected -> page.addView(message(getString(R.string.msg_need_access), getString(R.string.grant_access)) {
-                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                startSafely(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             }, LinearLayout.LayoutParams(-1, 0, 1f))
             convs.isEmpty() -> page.addView(message(getString(R.string.msg_none, app.label), null, null), LinearLayout.LayoutParams(-1, 0, 1f))
             else -> {

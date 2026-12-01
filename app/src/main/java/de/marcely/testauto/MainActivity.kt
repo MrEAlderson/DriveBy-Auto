@@ -186,9 +186,11 @@ class MainActivity : AppCompatActivity() {
         androidAppsButton.setOnClickListener { chooseAndroidApps() }
 
         findViewById<Button>(R.id.btn_aa_store).setOnClickListener { AndroidAutoInstaller.openStore(this) }
-        findViewById<Button>(R.id.btn_aa_apk).setOnClickListener { pickApk.launch(AndroidAutoInstaller.pickIntent()) }
+        findViewById<Button>(R.id.btn_aa_apk).setOnClickListener {
+            launchSafely(this) { pickApk.launch(AndroidAutoInstaller.pickIntent()) }
+        }
         findViewById<Button>(R.id.btn_access).setOnClickListener {
-            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            startSafely(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         }
         findViewById<RecyclerView>(R.id.app_list).apply {
             layoutManager = LinearLayoutManager(this@MainActivity)
@@ -482,7 +484,7 @@ class MainActivity : AppCompatActivity() {
     private fun chooseUniversalIcon() {
         val options = mutableListOf<Pair<Int, () -> Unit>>(
             R.string.universal_icon_from_app to { chooseIconApp() },
-            R.string.universal_icon_from_file to { pickIcon.launch(arrayOf("image/*")) },
+            R.string.universal_icon_from_file to { launchSafely(this) { pickIcon.launch(arrayOf("image/*")) } },
         )
         if (UniversalApp.hasCustomIcon(this)) options += R.string.universal_icon_default to {
             UniversalApp.resetIcon(this)

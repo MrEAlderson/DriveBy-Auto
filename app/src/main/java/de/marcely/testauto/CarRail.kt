@@ -162,7 +162,7 @@ class CarRail(
             val now = (MediaApp.discover(context) + MediaApp.androidApps(context)).distinctBy { it.shortcutId }
             activity.runOnUiThread {
                 found = now
-                if (now == apps) return@runOnUiThread
+                if (activity.isDestroyed || now == apps) return@runOnUiThread
                 apps = now
                 bindRailApps()
                 if (isLauncherShowing) listApps()

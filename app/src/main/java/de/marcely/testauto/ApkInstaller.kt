@@ -8,30 +8,56 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import java.io.File
+import java.lang.ref.WeakReference
 
 /** Installs APKs through the system installer, or silently with root (`pm install`). */
 object ApkInstaller {
 
     /** The system installer (asks the user to confirm; may first ask for the permission to install). */
-    fun session(activity: Activity, pkg: String, parts: List<File>) {
-        if (!activity.packageManager.canRequestPackageInstalls()) {
-            activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}")))
+    fun session(context: Context, pkg: String, parts: List<File>) {
+        val app = context.applicationContext
+        if (!app.packageManager.canRequestPackageInstalls()) {
+            app.startSafely(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${app.packageName}"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return
         }
-        val installer = activity.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply { setAppPackageName(pkg) }
-        val id = installer.createSession(params)
-        installer.openSession(id).use { session ->
+        commit(app, params) { session ->
             parts.forEach { apk ->
                 session.openWrite(apk.name, 0, apk.length()).use { out -> apk.inputStream().use { it.copyTo(out) }; session.fsync(out) }
             }
-            val pi = PendingIntent.getBroadcast(activity, id, Intent(activity, ResultReceiver::class.java),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
-            session.commit(pi.intentSender)
+        }
+    }
+
+    /**
+     * Commits a session of the system installer once [fill] has written into it. One that fails
+     * on the way is abandoned: left alone it would stay, with what was written.
+     */
+    fun commit(context: Context, params: PackageInstaller.SessionParams, fill: (PackageInstaller.Session) -> Unit) {
+        val app = context.applicationContext
+        val installer = app.packageManager.packageInstaller
+        val id = installer.createSession(params)
+        var committed = false
+        try {
+            installer.openSession(id).use { session ->
+                fill(session)
+                val pi = PendingIntent.getBroadcast(app, id, Intent(app, ResultReceiver::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
+                session.commit(pi.intentSender)
+                committed = true
+            }
+        } finally {
+            if (!committed) try {
+                installer.abandonSession(id)
+            } catch (e: Exception) {
+                android.util.Log.w("ApkInstaller", "can't abandon session $id", e)
+            }
         }
     }
 
@@ -41,34 +67,42 @@ object ApkInstaller {
      * that copy is removed, data and all. A differently signed *system* package can't be replaced
      * this way.
      *
-     * [done] gets an error, or null on success, on a background thread; it isn't called if the
-     * user declines. Blocking: call off the main thread.
+     * [done] gets an error, or null on success, on a background thread. [cancelled] runs in its
+     * place if the user declines, or has left [screen] before being asked. Blocking: call off
+     * the main thread, which is also why the screen is only held weakly.
      */
     fun root(
-        activity: Activity, pkg: String, parts: List<File>, installerPackage: String? = null,
-        done: (String?) -> Unit,
+        screen: WeakReference<Activity>, pkg: String, parts: List<File>, installerPackage: String? = null,
+        cancelled: () -> Unit = {}, done: (String?) -> Unit,
     ) {
         val out = rootInstall(parts, installerPackage)
         if (BLOCKED.none { it in out }) {
             done(outcome(out))
             return
         }
-        activity.runOnUiThread {
-            if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+        Handler(Looper.getMainLooper()).post {
+            val activity = screen.get()?.takeUnless { it.isFinishing || it.isDestroyed }
+            if (activity == null) {
+                cancelled()
+                return@post
+            }
             AlertDialog.Builder(activity)
                 .setTitle(R.string.replace_title)
                 .setMessage(activity.getString(R.string.replace_body, pkg, pmError(out)))
                 .setPositiveButton(R.string.replace_confirm) { _, _ ->
                     Thread {
-                        try {
+                        val error = try {
                             su("pm uninstall $pkg")
-                            done(outcome(rootInstall(parts, installerPackage)))
+                            outcome(rootInstall(parts, installerPackage))
                         } catch (e: Exception) {
                             android.util.Log.w("ApkInstaller", "replacing $pkg failed", e)
+                            e.message ?: e.toString()
                         }
+                        done(error)
                     }.start()
                 }
-                .setNegativeButton(android.R.string.cancel, null)
+                .setNegativeButton(android.R.string.cancel) { _, _ -> cancelled() }
+                .setOnCancelListener { cancelled() }
                 .show()
         }
     }

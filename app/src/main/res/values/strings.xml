@@ -23,6 +23,7 @@
     <string name="browse_refused_controls">%1$s didn\'t share its library with this app. Playback controls below still work while it plays.</string>
     <string name="open_app">Open %1$s</string>
     <string name="load_failed">Couldn\'t load this content.</string>
+    <string name="cannot_open">This device has nothing to open that with.</string>
     <string name="retry">Retry</string>
     <string name="empty">Nothing here yet.</string>
     <string name="no_results">No results.</string>

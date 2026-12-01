@@ -4,8 +4,11 @@ coreKtx = "1.19.1"
 junit = "4.13.2"
 junitVersion = "1.3.0"
 appcompat = "1.8.0"
-# Used directly (activity results, back handling): the version the other libraries resolved to.
-activity = "1.8.0"
+# Used directly (activity results, back handling).
+activity = "1.13.0"
+# Used directly (observing a screen's lifecycle).
+lifecycle = "2.10.0"
+testRunner = "1.7.0"
 material = "1.14.0"
 xposedApi = "82"
 recyclerview = "1.4.0"
@@ -20,6 +23,8 @@ junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }
 androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
 androidx-activity = { group = "androidx.activity", name = "activity", version.ref = "activity" }
+androidx-lifecycle-common = { group = "androidx.lifecycle", name = "lifecycle-common", version.ref = "lifecycle" }
+androidx-test-runner = { group = "androidx.test", name = "runner", version.ref = "testRunner" }
 androidx-recyclerview = { group = "androidx.recyclerview", name = "recyclerview", version.ref = "recyclerview" }
 xposed-api = { group = "de.robv.android.xposed", name = "api", version.ref = "xposedApi" }
 androidx-media = { group = "androidx.media", name = "media", version.ref = "media" }

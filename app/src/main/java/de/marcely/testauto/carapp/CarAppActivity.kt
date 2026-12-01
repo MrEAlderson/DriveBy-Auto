@@ -166,6 +166,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
             updateEqualizers(fabHost)
         }
         override fun onMetadataChanged(metadata: MediaMetadataCompat?) = playback.bindMetadata(metadata)
+        override fun onExtrasChanged(extras: Bundle?) = playback.onExtrasChanged(extras)
         override fun onQueueChanged(queue: MutableList<MediaSessionCompat.QueueItem>?) = playback.onControllerChanged(mediaController)
         override fun onSessionDestroyed() = bindMediaController(null)
     }
@@ -325,6 +326,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
 
     /** The user may have changed the app's name or icon inside the app meanwhile. */
     private fun refreshIdentity() {
+        MediaAccent.forget(app.packageName)
         val label = AppIdentity.label(this, app.packageName) ?: return
         if (label != app.label) {
             app = app.copy(label = label)
@@ -1017,7 +1019,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
             currentDepth = depth
             return
         }
-        android.util.Log.d("CarTemplate", describe(template) +
+        android.util.Log.d("CarTemplate", runCatching { describe(template) }.getOrDefault(template.javaClass.simpleName) +
             " [id=${wrapper.id.takeLast(6)} depth=$depth ${if (refresh) "update" else "new screen"}]")
         finishTabSwitch()
         // One place list after another, deeper, back or newer: changed where it is, so that the
@@ -1071,6 +1073,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
             val once = {
                 if (!presented) {
                     presented = true
+                    renderer.stopWaiting(view)
                     present()
                 }
             }
@@ -1261,9 +1264,26 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         notice.show(text, if (duration == Toast.LENGTH_LONG) 3500L else 2000L)
 
     override fun onAlert(alert: Alert) {
+        val card = try {
+            alertCard(alert)
+        } catch (e: Exception) {
+            android.util.Log.w("CarAppActivity", "can't show an alert of ${app.packageName}", e)
+            return
+        }
         alertView?.let { overlayHost.removeView(it) }
         val d = resources.displayMetrics.density
-        val card = LinearLayout(this).apply {
+        val wide = (520 * d).toInt()
+        val width = if (overlayHost.width > 0) minOf(wide, overlayHost.width - (24 * d).toInt()) else wide
+        overlayHost.addView(card, FrameLayout.LayoutParams(width, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = (16 * d).toInt() })
+        card.translationY = -120 * d
+        card.animate().translationY(0f).setDuration(300).setInterpolator(emphasized).start()
+        alertView = card
+        if (alert.durationMillis > 0) card.postDelayed({ if (alertView === card) dismissAlert(alert, AlertCallback.REASON_TIMEOUT) }, alert.durationMillis)
+    }
+
+    private fun alertCard(alert: Alert): View {
+        val d = resources.displayMetrics.density
+        return LinearLayout(this).apply {
             tag = alert
             orientation = LinearLayout.VERTICAL
             background = getDrawable(R.drawable.bg_card_panel)
@@ -1286,13 +1306,6 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
                 addView(row)
             }
         }
-        val wide = (520 * d).toInt()
-        val width = if (overlayHost.width > 0) minOf(wide, overlayHost.width - (24 * d).toInt()) else wide
-        overlayHost.addView(card, FrameLayout.LayoutParams(width, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = (16 * d).toInt() })
-        card.translationY = -120 * d
-        card.animate().translationY(0f).setDuration(300).setInterpolator(emphasized).start()
-        alertView = card
-        if (alert.durationMillis > 0) card.postDelayed({ if (alertView === card) dismissAlert(alert, AlertCallback.REASON_TIMEOUT) }, alert.durationMillis)
     }
 
     override fun onDismissAlert(id: Int) {
@@ -1571,7 +1584,13 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
     private fun unlockWithRoot() {
         showStatus(getString(R.string.cal_unlocking, app.label), progress = true)
         Thread {
-            val ok = ModuleScope.prepare(app.packageName, app.serviceClass)
+            // Throws for a name it won't hand to a root shell.
+            val ok = try {
+                ModuleScope.prepare(app.packageName, app.serviceClass)
+            } catch (e: Exception) {
+                android.util.Log.w("CarAppActivity", "can't unlock ${app.packageName}", e)
+                false
+            }
             runOnUiThread {
                 if (isDestroyed || isFinishing) return@runOnUiThread
                 if (!ok) {
@@ -1648,15 +1667,34 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         bindIcon = { v -> item.icon?.let { CarModel.icon(v, it, appIcon) } },
         markRead = { sendToApp { item.conversationCallbackDelegate.sendMarkAsRead(done()) } },
         reply = { text, cb ->
-            val sent = sendToApp {
-                item.conversationCallbackDelegate.sendTextReply(text, object : OnDoneCallback {
-                    override fun onSuccess(response: Bundleable?) = cb(true)
-                    override fun onFailure(response: Bundleable) = cb(false)
-                })
-            }
-            if (!sent) cb(false)
+            val id = ++replyCount
+            pendingReplies[id] = cb
+            val answer = ReplyAnswer(this, id)
+            if (!sendToApp { item.conversationCallbackDelegate.sendTextReply(text, answer) }) replied(id, false)
         },
     ))
+
+    /** Replies the app has yet to answer. Held here: the app only holds a [ReplyAnswer]. */
+    private val pendingReplies = HashMap<Int, (Boolean) -> Unit>()
+    private var replyCount = 0
+
+    private fun replied(id: Int, sent: Boolean) {
+        pendingReplies.remove(id)?.invoke(sent)
+    }
+
+    /** Like [Done], holding the screen only weakly. */
+    private class ReplyAnswer(activity: CarAppActivity, private val id: Int) : OnDoneCallback {
+        private val screen = java.lang.ref.WeakReference(activity)
+
+        // Called on a binder thread.
+        override fun onSuccess(response: Bundleable?) = deliver(true)
+        override fun onFailure(response: Bundleable) = deliver(false)
+
+        private fun deliver(sent: Boolean) {
+            val activity = screen.get() ?: return
+            activity.runOnUiThread { if (!activity.isDestroyed) activity.replied(id, sent) }
+        }
+    }
 
     override fun done(): OnDoneCallback = Done(this)
 

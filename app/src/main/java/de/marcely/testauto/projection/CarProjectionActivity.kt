@@ -11,6 +11,7 @@ import android.graphics.Bitmap
 import android.graphics.Outline
 import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.speech.RecognizerIntent
@@ -106,7 +107,17 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
 
     /** The mic in Maps' car screen was tapped: :aahook passes on what Maps asks Android Auto for. */
     private val voiceRequests = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = startVoice()
+        override fun onReceive(context: Context, intent: Intent) {
+            // Any app can send this. From Android 14 on the sender can be told, which :aahook
+            // has Maps allow; before that there is no way to.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                sentFromPackage != MediaApp.MAPS_PACKAGE
+            ) {
+                android.util.Log.w("CarProjectionActivity", "voice search asked for by $sentFromPackage: ignored")
+                return
+            }
+            startVoice()
+        }
     }
 
     /** Listens for Maps. Without voice search on this phone, typing in Maps remains. */
@@ -341,7 +352,8 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
     }
 
     override fun onError(message: String) {
-        surfaceView.removeCallbacks(startTimeout)
+        // It is of no further use. Once stopped it reports nothing more: one failure, one warning.
+        dropHost()
         showError(message)
     }
 

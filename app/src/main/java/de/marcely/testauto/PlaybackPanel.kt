@@ -143,6 +143,10 @@ class PlaybackPanel(
     var metadata: MediaMetadataCompat? = null
         private set
     private var userSeeking = false
+    /** The session's extras as last told: asking for them is a call into the media app. */
+    private var sessionExtras: Bundle? = null
+    /** The names of the app's icons by id, null where there is none. */
+    private val iconNames = HashMap<Int, String?>()
     @Volatile private var remoteRes: Resources? = null
     private var controlsSignature: String? = null
     private var playButton: ImageButton? = null
@@ -614,10 +618,16 @@ class PlaybackPanel(
     // ---------------------------------------------------------------- session updates
 
     fun onControllerChanged(c: MediaControllerCompat?) {
+        sessionExtras = c?.extras
         refreshQueue()
         bindHeaderActions()
         updateAccent()
         controlsSignature = null
+        bindControls()
+    }
+
+    fun onExtrasChanged(extras: Bundle?) {
+        sessionExtras = extras
         bindControls()
     }
 
@@ -629,7 +639,10 @@ class PlaybackPanel(
     /** Called when [queue] has been fetched. */
     var onQueueLoaded: (() -> Unit)? = null
     private var queueSession: Any? = null
-    private var queueRequest = 0
+    /** The sessions being asked for their queue: each only once at a time. */
+    private val queueReads = HashSet<Any>()
+    /** The queue changed while it was being read. */
+    private var queueOutdated = false
 
     /** Fetches the queue off the main thread: long ones take a while to come over. */
     fun refreshQueue() {
@@ -637,20 +650,30 @@ class PlaybackPanel(
         val session: Any? = c?.sessionToken
         if (session != queueSession) {
             queueSession = session
+            queueOutdated = false
             queue = emptyList()
             queueTitle = null
         }
-        val request = ++queueRequest
-        if (c == null) return
+        if (c == null || session == null) return
+        // An app that doesn't answer would otherwise tie up one more thread with every change.
+        if (!queueReads.add(session)) {
+            queueOutdated = true
+            return
+        }
         queueReader.execute {
             val items = try { c.queue.orEmpty() } catch (_: Exception) { emptyList() }
             val title = try { c.queueTitle } catch (_: Exception) { null }
             main.post {
-                if (request != queueRequest) return@post
+                queueReads.remove(session)
+                if (session != queueSession) return@post
                 queue = items
                 queueTitle = title
                 bindHeaderActions()
                 onQueueLoaded?.invoke()
+                if (queueOutdated) {
+                    queueOutdated = false
+                    refreshQueue()
+                }
             }
         }
     }
@@ -891,7 +914,7 @@ class PlaybackPanel(
         // The button under the finger must stay: built again once it is let go.
         if (quickDrag.isDragging) return
         val actions = state?.actions ?: 0L
-        val extras = controller()?.extras
+        val extras = sessionExtras
         val reservePrev = extras.flag(RESERVE_PREV) || extras.flag(RESERVE_PREV_LEGACY)
         val reserveNext = extras.flag(RESERVE_NEXT) || extras.flag(RESERVE_NEXT_LEGACY)
         quickActions = arrangedActions()
@@ -990,10 +1013,13 @@ class PlaybackPanel(
     private fun offered(a: PlaybackStateCompat.CustomAction) =
         QuickButtons.Offered(a.action, a.name.toString(), a.icon, iconName(a.icon))
 
-    private fun iconName(id: Int): String? = try {
-        appResources().getResourceName(id)
-    } catch (_: Exception) {
-        null
+    private fun iconName(id: Int): String? {
+        if (!iconNames.containsKey(id)) iconNames[id] = try {
+            appResources().getResourceName(id)
+        } catch (_: Exception) {
+            null
+        }
+        return iconNames[id]
     }
 
     private fun appResources(): Resources =

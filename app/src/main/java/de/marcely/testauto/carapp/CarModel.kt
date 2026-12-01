@@ -34,8 +34,18 @@ import java.util.concurrent.Executors
 object CarModel {
 
     private const val WHITE = 0xFFFFFFFF.toInt()
-    private val pool = Executors.newFixedThreadPool(2) { r -> Thread(r, "car-icon").apply { isDaemon = true } }
+    private val pool = iconThreads("car-icon")
+    /** For pictures an app serves: a provider that doesn't answer must not hold up the others. */
+    private val served = iconThreads("car-icon-uri")
     private val main = Handler(Looper.getMainLooper())
+
+    private fun iconThreads(name: String) =
+        Executors.newFixedThreadPool(2) { r -> Thread(r, name).apply { isDaemon = true } }
+
+    private fun loader(icon: IconCompat?) = when (runCatching { icon?.type }.getOrNull()) {
+        IconCompat.TYPE_URI, IconCompat.TYPE_URI_ADAPTIVE_BITMAP -> served
+        else -> pool
+    }
 
     fun color(c: CarColor?, fallback: Int = WHITE): Int = when (c?.type) {
         null -> fallback
@@ -135,7 +145,7 @@ object CarModel {
         val type = runCatching { icon.icon?.type }.getOrNull()
         if (type == IconCompat.TYPE_BITMAP || type == IconCompat.TYPE_ADAPTIVE_BITMAP) { show(load(ctx, icon.icon)); return }
         view.setImageDrawable(if (tint == null) de.marcely.testauto.SkeletonDrawable() else null)
-        pool.execute {
+        loader(icon.icon).execute {
             val d = load(ctx, icon.icon)
             main.post {
                 if (key != null) d?.constantState?.let { loaded.put(key, it) }
@@ -181,7 +191,7 @@ object CarModel {
         if (type == IconCompat.TYPE_BITMAP || type == IconCompat.TYPE_ADAPTIVE_BITMAP) return load(ctx, icon)?.let(::tinted)
         val later = PendingIcon()
         val app = ctx.applicationContext
-        pool.execute {
+        loader(icon).execute {
             val d = load(app, icon)
             main.post {
                 if (d == null) return@post

@@ -7,9 +7,11 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
+import androidx.core.content.ContextCompat
 import de.marcely.testauto.carapp.ModuleScope
 import java.io.File
 import java.io.InputStream
+import java.lang.ref.WeakReference
 import java.security.MessageDigest
 
 /**
@@ -88,47 +90,64 @@ object SpoofModule {
             .show()
     }
 
-    private fun installSession(activity: Activity) = Thread {
+    // Root calls can take minutes: what runs on a thread of its own gets the application context,
+    // and the screen only weakly.
+
+    private fun installSession(activity: Activity) = sessionThread(activity.applicationContext)
+
+    private fun sessionThread(ctx: Context) = Thread {
         try {
-            ApkInstaller.session(activity, PACKAGE, listOf(extract(activity)))
+            ApkInstaller.session(ctx, PACKAGE, listOf(extract(ctx)))
         } catch (e: Exception) {
-            fail(activity, e.message ?: e.toString())
+            fail(ctx, e.message ?: e.toString())
         }
     }.start()
 
     private fun installRoot(activity: Activity) {
         Toast.makeText(activity, R.string.spoof_installing, Toast.LENGTH_SHORT).show()
-        Thread {
-            try {
-                ApkInstaller.root(activity, PACKAGE, listOf(extract(activity))) { error ->
-                    if (error != null) fail(activity, error) else activateBlocking(activity)
-                }
-            } catch (e: Exception) {
-                fail(activity, e.message ?: e.toString())
-            }
-        }.start()
+        rootThread(activity.applicationContext, WeakReference(activity))
     }
+
+    private fun rootThread(ctx: Context, screen: WeakReference<Activity>) = Thread {
+        try {
+            ApkInstaller.root(screen, PACKAGE, listOf(extract(ctx))) { error ->
+                if (error != null) fail(ctx, error) else activateBlocking(ctx, screen)
+            }
+        } catch (e: Exception) {
+            fail(ctx, e.message ?: e.toString())
+        }
+    }.start()
 
     /** Enables the module for this app with root and restarts this app, so that it gets loaded. */
     fun activate(activity: Activity) {
         Toast.makeText(activity, R.string.spoof_activating, Toast.LENGTH_SHORT).show()
-        Thread { activateBlocking(activity) }.start()
+        activateThread(activity.applicationContext, WeakReference(activity))
     }
 
-    private fun activateBlocking(activity: Activity) {
-        val ok = ModuleScope.activate(activity.packageName)
-        activity.runOnUiThread {
-            if (ok) restartApp(activity)
-            else if (!activity.isFinishing && !activity.isDestroyed) AlertDialog.Builder(activity)
+    private fun activateThread(ctx: Context, screen: WeakReference<Activity>) =
+        Thread { activateBlocking(ctx, screen) }.start()
+
+    private fun activateBlocking(ctx: Context, screen: WeakReference<Activity>) {
+        val ok = ModuleScope.activate(ctx.packageName)
+        onMain(ctx) {
+            if (ok) {
+                restartApp(ctx)
+                return@onMain
+            }
+            val activity = screen.get()?.takeUnless { it.isFinishing || it.isDestroyed }
+            if (activity != null) AlertDialog.Builder(activity)
                 .setMessage(R.string.spoof_activate_failed)
                 .setPositiveButton(android.R.string.ok, null)
                 .show()
+            else Toast.makeText(ctx, R.string.spoof_activate_failed, Toast.LENGTH_LONG).show()
         }
     }
 
-    private fun fail(activity: Activity, error: String) = activity.runOnUiThread {
-        Toast.makeText(activity, activity.getString(R.string.aa_install_failed, error), Toast.LENGTH_LONG).show()
+    private fun fail(ctx: Context, error: String) = onMain(ctx) {
+        Toast.makeText(ctx, ctx.getString(R.string.aa_install_failed, error), Toast.LENGTH_LONG).show()
     }
+
+    private fun onMain(ctx: Context, run: () -> Unit) = ContextCompat.getMainExecutor(ctx).execute(run)
 
     private fun extract(ctx: Context): File {
         val file = File(ctx.cacheDir, ASSET)

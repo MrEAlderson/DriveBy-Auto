@@ -171,7 +171,14 @@ class TemplateRenderer(
         var ready: (() -> Unit)? = null
 
         fun arrived() {
-            if (--waiting == 0) ready?.invoke()
+            if (--waiting == 0) done()
+        }
+
+        /** Runs [ready], once. It holds the screens it was waiting to exchange: let go of here. */
+        fun done() {
+            val then = ready
+            ready = null
+            then?.invoke()
         }
     }
 
@@ -187,26 +194,32 @@ class TemplateRenderer(
     private fun isPlayerAction(a: Action) = a.type == Action.TYPE_CUSTOM && playerActions.any {
         it.type == a.type && it.title?.toString() == a.title?.toString() && it.icon == a.icon
     }
-    private val builds = java.util.WeakHashMap<View, Building>()
+
+    private fun buildingOf(view: View) = view.getTag(R.id.tag_building) as? Building
 
     private fun whenBuilt(build: () -> View): View {
         val outer = building
         val own = outer ?: Building()
         building = own
         return try {
-            build().also { if (outer == null && own.waiting > 0) builds[it] = own }
+            build().also { if (outer == null && own.waiting > 0) it.setTag(R.id.tag_building, own) }
         } finally {
             building = outer
         }
     }
 
     /** True while [view] (as [render] returned it) still has rows to come. */
-    fun isIncomplete(view: View) = (builds[view]?.waiting ?: 0) > 0
+    fun isIncomplete(view: View) = (buildingOf(view)?.waiting ?: 0) > 0
 
     /** Runs [action] when nothing of [view] is missing any more. */
     fun onComplete(view: View, action: () -> Unit) {
-        val pending = builds[view]
+        val pending = buildingOf(view)
         if (pending == null || pending.waiting <= 0) action() else pending.ready = action
+    }
+
+    /** What [onComplete] was to run for [view] isn't wanted any more. */
+    fun stopWaiting(view: View) {
+        buildingOf(view)?.ready = null
     }
 
     /** Templates drawn as a card over a map get a small header instead of the full-width one. */
@@ -282,8 +295,6 @@ class TemplateRenderer(
         var drawing = 0
     }
 
-    private val placePages = java.util.WeakHashMap<View, PlacePage>()
-
     private fun placeList(t: PlaceListMapTemplate): View {
         val box = MorphingCard(ctx)
         val overlay = mapOverlay(box, null, null, margin = 12, background = R.drawable.bg_place_card, wrap = true)
@@ -297,29 +308,32 @@ class TemplateRenderer(
         val upright = isPortrait()
         val page = PlacePage(box, strip, coveredLeft = if (upright) 0 else px(412),
             coveredBottom = if (upright) (CarScale.heightPx(ctx) * 0.45f).toInt() + px(12) else 0)
-        placePages[overlay] = page
+        overlay.setTag(R.id.tag_place_page, page)
         fillPlacePage(overlay, page, t)
         return overlay
     }
 
     /**
      * Brings the place list [view] shows up to date with [t], leaving the map and the card where
-     * they are. False if [view] is no place list.
+     * they are. False if [view] is no place list, or can't take [t]: it is then rendered anew.
      */
     fun updatePlaceList(view: View, t: PlaceListMapTemplate): Boolean {
-        val page = placePages[view] ?: return false
+        val page = view.getTag(R.id.tag_place_page) as? PlacePage ?: return false
         val compact = compactHeaders
         val whole = complete
         compactHeaders = true
         // All rows at once: the card needs to know how tall it is going to be.
         complete = true
-        try {
+        return try {
             fillPlacePage(view as FrameLayout, page, t)
+            true
+        } catch (e: Exception) {
+            android.util.Log.w("TemplateRenderer", "can't update the place list", e)
+            false
         } finally {
             compactHeaders = compact
             complete = whole
         }
-        return true
     }
 
     private fun fillPlacePage(overlay: FrameLayout, page: PlacePage, t: PlaceListMapTemplate) {
@@ -677,9 +691,16 @@ class TemplateRenderer(
 
     /**
      * Puts [t]'s results into [page], a search screen already showing: the bar stays, with what
-     * is typed and the keyboard. False if [page] isn't one.
+     * is typed and the keyboard. False if [page] isn't one, or can't take [t].
      */
-    fun updateSearch(page: View, t: SearchTemplate): Boolean {
+    fun updateSearch(page: View, t: SearchTemplate): Boolean = try {
+        replaceResults(page, t)
+    } catch (e: Exception) {
+        android.util.Log.w("TemplateRenderer", "can't update the search results", e)
+        false
+    }
+
+    private fun replaceResults(page: View, t: SearchTemplate): Boolean {
         val bar = findSearchBar(page) ?: return false
         bindSearch(bar, t)
         val old = body(page)
@@ -934,23 +955,52 @@ class TemplateRenderer(
         val place = rows.add(listOf(entry { spinner().apply { layoutParams = lp(-1, px(96)) } }))
         val screen = building?.also { it.waiting++ }
         val compact = compactHeaders
-        val answer = object : OnDoneCallback {
-            override fun onSuccess(response: Bundleable?) {
-                val items = try { response?.get() as? List<*> } catch (_: Exception) { null } ?: return
-                activity.runOnUiThread {
-                    val outer = compactHeaders
-                    compactHeaders = compact
+        // Puts the items where the spinner is, or says that they couldn't be loaded (null).
+        val fill = SectionFill { items ->
+            val outer = compactHeaders
+            compactHeaders = compact
+            try {
+                val entries = items?.let {
                     try {
-                        rows.replace(place, sectionEntries(section, items))
-                    } finally {
-                        compactHeaders = outer
+                        sectionEntries(section, it)
+                    } catch (e: Exception) {
+                        android.util.Log.w("TemplateRenderer", "can't render a section", e)
+                        null
                     }
-                    sendToApp { section.onItemVisibilityChangedDelegate?.sendItemVisibilityChanged(0, size - 1, callbacks.done()) }
-                    screen?.arrived()
                 }
+                rows.replace(place, entries ?: listOf(entry { emptyText(ctx.getString(R.string.load_failed)) }))
+                if (entries != null) sendToApp {
+                    section.onItemVisibilityChangedDelegate?.sendItemVisibilityChanged(0, size - 1, callbacks.done())
+                }
+            } finally {
+                compactHeaders = outer
             }
+            screen?.arrived()
         }
-        sendToApp { delegate.requestItemRange(0, size - 1, answer) }
+        rows.awaited += fill
+        val answer = SectionAnswer(fill)
+        if (!sendToApp { delegate.requestItemRange(0, size - 1, answer) }) fill.run(null)
+    }
+
+    private fun interface SectionFill {
+        fun run(items: List<*>?)
+    }
+
+    /** The app's end of a section on request. It must not keep the screen: see [LazyRows.awaited]. */
+    private class SectionAnswer(fill: SectionFill) : OnDoneCallback {
+        private val waiting = java.lang.ref.WeakReference(fill)
+
+        // Called on a binder thread.
+        override fun onSuccess(response: Bundleable?) =
+            deliver(try { response?.get() as? List<*> } catch (_: Exception) { null })
+
+        override fun onFailure(response: Bundleable) = deliver(null)
+
+        private fun deliver(items: List<*>?) {
+            val fill = waiting.get() ?: return
+            val main = android.os.Looper.getMainLooper()
+            if (main.isCurrentThread) fill.run(items) else android.os.Handler(main).post { fill.run(items) }
+        }
     }
 
     private fun sectionEntries(section: Section<*>, items: List<*>): List<() -> View> {
@@ -1423,7 +1473,16 @@ class TemplateRenderer(
         var next = 0
         fun add(count: Int) {
             val end = minOf(items.size, next + count)
-            while (next < end) { parent.addView(view(next, items[next])); next++ }
+            while (next < end) {
+                parent.addView(try {
+                    view(next, items[next])
+                } catch (e: Exception) {
+                    android.util.Log.w("TemplateRenderer", "can't render a row", e)
+                    // Holds the row's place: rows are told apart by their position.
+                    View(ctx).apply { layoutParams = lp(-1, 0) }
+                })
+                next++
+            }
         }
         add(if (complete) items.size else first)
         if (next == items.size) return

@@ -31,6 +31,7 @@ class MediaConnection(
         fun onControllerChanged(controller: MediaControllerCompat?)
         fun onPlaybackState(state: PlaybackStateCompat?)
         fun onMetadata(metadata: MediaMetadataCompat?)
+        fun onExtras(extras: Bundle?)
     }
 
     private val ctx = context.applicationContext
@@ -51,6 +52,7 @@ class MediaConnection(
     private val controllerCallback = object : MediaControllerCompat.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackStateCompat?) = listener.onPlaybackState(state)
         override fun onMetadataChanged(metadata: MediaMetadataCompat?) = listener.onMetadata(metadata)
+        override fun onExtrasChanged(extras: Bundle?) = listener.onExtras(extras)
         override fun onQueueChanged(queue: MutableList<MediaSessionCompat.QueueItem>?) = listener.onControllerChanged(controller)
         override fun onSessionDestroyed() {
             setController(null)
@@ -128,7 +130,13 @@ class MediaConnection(
     }
 
     fun subscribe(parentId: String, callback: MediaBrowserCompat.SubscriptionCallback) {
-        browser?.takeIf { it.isConnected }?.subscribe(parentId, callback)
+        val b = browser?.takeIf { it.isConnected } ?: return
+        // The ids are the media app's, and the library throws for an empty one.
+        if (parentId.isEmpty()) {
+            main.post { if (browser === b) callback.onError(parentId) }
+            return
+        }
+        b.subscribe(parentId, callback)
     }
 
     fun unsubscribe(parentId: String) {
@@ -138,6 +146,7 @@ class MediaConnection(
     /** Asks for [parentId]'s children once, ahead of their being shown. */
     fun prefetch(parentId: String, onChildren: (List<MediaBrowserCompat.MediaItem>) -> Unit) {
         val b = browser?.takeIf { it.isConnected } ?: return
+        if (parentId.isEmpty()) return
         b.subscribe(parentId, object : MediaBrowserCompat.SubscriptionCallback() {
             override fun onChildrenLoaded(parentId: String, children: MutableList<MediaBrowserCompat.MediaItem>) {
                 try { b.unsubscribe(parentId, this) } catch (_: Exception) {}

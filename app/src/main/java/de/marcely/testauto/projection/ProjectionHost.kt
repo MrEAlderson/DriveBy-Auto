@@ -7,6 +7,7 @@ import android.content.ServiceConnection
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Binder
+import android.os.DeadObjectException
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
@@ -49,7 +50,7 @@ class ProjectionHost(
     private val handler = Handler(worker.looper)
     private val main = Handler(Looper.getMainLooper())
     /** After [stop] there is nothing left to report: the screen may have another host by now. */
-    private var stopped = false
+    @Volatile private var stopped = false
 
     /** Tells the listener on the main thread, which is also where [stop] is called. */
     private fun report(what: Listener.() -> Unit) {
@@ -57,8 +58,8 @@ class ProjectionHost(
     }
 
     private var connection: ServiceConnection? = null
-    private var service: IBinder? = null
-    private var surface: Surface? = null
+    @Volatile private var service: IBinder? = null
+    @Volatile private var surface: Surface? = null
     private var width = 0
     private var height = 0
     private var densityDpi = 0
@@ -307,7 +308,9 @@ class ProjectionHost(
             true
         } catch (t: Throwable) {
             Log.e(TAG, "$name failed", t)
-            error("$name failed: ${t.message ?: t.javaClass.simpleName}")
+            // Maps is gone, which is no error of the projection's: it is connected anew.
+            if (t is DeadObjectException) report { onConnectionLost() }
+            else error("$name failed: ${t.message ?: t.javaClass.simpleName}")
             false
         } finally {
             data.recycle()

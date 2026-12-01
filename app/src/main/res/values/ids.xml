@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- What TemplateRenderer keeps with a screen it has drawn. As tags it goes when the view
+         goes; a map keyed by the view would hold on to both, as what is kept leads back to it. -->
+    <item name="tag_place_page" type="id" />
+    <item name="tag_building" type="id" />
+</resources>

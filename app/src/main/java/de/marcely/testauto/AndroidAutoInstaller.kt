@@ -10,8 +10,11 @@ import android.net.Uri
 import android.os.Build
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
+import androidx.core.content.ContextCompat
 import java.io.File
+import java.lang.ref.WeakReference
 import java.security.MessageDigest
+import java.util.Collections
 import java.util.zip.ZipFile
 
 /**
@@ -86,45 +89,104 @@ object AndroidAutoInstaller {
      * showing which Android Auto version and certificate were found.
      */
     fun installWithConfirmation(activity: Activity, uri: Uri) {
+        // One file at a time.
+        if (reading) return
+        reading = true
         Toast.makeText(activity, R.string.aa_installing, Toast.LENGTH_SHORT).show()
+        read(activity.applicationContext, WeakReference(activity), uri)
+    }
+
+    /** Whether a picked file is being read. Main thread only. */
+    private var reading = false
+
+    /** The folders of the installs under way. Each pick has its own, which goes once done with. */
+    private val inUse: MutableSet<File> = Collections.synchronizedSet(HashSet())
+
+    private fun newFolder(ctx: Context): File {
+        val all = File(ctx.cacheDir, "aa-install")
+        // What was left behind: by a screen that went away while it was asking, say.
+        all.listFiles()?.filter { it !in inUse }?.forEach { it.deleteRecursively() }
+        return File(all, System.nanoTime().toString()).apply { mkdirs() }
+    }
+
+    private fun discard(folder: File) {
+        folder.deleteRecursively()
+        inUse -= folder
+    }
+
+    private fun read(ctx: Context, screen: WeakReference<Activity>, uri: Uri) = Thread {
+        var folder: File? = null
+        val result = try {
+            val own = newFolder(ctx).also { folder = it }
+            inspect(ctx, uri, own)
+        } catch (e: Throwable) {
+            android.util.Log.w("AAInstaller", "can't check the file", e)
+            e.message ?: e.toString()
+        }
+        ContextCompat.getMainExecutor(ctx).execute {
+            reading = false
+            // Reading a large file takes long enough to have left meanwhile.
+            val activity = screen.get()?.takeUnless { it.isFinishing || it.isDestroyed }
+            val own = folder
+            if (activity != null && own != null && result is Bundle) {
+                confirm(activity, own, result)
+                return@execute
+            }
+            own?.let(::discard)
+            if (activity != null) AlertDialog.Builder(activity).setMessage(result.toString())
+                .setPositiveButton(android.R.string.ok, null).show()
+        }
+    }.start()
+
+    private fun confirm(activity: Activity, folder: File, b: Bundle) {
+        val ctx = activity.applicationContext
+        val screen = WeakReference(activity)
+        AlertDialog.Builder(activity)
+            .setTitle(R.string.aa_confirm_title)
+            .setMessage(activity.getString(R.string.aa_confirm_body, b.version, b.parts.size, b.cert.take(16)))
+            .setPositiveButton(R.string.aa_install_normal) { _, _ -> installNormally(ctx, folder, b.parts) }
+            .setNeutralButton(R.string.aa_install_root) { _, _ -> installRoot(ctx, screen, folder, b.parts) }
+            .setNegativeButton(android.R.string.cancel) { _, _ -> discard(folder) }
+            .setOnCancelListener { discard(folder) }
+            .show()
+    }
+
+    private fun installNormally(ctx: Context, folder: File, parts: List<File>) {
+        inUse += folder
         Thread {
-            val result = try { inspect(activity, uri) } catch (e: Exception) { e.message ?: e.toString() }
-            activity.runOnUiThread {
-                // Reading a large file takes long enough to have left meanwhile.
-                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                if (result is String) {
-                    AlertDialog.Builder(activity).setMessage(result).setPositiveButton(android.R.string.ok, null).show()
-                    return@runOnUiThread
-                }
-                val b = result as Bundle
-                AlertDialog.Builder(activity)
-                    .setTitle(R.string.aa_confirm_title)
-                    .setMessage(activity.getString(R.string.aa_confirm_body, b.version, b.parts.size, b.cert.take(16)))
-                    .setPositiveButton(R.string.aa_install_normal) { _, _ -> Thread { installNormally(activity, b.parts) }.start() }
-                    .setNeutralButton(R.string.aa_install_root) { _, _ ->
-                        Thread { ApkInstaller.root(activity, PACKAGE, b.parts, "com.android.vending") { report(activity, it) } }.start()
-                    }
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .show()
+            try {
+                ApkInstaller.session(ctx, PACKAGE, parts)
+            } catch (e: Exception) {
+                android.util.Log.w("AAInstaller", "install failed", e)
+                report(ctx, e.message ?: e.toString())
+            } finally {
+                // The installer has its own copy by now.
+                discard(folder)
             }
         }.start()
     }
 
-    private fun installNormally(activity: Activity, parts: List<File>) {
-        try {
-            ApkInstaller.session(activity, PACKAGE, parts)
-        } catch (e: Exception) {
-            android.util.Log.w("AAInstaller", "install failed", e)
-            report(activity, e.message ?: e.toString())
-        }
+    private fun installRoot(ctx: Context, screen: WeakReference<Activity>, folder: File, parts: List<File>) {
+        inUse += folder
+        Thread {
+            try {
+                ApkInstaller.root(screen, PACKAGE, parts, "com.android.vending", cancelled = { discard(folder) }) {
+                    discard(folder)
+                    report(ctx, it)
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("AAInstaller", "root install failed", e)
+                discard(folder)
+                report(ctx, e.message ?: e.toString())
+            }
+        }.start()
     }
 
-    private fun report(activity: Activity, error: String?) = activity.runOnUiThread {
-        if (error != null) Toast.makeText(activity, activity.getString(R.string.aa_install_failed, error), Toast.LENGTH_LONG).show()
+    private fun report(ctx: Context, error: String?) = ContextCompat.getMainExecutor(ctx).execute {
+        if (error != null) Toast.makeText(ctx, ctx.getString(R.string.aa_install_failed, error), Toast.LENGTH_LONG).show()
     }
 
-    private fun inspect(ctx: Context, uri: Uri): Any {
-        val dir = File(ctx.cacheDir, "aa-install").apply { deleteRecursively(); mkdirs() }
+    private fun inspect(ctx: Context, uri: Uri, dir: File): Any {
         val parts = try { extract(ctx, uri, dir) } catch (e: Exception) {
             android.util.Log.w("AAInstaller", "can't read bundle", e)
             return ctx.getString(R.string.aa_bad_file)
