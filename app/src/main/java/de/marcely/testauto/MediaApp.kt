@@ -144,7 +144,7 @@ data class MediaApp(
                 .toList()
             val mediaPkgs = media.map { it.packageName }.toSet()
             // Projection apps whose real AA screen we host: every installed copy of Maps.
-            val nav = CarProjection.mapsPackages(ctx).map {
+            val nav = CarProjection.projectionPackages(ctx).map {
                 MediaApp(it, "", labels[it], navDeepLink = MAPS_DRIVE_LINK, projection = true)
             }
             val navPkgs = nav.map { it.packageName }.toSet()
@@ -273,7 +273,7 @@ data class MediaApp(
             if (data.getQueryParameter("svc").isNullOrEmpty() &&
                 data.getQueryParameter("and") != "1" && data.getQueryParameter("msg") != "1" &&
                 // The stock name counts without a car screen too: its screen says what is missing.
-                (pkg == MAPS_PACKAGE || CarProjection.mapsComponent(ctx, pkg) != null)) {
+                (pkg == MAPS_PACKAGE || CarProjection.projectionComponent(ctx, pkg) != null)) {
                 val label = AppIdentity.label(ctx, pkg) ?: return null
                 return MediaApp(pkg, "", label, navDeepLink = MAPS_DRIVE_LINK, projection = true)
             }

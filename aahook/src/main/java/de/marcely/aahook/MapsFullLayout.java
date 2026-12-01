@@ -32,32 +32,33 @@ final class MapsFullLayout {
     /** A size in dp that gets the full layout wherever the size is what decides. */
     private static final int HUGE = 100_000;
 
-    static final String SERVICE = "com.google.android.apps.gmm.car.GmmCarProjectionService";
-    /** What our app's ProjectionHost binds [SERVICE] with. */
+    /** What our app's ProjectionHost binds the projection service with. */
     private static final String HOST_ID = "testauto:projection-host";
 
     private static boolean installed;
 
-    /** Waits for our app to bind Maps' projection service, which is before Maps lays anything out. */
-    static void installWhenHosted(final String apk, final ClassLoader loader) {
-        try {
-            Method onBind = XposedHelpers.findMethodBestMatch(
-                    XposedHelpers.findClass(SERVICE, loader), "onBind", Intent.class);
-            XposedBridge.hookMethod(onBind, new XC_MethodHook() {
-                @Override protected void beforeHookedMethod(MethodHookParam p) {
-                    // The method may be a superclass's, shared with other services.
-                    Intent intent = (Intent) p.args[0];
-                    boolean ours = intent != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-                            && HOST_ID.equals(intent.getIdentifier());
-                    if (SERVICE.equals(p.thisObject.getClass().getName())) {
-                        MapsVoice.setHosted(ours ? (Context) p.thisObject : null);
+    /** Waits for our app to bind the app's projection service, which is before it lays anything out. */
+    static void installWhenHosted(final String apk, final ClassLoader loader, final java.util.List<String> services) {
+        for (final String service : services) {
+            try {
+                Method onBind = XposedHelpers.findMethodBestMatch(
+                        XposedHelpers.findClass(service, loader), "onBind", Intent.class);
+                XposedBridge.hookMethod(onBind, new XC_MethodHook() {
+                    @Override protected void beforeHookedMethod(MethodHookParam p) {
+                        // The method may be a superclass's, shared with other services.
+                        Intent intent = (Intent) p.args[0];
+                        boolean ours = intent != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                                && HOST_ID.equals(intent.getIdentifier());
+                        if (service.equals(p.thisObject.getClass().getName())) {
+                            HostedApp.set(ours ? (Context) p.thisObject : null);
+                        }
+                        if (ours) install((Context) p.thisObject, apk, loader);
                     }
-                    if (ours) install((Context) p.thisObject, apk, loader);
-                }
-            });
-            XposedBridge.log(TAG + ": waiting for our app to host Maps");
-        } catch (Throwable t) {
-            XposedBridge.log(TAG + ": full layout hook failed: " + t);
+                });
+                XposedBridge.log(TAG + ": waiting for our app to host " + service);
+            } catch (Throwable t) {
+                XposedBridge.log(TAG + ": full layout hook failed on " + service + ": " + t);
+            }
         }
     }
 

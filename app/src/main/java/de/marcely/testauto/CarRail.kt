@@ -509,7 +509,40 @@ class CarRail(
         fun templatedMedia(ctx: Context) = prefs(ctx).getBoolean(KEY_TEMPLATED_MEDIA, false)
         fun setTemplatedMedia(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_TEMPLATED_MEDIA, on).apply()
 
+        const val KEY_CAR_ICON = "car_icon_badge"
+        /** The small car in the corner of the car apps' icons (launcher shortcuts and the app list). */
+        fun carIconBadge(ctx: Context) = prefs(ctx).getBoolean(KEY_CAR_ICON, true)
+        fun setCarIconBadge(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_CAR_ICON, on).apply()
+
+        // ---- App patches ----
+
+        /**
+         * Changes made to other apps (or to how they are shown) that could break them. On unless
+         * the user turns them off. [inModule] ones are made by the Xposed module inside those apps,
+         * which learns of the choice through [AppPatches].
+         */
+        enum class Patch(val key: String, val inModule: Boolean) {
+            MAPS_FPS("maps_high_fps", true),
+            FYT_ADAPTIVE_RATIO("fyt_adaptive_ratio", false),
+            FYT_BIGGER_UI("fyt_bigger_ui", true),
+            FYT_BT_DEVICES("fyt_bt_device_setting", true),
+        }
+
+        private fun patchKey(patch: Patch) = "patch_" + patch.key
+        /** The settings holding the patches, as [LiveSettings] reports them. */
+        val PATCH_KEYS: Set<String> by lazy { Patch.entries.mapTo(HashSet()) { patchKey(it) } }
+        fun patchEnabled(ctx: Context, patch: Patch) = prefs(ctx).getBoolean(patchKey(patch), true)
+        fun setPatchEnabled(ctx: Context, patch: Patch, on: Boolean) {
+            prefs(ctx).edit().putBoolean(patchKey(patch), on).apply()
+            AppPatches.publish(ctx)
+        }
+
         // ---- UI / appearance settings (mirrored AA apps) ----
+
+        const val KEY_VOICE_STYLE = "voice_android_auto_style"
+        /** Listening shown and heard as in Android Auto; off, the recognizer's own screen. */
+        fun voiceStyle(ctx: Context) = prefs(ctx).getBoolean(KEY_VOICE_STYLE, true)
+        fun setVoiceStyle(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_VOICE_STYLE, on).apply()
 
         const val KEY_OLED = "oled_black"
         /** OLED option: pure black app areas instead of Android Auto's grey panel. */

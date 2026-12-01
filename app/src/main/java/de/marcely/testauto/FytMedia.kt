@@ -52,6 +52,9 @@ object FytMedia {
     fun bluetoothDevices(): Intent = Intent("com.syu.bt.act.ActBtPairDevices")
         .setClassName("com.syu.bt", "com.syu.bt.act.ActBtPairDevices")
 
+    /** Whether this is a FYT head unit, i.e. the settings for its apps mean anything. */
+    fun present(ctx: Context): Boolean = screen(ctx) != null
+
     /** Whether the Android app [pkg] is shown by this media screen. */
     fun shows(ctx: Context, pkg: String): Boolean = pkg in PACKAGES &&
         screen(ctx)?.component?.className?.contains(SCREEN) == true

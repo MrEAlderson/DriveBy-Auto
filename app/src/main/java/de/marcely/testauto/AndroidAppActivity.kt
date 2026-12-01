@@ -76,8 +76,9 @@ class AndroidAppActivity : AppCompatActivity() {
         loading = findViewById(R.id.loading)
         messageBox = findViewById(R.id.message_box)
         fytMedia = FytMedia.shows(this, app.packageName)
-        if (fytMedia) layBannerOverApp()
-        if (fytMedia && app.packageName == FytMedia.BLUETOOTH_PACKAGE) offerBluetoothDevices()
+        if (fytMedia && CarRail.Settings.patchEnabled(this, CarRail.Settings.Patch.FYT_ADAPTIVE_RATIO)) layBannerOverApp()
+        if (fytMedia && app.packageName == FytMedia.BLUETOOTH_PACKAGE &&
+            CarRail.Settings.patchEnabled(this, CarRail.Settings.Patch.FYT_BT_DEVICES)) offerBluetoothDevices()
         rail = CarRail(this, findViewById(R.id.root), app.packageName, onMic = null, recentSlot = null,
             currentIsAndroidApp = true)
         bindBanner()
@@ -93,7 +94,7 @@ class AndroidAppActivity : AppCompatActivity() {
         openApp()
         LiveSettings(this) { changed ->
             // The theme needs a new screen; the rest leaves the app inside running.
-            if (CarRail.Settings.KEY_OLED in changed) recreate()
+            if (CarRail.Settings.KEY_OLED in changed || CarRail.Settings.PATCH_KEYS.any { it in changed }) recreate()
             else {
                 rail.onSettingsChanged()
                 bindSwitcher()
@@ -305,7 +306,8 @@ class AndroidAppActivity : AppCompatActivity() {
             }
         }
         display = view
-        displayHost.addView(if (fytMedia) ShrinkingLayout(this, view, FytMedia.WIDTH) else view,
+        val adaptive = fytMedia && CarRail.Settings.patchEnabled(this, CarRail.Settings.Patch.FYT_ADAPTIVE_RATIO)
+        displayHost.addView(if (adaptive) ShrinkingLayout(this, view, FytMedia.WIDTH) else view,
             FrameLayout.LayoutParams(-1, -1))
         // Only where it takes a while: otherwise it would just blink.
         loading.postDelayed(showLoading, SPINNER_DELAY_MS)

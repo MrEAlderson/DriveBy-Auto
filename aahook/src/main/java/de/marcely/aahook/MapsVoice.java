@@ -1,10 +1,8 @@
 package de.marcely.aahook;
 
-import android.app.BroadcastOptions;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Binder;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.Parcel;
@@ -46,6 +44,11 @@ final class MapsVoice {
         hosted = maps == null ? null : maps.getApplicationContext();
     }
 
+    /** The app's context while our app hosts it, else null. */
+    static Context hosted() {
+        return hosted;
+    }
+
     /** [entry] is the CarUiEntry class Maps has just loaded, before it asks it for anything. */
     static synchronized void hook(Class<?> entry) {
         for (Class<?> c = entry; c != null && c != Object.class; c = c.getSuperclass()) {
@@ -58,7 +61,7 @@ final class MapsVoice {
                     XposedBridge.hookMethod(method, new XC_MethodHook() {
                         @Override protected void afterHookedMethod(MethodHookParam p) {
                             Object own = p.getResult();
-                            if (hosted != null && (own == null || own instanceof IBinder)) {
+                            if (HostedApp.get() != null && (own == null || own instanceof IBinder)) {
                                 p.setResult(controller((IBinder) own));
                             }
                         }
@@ -76,10 +79,10 @@ final class MapsVoice {
         return new Binder() {
             @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
                     throws RemoteException {
-                Context maps = hosted;
+                Context maps = HostedApp.get();
                 if (code == TX_START_VOICE_SEARCH && maps != null && isSearch(data)) {
                     XposedBridge.log(TAG + ": Maps asked for a voice search");
-                    send(maps, new Intent(ACTION).setPackage(AndroidAutoSpoof.OUR_APP));
+                    HostedApp.send(maps, new Intent(ACTION).setPackage(AndroidAutoSpoof.OUR_APP));
                     if (reply != null) reply.writeNoException();
                     return true;
                 }
@@ -89,17 +92,6 @@ final class MapsVoice {
             }
         };
     }
-
-    /** From Android 14 on our app only listens to a broadcast that says it is from Maps. */
-    private static void send(Context maps, Intent intent) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            maps.sendBroadcast(intent, null,
-                    BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle());
-        } else {
-            maps.sendBroadcast(intent);
-        }
-    }
-
     /**
      * Whether this is the mic for searching. Maps listens through the same call for other things,
      * such as reports during a trip: what is said there must not become a destination. Leaves

@@ -93,12 +93,13 @@ final class FytMediaLayout {
         try {
             Display display = root.getDisplay();
             if (display == null || !PANE.equals(display.getName())) return;
-            View radio = findScreen(root, RADIO_VIEW);
+            boolean bigger = Patches.enabled(Patches.FYT_BIGGER_UI);
+            View radio = bigger ? findScreen(root, RADIO_VIEW) : null;
             if (radio != null) enlargeRadio(radio);
             View bluetooth = findScreen(root, BLUETOOTH_VIEW);
             if (bluetooth != null) {
-                redirectConnectButton(bluetooth);
-                enlargeBluetooth(bluetooth);
+                if (Patches.enabled(Patches.FYT_BT_DEVICES)) redirectConnectButton(bluetooth);
+                if (bigger) enlargeBluetooth(bluetooth);
             }
         } catch (Throwable t) {
             // The head unit's media app must not go down over its looks.

@@ -139,6 +139,28 @@ class MainActivity : AppCompatActivity() {
         setting(R.id.set_popups, R.drawable.ic_reply, R.string.setting_popups_title, R.string.setting_popups_body,
             s.messagePopups(this)) { s.setMessagePopups(this, it) }
 
+        setting(R.id.set_car_icon, R.drawable.ic_car, R.string.setting_car_icon_title, R.string.setting_car_icon_body,
+            s.carIconBadge(this)) {
+            s.setCarIconBadge(this, it)
+            // The pinned shortcuts and the list below carry the badge in their pictures.
+            adapter.notifyDataSetChanged()
+            refresh()
+        }
+
+        // ── App patches ────────────────────────────────────────────────────
+        patch(R.id.set_patch_maps_fps, R.drawable.ic_car, R.string.patch_maps_fps_title, R.string.patch_maps_fps_body, CarRail.Settings.Patch.MAPS_FPS)
+        patch(R.id.set_patch_fyt_ratio, R.drawable.ic_ui_tabs, R.string.patch_fyt_ratio_title, R.string.patch_fyt_ratio_body, CarRail.Settings.Patch.FYT_ADAPTIVE_RATIO)
+        patch(R.id.set_patch_fyt_ui, R.drawable.ic_ui_title, R.string.patch_fyt_ui_title, R.string.patch_fyt_ui_body, CarRail.Settings.Patch.FYT_BIGGER_UI)
+        patch(R.id.set_patch_fyt_bt, R.drawable.ic_music_note, R.string.patch_fyt_bt_title, R.string.patch_fyt_bt_body, CarRail.Settings.Patch.FYT_BT_DEVICES)
+        // The FYT patches only mean something on a FYT head unit.
+        if (!FytMedia.present(this)) {
+            for (id in intArrayOf(R.id.set_patch_fyt_ratio, R.id.set_patch_fyt_ui, R.id.set_patch_fyt_bt)) {
+                findViewById<View>(id).visibility = View.GONE
+            }
+        }
+        // Brings the module's copy of the choices up to date (it reads them from the system settings).
+        AppPatches.publish(this)
+
         setting(R.id.set_switcher, R.drawable.ic_apps, R.string.setting_switcher_title, R.string.setting_switcher_body,
             s.appSwitcher(this)) {
             s.setAppSwitcher(this, it)
@@ -175,6 +197,8 @@ class MainActivity : AppCompatActivity() {
 
         setupNavigationAppSetting()
         setupSearchModeSetting()
+        setting(R.id.set_voice_style, R.drawable.ic_mic, R.string.setting_voice_style_title,
+            R.string.setting_voice_style_body, s.voiceStyle(this)) { s.setVoiceStyle(this, it) }
         setupTabPositionSetting()
 
         // ── Media player ───────────────────────────────────────────────────
@@ -215,6 +239,11 @@ class MainActivity : AppCompatActivity() {
         sw.setOnCheckedChangeListener { _, on -> onChange(on) }
         row.setOnClickListener { sw.toggle() }
     }
+
+    private fun patch(id: Int, icon: Int, title: Int, body: Int, patch: CarRail.Settings.Patch) =
+        setting(id, icon, title, body, CarRail.Settings.patchEnabled(this, patch)) {
+            CarRail.Settings.setPatchEnabled(this, patch, it)
+        }
 
     // ── Standard navigation app ────────────────────────────────────────────
 
@@ -832,7 +861,7 @@ class MainActivity : AppCompatActivity() {
         override fun onBindViewHolder(h: Holder, position: Int) {
             val app = apps[position]
             val ctx = h.itemView.context
-            ArtLoader.into(h.icon, "badge:${app.shortcutId}") { Shortcuts.badgedIcon(ctx.applicationContext, app) }
+            ArtLoader.into(h.icon, "badge:${CarRail.Settings.carIconBadge(ctx)}:${app.shortcutId}") { Shortcuts.badgedIcon(ctx.applicationContext, app) }
             h.label.text = app.label
             h.pkg.text = when {
                 app.projection -> ctx.getString(R.string.proj_subtitle)

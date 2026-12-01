@@ -62,6 +62,7 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
     private lateinit var errorPage: ScrollView
     private var awaitingAndroidAuto = false
     private var listensForVoice = false
+    private lateinit var keyboard: KeyboardInput
     private var host: ProjectionHost? = null
     private lateinit var rail: CarRail
     private var started = false
@@ -90,7 +91,7 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
     private val applySize = Runnable {
         if (started && host != null && (newWidth != hostWidth || newHeight != hostHeight)) {
             dropHost()
-            startProjection(CarProjection.mapsComponent(this, mapsPackage) ?: return@Runnable, newWidth, newHeight)
+            startProjection(CarProjection.projectionComponent(this, mapsPackage) ?: return@Runnable, newWidth, newHeight)
         }
     }
     /** What this screen shows, for telling a reload from a fresh opening. */
@@ -102,6 +103,13 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
         val query = r.data?.takeIf { r.resultCode == Activity.RESULT_OK }
             ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
             ?: return@registerForActivityResult
+        goTo(query)
+    }
+
+    /** Listening with the car screen's own look. */
+    private val voiceInput = de.marcely.testauto.VoiceInput(this)
+
+    private fun goTo(query: String) {
         // The way into Maps' car screen is the destination it starts with. With the surface gone
         // meanwhile, the projection that starts once it is back takes it.
         Navigation.send(mapsPackage, "google.navigation:q=" + Uri.encode(query))
@@ -123,9 +131,28 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
         }
     }
 
+    /** Maps' text field gained or lost focus: the phone's keyboard follows. */
+    private val keyboardRequests = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            // As for the voice search: from Android 14 on the sender can be told.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                sentFromPackage != mapsPackage
+            ) return
+            if (intent.getBooleanExtra(EXTRA_SHOW_KEYBOARD, false)) keyboard.show() else keyboard.hide()
+        }
+    }
+
     /** Listens for Maps. Without voice search on this phone, typing in Maps remains. */
     private fun startVoice() {
-        if (CarSearch.isVoiceAvailable(this)) {
+        // Android Auto's style first; the recognizer's own screen where there is no recognizer.
+        if (voiceInput.start(
+                onResult = ::goTo,
+                onEnd = { failed ->
+                    if (failed) Toast.makeText(this, R.string.voice_unavailable_maps, Toast.LENGTH_LONG).show()
+                },
+            )
+        ) return
+        if (CarSearch.intentAvailable(this)) {
             try {
                 voice.launch(CarSearch.speechIntent()
                     .putExtra(RecognizerIntent.EXTRA_PROMPT, getString(R.string.voice_prompt_destination)))
@@ -151,6 +178,8 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
 
         surfaceView = SurfaceView(this)
         root.addView(surfaceView, FrameLayout.LayoutParams(-1, -1))
+        keyboard = KeyboardInput(this) { event -> host?.sendKey(event) }
+        root.addView(keyboard, FrameLayout.LayoutParams(1, 1))
 
         errorBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -196,15 +225,15 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
             }
         })
 
-        val component = CarProjection.mapsComponent(this, mapsPackage)
+        val component = CarProjection.projectionComponent(this, mapsPackage)
         if (component == null) {
             // Not a matter of the Android Auto setup.
             showWarning(getString(R.string.proj_no_maps), emptyList())
             return
         }
-        // Maps' car screen depends on Android Auto's own host services; without the app it stays
-        // black. Offer to install it first (the only app here that needs it).
-        if (!AndroidAutoInstaller.isInstalled(this) && !intent.getBooleanExtra(EXTRA_SKIP_AA_CHECK, false)) {
+        // With the real Android Auto chosen, Maps takes its host services from that app, so it
+        // has to be there. The spoof (:aahook) supplies them itself.
+        if (needsRealAndroidAuto()) {
             showInstallPrompt()
             return
         }
@@ -280,7 +309,7 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
     /** Starts Maps again while it is on show, to hand it a destination. */
     private fun restartForDestination() {
         if (host == null) return
-        val component = CarProjection.mapsComponent(this, mapsPackage) ?: return
+        val component = CarProjection.projectionComponent(this, mapsPackage) ?: return
         dropHost()
         startProjection(component, hostWidth, hostHeight)
     }
@@ -323,11 +352,17 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
         // Only while on show: nothing else should be able to open the voice search.
         ContextCompat.registerReceiver(this, voiceRequests, IntentFilter(ACTION_MAPS_VOICE_SEARCH),
             ContextCompat.RECEIVER_EXPORTED)
+        ContextCompat.registerReceiver(this, keyboardRequests, IntentFilter(ACTION_HOSTED_KEYBOARD),
+            ContextCompat.RECEIVER_EXPORTED)
         listensForVoice = true
     }
 
     override fun onPause() {
-        if (listensForVoice) unregisterReceiver(voiceRequests)
+        if (listensForVoice) {
+            unregisterReceiver(voiceRequests)
+            unregisterReceiver(keyboardRequests)
+            keyboard.hide()
+        }
         listensForVoice = false
         host?.pause()
         super.onPause()
@@ -380,7 +415,7 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
         mapsIcon?.let { splash?.setIcon(it) }
         val again = Runnable {
             reconnect = null
-            val component = CarProjection.mapsComponent(this, mapsPackage)
+            val component = CarProjection.projectionComponent(this, mapsPackage)
             if (component == null) showError(getString(R.string.proj_lost))
             else if (surfaceView.holder.surface.isValid) startProjection(component, surfaceView.width, surfaceView.height)
         }
@@ -388,40 +423,34 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
         surfaceView.postDelayed(again, RECONNECT_DELAYS_MS[reconnects++])
     }
 
-    /** Maps without Android Auto: why that matters depends on which one was chosen. */
+    /** The real Android Auto is chosen, but isn't on this phone. */
+    private fun needsRealAndroidAuto() =
+        CarRail.Settings.aaMode(this) == CarRail.Settings.AaMode.REAL && !AndroidAutoInstaller.isInstalled(this)
+
+    /** The real Android Auto is chosen but missing: install it, or give up on it. */
     private fun showInstallPrompt() {
         awaitingAndroidAuto = true
-        val spoof = CarRail.Settings.aaMode(this) == CarRail.Settings.AaMode.SPOOF
         val message = when {
-            spoof -> R.string.problem_maps_spoof
             AndroidAutoInstaller.isHidden(this) -> R.string.problem_aa_hidden_maps
             AndroidAutoInstaller.isStubInstalled(this) -> R.string.problem_aa_stub_maps
             else -> R.string.problem_aa_missing_maps
         }
-        // Both ways of getting it mean using the real one from now on.
-        val useReal = { CarRail.Settings.setAaMode(this, CarRail.Settings.AaMode.REAL) }
-        showWarning(getString(message), listOfNotNull(
-            getString(R.string.aa_install_store) to {
-                useReal()
-                AndroidAutoInstaller.openStore(this)
-            },
+        showWarning(getString(message), listOf(
+            getString(R.string.aa_install_store) to { AndroidAutoInstaller.openStore(this) },
+            // The main screen offers the installer while the real Android Auto is chosen.
             getString(R.string.aa_install_apk) to {
-                // The main screen offers the installer while the real Android Auto is chosen.
-                useReal()
                 startActivity(Intent(this, de.marcely.testauto.MainActivity::class.java))
             },
-            // With the real one chosen, going on without it makes no sense.
-            if (!spoof) null else getString(R.string.aa_try_anyway) to {
-                finish()
-                startActivity(Intent(intent).putExtra(EXTRA_SKIP_AA_CHECK, true))
+            getString(R.string.aa_use_spoof) to {
+                CarRail.Settings.setAaMode(this, CarRail.Settings.AaMode.SPOOF)
+                recreate()
             },
         ))
     }
 
     private fun showError(message: String) {
         android.util.Log.w("CarProjectionActivity", "projection failed: $message")
-        // Not a setup problem of the general kind: Maps has no use for the spoof in its place.
-        if (!AndroidAutoInstaller.isInstalled(this)) {
+        if (needsRealAndroidAuto()) {
             showInstallPrompt()
             return
         }
@@ -483,7 +512,6 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
         packageManager.getLaunchIntentForPackage(mapsPackage)?.let { startActivity(it) }
 
     companion object {
-        private const val EXTRA_SKIP_AA_CHECK = "skip_aa_check"
         private const val FIRST_FRAME_MS = 1500L
         /** Generous: Maps may be starting from nothing, with the module reading its code. */
         private const val START_TIMEOUT_MS = 45_000L
@@ -492,5 +520,8 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
         private val RECONNECT_DELAYS_MS = longArrayOf(1_000, 3_000, 8_000)
         /** Matches MapsVoice in :aahook. */
         private const val ACTION_MAPS_VOICE_SEARCH = "de.marcely.testauto.action.MAPS_VOICE_SEARCH"
+        /** Matches HostedKeyboard in :aahook. */
+        private const val ACTION_HOSTED_KEYBOARD = "de.marcely.testauto.action.HOSTED_KEYBOARD"
+        private const val EXTRA_SHOW_KEYBOARD = "show"
     }
 }

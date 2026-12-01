@@ -110,6 +110,7 @@ object Shortcuts {
     fun badgedIcon(ctx: Context, app: MediaApp): Bitmap? {
         val size = (ctx.resources.displayMetrics.density * 96).toInt()
         val base = ArtLoader.appIconBlocking(ctx, app.packageName, size) ?: return null
+        if (!CarRail.Settings.carIconBadge(ctx)) return base
         val out = base.copy(Bitmap.Config.ARGB_8888, true)
         val c = Canvas(out)
         val r = size * 0.21f

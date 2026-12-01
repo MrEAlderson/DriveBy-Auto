@@ -11,7 +11,7 @@
     <string name="no_apps">No compatible media apps found.</string>
     <string name="nav_subtitle">Driving mode</string>
     <string name="proj_subtitle">Android Auto (projected)</string>
-    <string name="proj_failed">Couldn\'t host Maps\' car screen.\n%1$s\n\nThis needs the AA Spoof module enabled and scoped to Maps.</string>
+    <string name="proj_failed">Couldn\'t host Maps\' car screen.\n%1$s\n\nThis needs the AA Spoof module enabled and scoped to the app.</string>
     <string name="proj_no_answer">Maps didn\'t answer</string>
     <string name="proj_lost">The connection to Maps was lost</string>
     <string name="proj_no_maps">Google Maps isn\'t installed, or it has no projection service.</string>
@@ -41,6 +41,7 @@
     <string name="apps">Apps</string>
     <string name="voice">Voice search</string>
     <string name="voice_unavailable">Voice search is not available on this device.</string>
+    <string name="voice_cancel">Stop listening</string>
     <string name="voice_prompt">What do you want to play?</string>
     <string name="voice_prompt_destination">Where do you want to go?</string>
     <string name="voice_unavailable_maps">Voice search is not available on this device. Type your search instead.</string>
@@ -93,7 +94,7 @@
     <string name="aa_install_apk">Install from APK file…</string>
     <string name="aa_install_failed">Installation failed: %1$s</string>
     <string name="aa_install_done">Android Auto installed.</string>
-    <string name="aa_try_anyway">Try without Android Auto (Experimental)</string>
+    <string name="aa_use_spoof">Use the spoof instead</string>
     <string name="aa_no_store">No app store found. Use \"Install from APK file\" with an APK you downloaded yourself.</string>
     <string name="setting_popups_title">Message pop-ups</string>
     <string name="setting_popups_body">Show new messages on car screens.</string>
@@ -205,9 +206,25 @@
     <string name="setting_show_app_title_title">Show app title</string>
     <string name="setting_show_app_title_body">Show the app name on its start page.</string>
 
+    <string name="setting_car_icon_title">Car icon on app icons</string>
+    <string name="setting_car_icon_body">Small car in the corner of car app icons.</string>
+
+    <string name="settings_section_patches">App patches</string>
+    <string name="patches_warning">Patches change how other apps behave. They can break those apps. Turn one off if an app misbehaves.</string>
+    <string name="patch_maps_fps_title">Google Maps: High FPS</string>
+    <string name="patch_maps_fps_body">Lets the map draw as often as your screen refreshes, not just 30 times a second.</string>
+    <string name="patch_fyt_ratio_title">FYT Media: Adaptive ratio</string>
+    <string name="patch_fyt_ratio_body">Scales the head unit\'s media screen to fit the car screen and puts the banner over its menu.</string>
+    <string name="patch_fyt_ui_title">FYT Media: Bigger UI</string>
+    <string name="patch_fyt_ui_body">Larger radio and Bluetooth music controls.</string>
+    <string name="patch_fyt_bt_title">FYT Bt Music: Device setting</string>
+    <string name="patch_fyt_bt_body">Opens the paired devices popup from the Connect button and a button at the top right.</string>
+
     <string name="setting_show_az_title">A–Z jump button</string>
     <string name="setting_show_az_body">Shown on long lists.</string>
 
+    <string name="setting_voice_style_title">Android Auto voice screen</string>
+    <string name="setting_voice_style_body">Listening looks and sounds like Android Auto. Off: the phone\'s own voice search screen.</string>
     <string name="setting_search_mode_title">Search input</string>
     <string name="setting_search_mode_body">How search opens in mirrored apps.</string>
     <string name="setting_search_mode_text">Text</string>
@@ -226,9 +243,8 @@
     <string name="aa_mode_spoof">Spoof</string>
     <string name="recommended">Recommended</string>
     <string name="aa_mode_spoof_body">Fakes Android Auto using the included AA Spoof module. Needs root and Vector/LSPosed.</string>
-    <string name="aa_mode_spoof_hint">Some apps, like Google Maps, won\'t work.</string>
     <string name="aa_mode_real">Real Android Auto</string>
-    <string name="aa_mode_real_body">Uses the installed Android Auto; required for Google Maps. Needs root and Vector. Some apps (e.g. Maps, Spotify) also need AA Spoof.</string>
+    <string name="aa_mode_real_body">Uses the installed Android Auto. Needs root and Vector. Some apps (e.g. Spotify) also need AA Spoof.</string>
     <string name="aa_installed_version">Android Auto %1$s is installed.</string>
     <string name="aa_missing_title">Android Auto is not installed</string>
     <string name="aa_hidden_title">Android Auto is installed but hidden</string>
@@ -269,7 +285,6 @@
     <string name="proj_maps_name">Google Maps</string>
     <string name="problem_aa_missing_maps">Google Maps can\'t be shown because Android Auto is missing.\n\nYou chose \"Real Android Auto\", but it isn\'t installed on this phone. Maps needs it to draw its car screen. Install it from a store or from an APK file.</string>
     <string name="problem_aa_stub_maps">Google Maps can\'t be shown because Android Auto isn\'t fully installed.\n\nYou chose \"Real Android Auto\", but this phone only has its placeholder (stub). Maps needs the full app. Install it from a store or from an APK file.</string>
-    <string name="problem_maps_spoof">Google Maps doesn\'t work with the spoof alone.\n\nYou chose \"Spoof\", but Maps draws its car screen with the real Android Auto\'s own code. Install Android Auto below; Car Media then switches to \"Real Android Auto\".</string>
 
     <!-- Root and Vector: without them, car screens stay closed -->
     <string name="gate_check_again">Check again</string>

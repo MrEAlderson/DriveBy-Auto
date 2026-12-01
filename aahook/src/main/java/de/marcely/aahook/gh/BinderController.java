@@ -21,8 +21,21 @@ public class BinderController extends Binder {
 
     @Override
     protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws android.os.RemoteException {
-        Log.i(TAG, name + ".onTransact code=" + code + " flags=" + flags);
+        Log.i(TAG, name + ".onTransact code=" + code + " " + describe(data));
         if (reply != null) reply.writeNoException();
         return true;
+    }
+
+    private static String describe(Parcel data) {
+        int pos = data.dataPosition();
+        try {
+            data.setDataPosition(0);
+            data.readInt(); data.readInt(); data.readInt();
+            return data.readString() + " size=" + data.dataSize();
+        } catch (Throwable t) {
+            return "size=" + data.dataSize();
+        } finally {
+            data.setDataPosition(pos);
+        }
     }
 }

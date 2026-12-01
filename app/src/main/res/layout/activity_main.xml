@@ -311,6 +311,10 @@
                     <include
                         android:id="@+id/set_popups"
                         layout="@layout/item_setting" />
+
+                    <include
+                        android:id="@+id/set_car_icon"
+                        layout="@layout/item_setting" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -350,6 +354,10 @@
                     <include
                         android:id="@+id/set_search_mode"
                         layout="@layout/item_setting_dropdown" />
+
+                    <include
+                        android:id="@+id/set_voice_style"
+                        layout="@layout/item_setting" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -393,6 +401,42 @@
                 <include
                     android:id="@+id/set_quick_buttons"
                     layout="@layout/item_setting_dropdown" />
+            </com.google.android.material.card.MaterialCardView>
+
+            <TextView
+                style="@style/Ui.Section"
+                android:text="@string/settings_section_patches" />
+
+            <com.google.android.material.card.MaterialCardView style="@style/Ui.Card">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:divider="@drawable/ui_divider"
+                    android:orientation="vertical"
+                    android:showDividers="middle">
+
+                    <TextView
+                        style="@style/Ui.Body"
+                        android:padding="@dimen/ui_card_padding"
+                        android:text="@string/patches_warning" />
+
+                    <include
+                        android:id="@+id/set_patch_maps_fps"
+                        layout="@layout/item_setting" />
+
+                    <include
+                        android:id="@+id/set_patch_fyt_ratio"
+                        layout="@layout/item_setting" />
+
+                    <include
+                        android:id="@+id/set_patch_fyt_ui"
+                        layout="@layout/item_setting" />
+
+                    <include
+                        android:id="@+id/set_patch_fyt_bt"
+                        layout="@layout/item_setting" />
+                </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
             <TextView
@@ -444,13 +488,6 @@
                         android:layout_marginStart="32dp"
                         android:layout_marginBottom="8dp"
                         android:text="@string/aa_mode_spoof_body" />
-
-                    <TextView
-                        style="@style/Ui.Body"
-                        android:layout_marginStart="32dp"
-                        android:layout_marginBottom="8dp"
-                        android:text="@string/aa_mode_spoof_hint"
-                        android:textColor="@color/ui_accent" />
 
                     <com.google.android.material.radiobutton.MaterialRadioButton
                         android:id="@+id/aa_mode_real"

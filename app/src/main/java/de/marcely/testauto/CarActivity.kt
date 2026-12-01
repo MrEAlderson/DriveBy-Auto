@@ -222,6 +222,10 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     private val voice = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val query = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
             ?: return@registerForActivityResult
+        playFromVoice(query)
+    }
+
+    private fun playFromVoice(query: String) {
         val t = conn.controller?.transportControls
         if (t == null) {
             Toast.makeText(this, R.string.not_connected, Toast.LENGTH_SHORT).show()
@@ -1700,7 +1704,13 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     }
 
     private fun startVoice() {
-        if (CarSearch.isVoiceAvailable(this)) {
+        // Android Auto's style first; the recognizer's own screen where there is no recognizer.
+        if (search.voiceInput.start(
+                onResult = ::playFromVoice,
+                onEnd = { failed -> if (failed && searchSupported) setSearchVisible(true) },
+            )
+        ) return
+        if (CarSearch.intentAvailable(this)) {
             try {
                 voice.launch(CarSearch.speechIntent().putExtra(RecognizerIntent.EXTRA_PROMPT, getString(R.string.voice_prompt)))
                 return

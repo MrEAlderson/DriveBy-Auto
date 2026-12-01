@@ -71,7 +71,16 @@ final class AaCertificate {
      */
     static void apply(PackageInfo pi) {
         try {
-            if (pi.signatures != null) for (Signature s : pi.signatures) setAaCert(s);
+            if (pi.signatures != null) {
+                for (int i = 0; i < pi.signatures.length; i++) {
+                    try {
+                        setAaCert(pi.signatures[i]);
+                    } catch (Throwable t) {
+                        // Reflection is blocked: the public constructor does the same for this array.
+                        pi.signatures[i] = new Signature(AA_CERT.clone());
+                    }
+                }
+            }
             SigningInfo si = pi.signingInfo;
             if (si != null) {
                 Signature[] signers = si.getApkContentsSigners();
@@ -81,6 +90,26 @@ final class AaCertificate {
             }
         } catch (Throwable t) {
             XposedBridge.log("AAHook: could not set certificate: " + t);
+        }
+    }
+
+    /**
+     * Checks that the reflective write works on this Android version, and logs loudly if not. It is
+     * the only way into SigningInfo's signers, which have no public constructor: when it fails,
+     * apps reading signingInfo see the donor's certificate (PackageInfo.signatures still falls
+     * back to the public constructor). Call once per hooked process.
+     */
+    static void selfCheck(String process) {
+        try {
+            Signature probe = new Signature(new byte[]{1});
+            setAaCert(probe);
+            if (java.util.Arrays.equals(probe.toByteArray(), AA_CERT)) return;
+            XposedBridge.log("AAHook: SELF-CHECK FAILED in " + process
+                    + ": the certificate did not take; signingInfo is not spoofed");
+        } catch (Throwable t) {
+            XposedBridge.log("AAHook: SELF-CHECK FAILED in " + process
+                    + ": cannot write Signature.mSignature (" + t + "); signingInfo is not spoofed,"
+                    + " PackageInfo.signatures uses the public constructor instead");
         }
     }
 

@@ -35,7 +35,7 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
     static final String GEARHEAD = "com.google.android.projection.gearhead";
     private static final String MEDIA_CONTENT_CONTROL = "android.permission.MEDIA_CONTENT_CONTROL";
 
-    static final String MAPS = "com.google.android.apps.maps";
+    private static final String MAPS_SERVICE = "com.google.android.apps.gmm.car.GmmCarProjectionService";
     private static final String CAPTURE_VIDEO_OUTPUT = "android.permission.CAPTURE_VIDEO_OUTPUT";
     private static final String BUMBLEBEE = "com.google.android.projection.bumblebee";
     private static final String CAR_UI_ENTRY = "com.google.android.gearhead.appdecor.CarUiEntry";
@@ -83,13 +83,16 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
             FytMediaLayout.install();
             return;
         }
-        // Both media apps and Maps must see us as Android Auto; Maps also probes that AA is installed.
+        // Both media apps and projection apps (Maps, ...) must see us as Android Auto; the latter also
+        // probe that it is installed.
         installIdentitySpoof(lp);
-        if (isMaps(lp)) {
-            // Maps: clear the CAPTURE_VIDEO_OUTPUT wall so our app can host its projected car screen.
+        java.util.List<String> projection = projectionServices(lp);
+        if (!projection.isEmpty()) {
+            // A car screen we can host: clear the CAPTURE_VIDEO_OUTPUT wall for our app's uid, and
+            // stand in for the Android Auto parts it loads when the real one is absent.
             installProjectionPermission(lp);
             installServiceInterception(lp);
-            MapsFullLayout.installWhenHosted(lp.appInfo.sourceDir, lp.classLoader);
+            MapsFullLayout.installWhenHosted(lp.appInfo.sourceDir, lp.classLoader, projection);
         } else {
             installOnGetRootFallback(lp);
             HostedToasts.install();
@@ -98,22 +101,24 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
 
     // ---------------------------------------------------------------- Maps projection permission
 
-    /** Maps, stock or patched: a patched build renames the package but keeps the service class. */
-    private static boolean isMaps(LoadPackageParam lp) {
-        return MAPS.equals(lp.packageName)
-                || XposedHelpers.findClassIfExists(MapsFullLayout.SERVICE, lp.classLoader) != null;
+    /**
+     * The projection services the app declares (none for most apps). The stock Maps class name is a
+     * fallback for when the manifest can't be read: a patched build renames the package, not the class.
+     */
+    private static java.util.List<String> projectionServices(LoadPackageParam lp) {
+        java.util.List<String> services = ProjectionServices.of(lp.packageName);
+        if (services.isEmpty() && XposedHelpers.findClassIfExists(MAPS_SERVICE, lp.classLoader) != null) {
+            services = java.util.Collections.singletonList(MAPS_SERVICE);
+        }
+        return services;
     }
 
     /**
-     * Google Maps checks, inside its own process and on every projection transaction, that the host
-     * binding its `ICarProjection` service holds CAPTURE_VIDEO_OUTPUT (a signature permission an
-     * ordinary app can't hold). We grant that one check — only for our app's uid, only for that
-     * permission. Every other caller and permission is untouched.
-     */
-    /**
-     * Stands in for gearhead's car-startup service in Maps, so the
-     * gms-car client can launch Maps' map CarActivity onto the projected display. Trace-driven: the
-     * StartupBinder logs transactions so the protocol can be filled in.
+     * Stands in for gearhead's car-startup service (com.google.android.gms.car.startup.IStartup).
+     * An app's embedded gms-car client binds it to reach the car service ({@link de.marcely.aahook.gh.CarService}),
+     * which with no Android Auto installed would never answer. The binder is local to the app's own
+     * process and is handed straight to the client's ServiceConnection: nothing is published to
+     * other processes. Skipped when the real Android Auto is installed.
      */
     private void installServiceInterception(final LoadPackageParam lp) {
         final Class<?> ctxImpl = XposedHelpers.findClassIfExists("android.app.ContextImpl", lp.classLoader);
@@ -138,9 +143,15 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
         });
     }
 
-    /** Our app's uid as seen inside the Maps process, resolved lazily on the first matching check. */
+    /** Our app's uid as seen inside the app's process, resolved lazily on the first matching check. */
     private volatile int ourUidCache = -1;
 
+    /**
+     * A projection app checks, inside its own process and on every projection transaction, that the
+     * host binding its `ICarProjection` service holds CAPTURE_VIDEO_OUTPUT (a signature permission an
+     * ordinary app can't hold). We grant that one check, only for our app's uid and only for that
+     * permission. Every other caller and permission is untouched.
+     */
     private void installProjectionPermission(final LoadPackageParam lp) {
         final Class<?> ctxImpl = XposedHelpers.findClassIfExists("android.app.ContextImpl", lp.classLoader);
         if (ctxImpl == null) return;
@@ -191,19 +202,25 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
 
         // Resources.getIdentifier for gearhead_sdk_* names: Maps bundles these resources under its OWN
         // package, but looks them up under the SDK package name (→ 0). Retry under the real package.
+        // The retry is itself a getIdentifier call, which must not come back through this hook.
+        final ThreadLocal<Boolean> retrying = new ThreadLocal<>();
         hook(android.content.res.Resources.class, "getIdentifier",
                 String.class, String.class, String.class, new XC_MethodHook() {
             @Override protected void afterHookedMethod(MethodHookParam p) {
                 Integer res = (Integer) p.getResult();
                 String name = (String) p.args[0];
-                if ((res == null || res == 0) && name != null && name.startsWith("gearhead_sdk")
-                        && !realAaInstalled()) {
-                    try {
-                        int id = ((android.content.res.Resources) p.thisObject)
-                                .getIdentifier(name, (String) p.args[1], lp.packageName);
-                        if (id != 0) p.setResult(id);
-                    } catch (Throwable ignored) {
-                    }
+                if ((res != null && res != 0) || name == null || !name.startsWith("gearhead_sdk")
+                        || retrying.get() != null || realAaInstalled()) return;
+                retrying.set(Boolean.TRUE);
+                try {
+                    int id = ((android.content.res.Resources) p.thisObject)
+                            .getIdentifier(name, (String) p.args[1], lp.packageName);
+                    // What the app doesn't bundle either comes from our own small table.
+                    if (id == 0) id = de.marcely.aahook.gh.SdkResources.idOf(name);
+                    if (id != 0) p.setResult(id);
+                } catch (Throwable ignored) {
+                } finally {
+                    retrying.remove();
                 }
             }
         });
@@ -226,6 +243,8 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
                 }
             }
         });
+        de.marcely.aahook.gh.SdkResources.installGetters();
+        HostedKeyboard.install();
         XposedBridge.log(TAG + ": projection permission + CarUiEntry hooks installed in Maps");
     }
 
@@ -365,6 +384,7 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
 
         installControllerIdentitySpoof(lp);
         installUriGrantForwarding(lp);
+        AaCertificate.selfCheck(lp.packageName);
 
         XposedBridge.log(TAG + ": identity spoof installed in " + lp.packageName);
     }
@@ -455,7 +475,7 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
     /** Clone a Google-signed package's PackageInfo and relabel it as [name] (an Android Auto package). */
     private PackageInfo fabricateAa(PackageManager pm, String name, int flags) {
         if (isReallyInstalled(pm, name)) return null; // a real Android Auto is present; use it
-        for (String donor : DONORS) {
+        for (String donor : donors()) {
             try {
                 PackageInfo pi = pm.getPackageInfo(donor, flags);
                 pi.packageName = name;
@@ -490,7 +510,7 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
                 if (!isAndroidAuto(p.args[0])) return;
                 PackageManager pm = (PackageManager) p.thisObject;
                 if (isReallyInstalled(pm, (String) p.args[0])) return; // real Android Auto: use it
-                for (String donor : DONORS) {
+                for (String donor : donors()) {
                     try {
                         Object result = XposedHelpers.callMethod(pm, method, donor, p.args[1]);
                         relabelAa(pm, result, (String) p.args[0]);
@@ -548,10 +568,27 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
         // An Integer (getPackageUid) needs no relabel.
     }
 
+    /**
+     * The packages to clone a fabricated Android Auto from: the Google ones, then the app itself.
+     * Devices without Google services (or apps that cannot see them) still have the app's own
+     * package; its certificate is replaced by Android Auto's anyway ([AaCertificate]).
+     */
+    private static String[] donors() {
+        String own = null;
+        try {
+            own = android.app.AndroidAppHelper.currentPackageName();
+        } catch (Throwable ignored) {
+        }
+        if (own == null || own.isEmpty() || isAndroidAuto(own)) return DONORS;
+        String[] all = Arrays.copyOf(DONORS, DONORS.length + 1);
+        all[DONORS.length] = own;
+        return all;
+    }
+
     /** First donor package actually installed (and loadable) in this process, or null. */
     private String firstInstalledDonor(android.content.Context ctx) {
         PackageManager pm = ctx.getPackageManager();
-        for (String donor : DONORS) {
+        for (String donor : donors()) {
             try {
                 pm.getApplicationInfo(donor, 0);
                 return donor;
@@ -562,7 +599,7 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
     }
 
     private int donorUid(PackageManager pm) {
-        for (String donor : DONORS) {
+        for (String donor : donors()) {
             try {
                 return pm.getApplicationInfo(donor, 0).uid;
             } catch (Throwable ignored) {
@@ -573,7 +610,7 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
 
     private ApplicationInfo fabricateAaApp(PackageManager pm, String name, int flags) {
         if (isReallyInstalled(pm, name)) return null; // a real Android Auto is present; use it
-        for (String donor : DONORS) {
+        for (String donor : donors()) {
             try {
                 ApplicationInfo ai = pm.getApplicationInfo(donor, flags);
                 ai.packageName = name;

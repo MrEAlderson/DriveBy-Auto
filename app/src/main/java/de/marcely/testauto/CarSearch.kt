@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.SystemClock
 import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.KeyEvent
@@ -30,6 +31,9 @@ class CarSearch(private val activity: ComponentActivity) {
     /** The dictation screen is up: the activity under it should keep what it has. */
     var isDictating = false
         private set
+
+    /** Listening with the car screen's own look, before the recognizer's screen is asked for. */
+    val voiceInput = VoiceInput(activity)
 
     private var dictatingFor: Bar? = null
     /** When (uptime) the dictation screen was asked for. */
@@ -100,7 +104,7 @@ class CarSearch(private val activity: ComponentActivity) {
 
         /** Whether a search starts with dictation: the setting says so, and there is something to dictate to. */
         private fun voiceFirst() = CarRail.Settings.searchMode(activity) != CarRail.Settings.SearchMode.TEXT &&
-            isVoiceAvailable(activity)
+            isVoiceAvailable(activity) && !listeningFailed
 
         /**
          * Gives the button beside the field its role for the search to come, so that a bar is
@@ -160,7 +164,18 @@ class CarSearch(private val activity: ComponentActivity) {
 
         /** False if there is no voice search to start; the keyboard is up then. */
         fun dictate(): Boolean {
-            if (isVoiceAvailable(activity)) {
+            // Our own screen first, in Android Auto's style; the recognizer's own where there is none.
+            if (voiceInput.start(
+                    onResult = { query ->
+                        // Dictation fills the query and submits it, as in Android Auto.
+                        field.setText(query)
+                        cancelTyping()
+                        onSubmit(query)
+                    },
+                    onEnd = { failed -> if (failed) typeInstead() },
+                )
+            ) return true
+            if (intentAvailable(activity)) {
                 try {
                     dictatingFor = this
                     isDictating = true
@@ -189,11 +204,22 @@ class CarSearch(private val activity: ComponentActivity) {
         /** The recognizer that is listed turned out not to start. */
         private var broken = false
 
+        /**
+         * The last listening failed (not merely heard nothing). A search then opens with the
+         * keyboard, not with a listening that fails the same way: that one's failure would open
+         * the search, which would listen again. A listening that works clears it.
+         */
+        @Volatile var listeningFailed = false
+
         fun speechIntent() = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
 
         /** Whether the phone has a voice search to open, as far as can be told without opening it. */
-        fun isVoiceAvailable(ctx: Context) = !broken &&
+        fun isVoiceAvailable(ctx: Context) =
+            (CarRail.Settings.voiceStyle(ctx) && SpeechRecognizer.isRecognitionAvailable(ctx)) || intentAvailable(ctx)
+
+        /** Whether the recognizer's own screen can be opened. */
+        fun intentAvailable(ctx: Context) = !broken &&
             ctx.packageManager.resolveActivity(speechIntent(), PackageManager.MATCH_DEFAULT_ONLY) != null
 
         /** Opening it failed: not offered first again while this process lives. */

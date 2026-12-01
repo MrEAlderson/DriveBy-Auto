@@ -69,6 +69,8 @@ class CarConversations(
         send(conv, text)
     }
 
+    private val voiceInput = de.marcely.testauto.VoiceInput(activity)
+
     val isOpen: Boolean get() = panel != null
 
     private var excluded: String? = null
@@ -249,6 +251,13 @@ class CarConversations(
 
     fun reply(c: Conversation) {
         if (!c.canReply) return
+        // Android Auto's style first; the recognizer's own screen where there is no recognizer.
+        if (voiceInput.start(
+                onResult = { send(c, it) },
+                onEnd = { failed -> if (failed) typedReply(c) },
+                freeForm = true,
+            )
+        ) return
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_PROMPT, c.title.toString())

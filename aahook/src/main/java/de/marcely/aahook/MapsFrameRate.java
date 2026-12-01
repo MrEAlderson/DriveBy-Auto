@@ -39,6 +39,7 @@ final class MapsFrameRate {
             }
             XposedBridge.hookMethod(setRate, new XC_MethodHook() {
                 @Override protected void beforeHookedMethod(MethodHookParam p) {
+                    if (!Patches.enabled(Patches.MAPS_FPS)) return;
                     long asked = (Long) p.args[0];
                     // 0 stands for the usual rate.
                     if (asked != 0 && asked < USUAL) return;

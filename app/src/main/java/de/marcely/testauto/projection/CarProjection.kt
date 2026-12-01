@@ -46,28 +46,37 @@ internal object CarProjection {
     const val DISPLAY_ID = 0
     const val REGION_ID = 0
 
+    /** Maps' own projection service, the fallback where a copy's manifest can't be queried. */
     const val MAPS_SERVICE = "com.google.android.apps.gmm.car.GmmCarProjectionService"
     const val CATEGORY_PROJECTION = "com.google.android.gms.car.category.CATEGORY_PROJECTION"
 
     /**
-     * The installed copies of Maps with a car screen, the stock one first. They are told by their
-     * projection service: patched builds rename the package but keep the class.
+     * The installed apps with a car screen of this kind, the stock Maps first. They are told by the
+     * service they declare for the projection category, not by name: it holds for any such app,
+     * and for patched copies that rename the package but keep the class.
      */
-    fun mapsPackages(ctx: Context): List<String> {
+    fun projectionPackages(ctx: Context): List<String> {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(CATEGORY_PROJECTION)
         return ctx.packageManager.queryIntentServices(intent, 0)
             .mapNotNull { it.serviceInfo }
-            .filter { it.name == MAPS_SERVICE && it.exported }
+            .filter { it.exported && it.packageName != ctx.packageName }
             .map { it.packageName }
+            .distinct()
             .sortedBy { it != MediaApp.MAPS_PACKAGE }
     }
 
-    /** The projection service of the Maps installed as [pkg], or null if it has none. */
-    fun mapsComponent(ctx: Context, pkg: String): ComponentName? {
-        val component = ComponentName(pkg, MAPS_SERVICE)
+    /** The projection service of the app installed as [pkg], or null if it has none. */
+    fun projectionComponent(ctx: Context, pkg: String): ComponentName? {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(CATEGORY_PROJECTION).setPackage(pkg)
+        ctx.packageManager.queryIntentServices(intent, 0)
+            .mapNotNull { it.serviceInfo }
+            .firstOrNull { it.exported }
+            ?.let { return ComponentName(it.packageName, it.name) }
+        // The stock Maps counts without a declared service too: its screen says what is missing.
+        val stock = ComponentName(pkg, MAPS_SERVICE)
         return try {
-            ctx.packageManager.getServiceInfo(component, 0)
-            component
+            ctx.packageManager.getServiceInfo(stock, 0)
+            stock
         } catch (_: PackageManager.NameNotFoundException) {
             null
         }
