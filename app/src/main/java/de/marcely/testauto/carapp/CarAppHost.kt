@@ -30,6 +30,7 @@ import androidx.car.app.constraints.IConstraintHost
 import androidx.car.app.model.Alert
 import androidx.car.app.model.TemplateWrapper
 import androidx.car.app.navigation.INavigationHost
+import androidx.car.app.navigation.INavigationManager
 import androidx.car.app.serialization.Bundleable
 import androidx.car.app.versioning.CarAppApiLevels
 import de.marcely.testauto.SpoofBridge
@@ -56,6 +57,10 @@ class CarAppHost(
         fun onSurfaceCallback(callback: ISurfaceCallback?)
         fun onStartCarApp(intent: Intent)
         fun onNavigationActive(active: Boolean)
+        /** The app started or stopped listening through the microphone. */
+        fun onMicrophone(recording: Boolean)
+        /** The app asked for the microphone, which this app may not use yet. */
+        fun needMicrophone()
         /** The running app is gone: what it showed no longer answers. A new start may follow. */
         fun onConnectionLost()
         fun onFinish()
@@ -68,14 +73,29 @@ class CarAppHost(
      * The screen. The car app holds our binders, and through them this host, for as long as it
      * likes: [destroy] cuts the way from here to the screen, which could not be freed otherwise.
      */
-    private var screen: Context? = context
+    @Volatile private var screen: Context? = context
     private var target: Listener? = listener
 
     private val main = Handler(Looper.getMainLooper())
+    private val microphone: CarMicrophone = CarMicrophone(
+        // Read when it arrives, not when it was sent: changes can overtake each other.
+        onChange = { main.post { target?.onMicrophone(isListening()) } },
+        onNoPermission = { deliver { needMicrophone() } },
+    )
+
+    private fun isListening(): Boolean = microphone.isRecording
+
+    /** The user's own end to the recording. */
+    fun stopMicrophone() = microphone.stop()
     private var carApp: ICarApp? = null
     private var appManager: IAppManager? = null
     private var bound = false
     private var resumed = false
+        set(value) {
+            field = value
+            // Only a car screen in front may listen.
+            microphone.allowed = value
+        }
     private var ready = false
     private var deathsBeforeReady = 0
     /** An intent that came before the app could take it. */
@@ -105,6 +125,8 @@ class CarAppHost(
         if (bound) return
         val ctx = screen ?: return
         val intent = Intent(SERVICE_ACTION).setComponent(component)
+        // Tells the module in the app that it is us: it then hides the app's own Android toasts.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) intent.identifier = HOST_ID
         bound = try {
             ctx.bindService(intent, connection, BIND_FLAGS)
         } catch (e: SecurityException) {
@@ -173,6 +195,14 @@ class CarAppHost(
         else waitingIntent = intent
     }
 
+    /** The driver ends the guidance: the app is asked to stop. */
+    fun stopNavigation() {
+        call("getNavigationManager", { a, cb -> a.getManager("navigation", cb) }) { result ->
+            val manager = result?.get() as? INavigationManager ?: return@call
+            try { manager.onStopNavigation(callback("onStopNavigation")) } catch (e: Exception) { Log.w(TAG, "stopNavigation", e) }
+        }
+    }
+
     /** Back key: the app pops its own screen stack and invalidates. */
     fun back() {
         val m = appManager ?: return
@@ -216,6 +246,7 @@ class CarAppHost(
             val wasReady = ready
             generation++
             ready = false
+            microphone.stop()
             carApp = null
             appManager = null
             if (wasReady) {
@@ -304,7 +335,8 @@ class CarAppHost(
             deliver { onAlert(a) }
         }
         override fun dismissAlert(id: Int) = deliver { onDismissAlert(id) }
-        override fun openMicrophone(request: Bundleable?): Bundleable? = null
+        override fun openMicrophone(request: Bundleable?): Bundleable? =
+            screen?.let { microphone.open(it.applicationContext, request) }
         override fun getInterfaceVersion() = IAppHost.VERSION
     }
 
@@ -418,6 +450,8 @@ class CarAppHost(
         private const val START_TIMEOUT_MS = 20_000L
         private const val RECONNECT_TIMEOUT_MS = 15_000L
         private const val REBIND_MS = 1000L
+        /** The same as in the module's HostedToasts. */
+        private const val HOST_ID = "testauto:car-app-host"
         const val SERVICE_ACTION = "androidx.car.app.CarAppService"
         /**
          * As Android Auto binds: the car app, which has no screen of its own, may do what its host

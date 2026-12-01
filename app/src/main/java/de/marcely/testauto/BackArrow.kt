@@ -1,14 +1,13 @@
 package de.marcely.testauto
 
 import android.content.res.Configuration
-import android.view.View
 import android.widget.ImageButton
 import android.widget.ImageView
 
 /**
  * The way back in a screen's top bar. A screen that can be dragged down to leave is a window:
- * its button points down, which says how the screen goes, and it has a grab handle at its top
- * ([handle]). Held upright, the button is narrow and leaves the bar to what else is in it.
+ * its button points down, which says how the screen goes. Held upright, the button is narrow
+ * and leaves the bar to what else is in it.
  */
 object BackArrow {
     private const val NARROW_DP = 40
@@ -36,10 +35,5 @@ object BackArrow {
         } else button.setPadding(padding, padding, padding, padding)
         val width = if (narrow) (NARROW_DP * density).toInt() else touch
         button.layoutParams?.let { button.layoutParams = it.apply { this.width = width; height = touch } }
-    }
-
-    /** Draws the grab handle over [screen]'s top, or takes it away. */
-    fun handle(screen: View, dragsDown: Boolean) {
-        screen.foreground = if (dragsDown) screen.context.getDrawable(R.drawable.fg_sheet_handle) else null
     }
 }

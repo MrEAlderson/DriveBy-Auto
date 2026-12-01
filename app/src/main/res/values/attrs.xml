@@ -6,4 +6,7 @@
     </declare-styleable>
     <!-- Background of the app area: Android Auto's grey panel, or pure black in the OLED theme. -->
     <attr name="carPanelColor" format="color" />
+    <!-- A car screen's toast: its fill and its edge. -->
+    <attr name="carToastColor" format="color" />
+    <attr name="carToastEdge" format="color" />
 </resources>

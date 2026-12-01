@@ -23,6 +23,14 @@
             android:layout_height="match_parent"
             android:visibility="gone" />
 
+        <!-- Over the map for screens that don't show it: the surface itself stays, as hiding
+             it and bringing it back makes the screen flash. -->
+        <View
+            android:id="@+id/surface_cover"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone" />
+
         <!-- Swiping down goes one screen back (queue, Jam, playback…). -->
         <de.marcely.testauto.SwipeDismissLayout
             android:id="@+id/template_host"
@@ -89,16 +97,11 @@
 
         <TextView
             android:id="@+id/banner"
+            style="@style/CarToast"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom|center_horizontal"
             android:layout_marginBottom="24dp"
-            android:background="@drawable/bg_banner"
-            android:maxWidth="560dp"
-            android:paddingHorizontal="24dp"
-            android:paddingVertical="14dp"
-            android:textColor="@color/car_text"
-            android:textSize="18sp"
             android:visibility="gone" />
 
         <include layout="@layout/view_launcher" />

@@ -21,16 +21,15 @@ import de.marcely.testauto.R
 import de.marcely.testauto.SquareImageView
 
 /**
- * The parts of the list card of a [androidx.car.app.model.PlaceListMapTemplate], measured from
- * Android Auto 18. Only that template uses them: lists elsewhere, the media apps' among them, have
- * their own look.
+ * The parts of a list card beside a map, measured from Android Auto 18. Only map templates use
+ * them: lists elsewhere, the media apps' among them, have their own look.
  */
 internal class PlaceCard(private val ctx: Context) {
 
     private fun px(dp: Int) = (dp * ctx.resources.displayMetrics.density).toInt()
 
     /** The way back (or the app's icon), centred before where the texts start, and the title. */
-    fun header(start: View?, title: CharSequence?): View = LinearLayout(ctx).apply {
+    fun header(start: View?, title: CharSequence?, ends: List<View> = emptyList()): View = LinearLayout(ctx).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         if (start != null) addView(FrameLayout(ctx).apply {
@@ -42,8 +41,10 @@ internal class PlaceCard(private val ctx: Context) {
             maxLines = 1
         }, LinearLayout.LayoutParams(0, -2, 1f).apply {
             marginStart = px(if (start == null) IMAGE_START else 4)
-            marginEnd = px(TEXT_END)
+            marginEnd = px(if (ends.isEmpty()) TEXT_END else 8)
         })
+        ends.forEach { addView(it) }
+        if (ends.isNotEmpty()) setPadding(0, 0, px(8), 0)
     }
 
     fun divider(): View = View(ctx).apply { setBackgroundResource(R.drawable.divider_place_card) }
@@ -55,7 +56,7 @@ internal class PlaceCard(private val ctx: Context) {
         showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
     }
 
-    fun row(r: Row, appIcon: Bitmap?, actions: List<View>): View = LinearLayout(ctx).apply {
+    fun row(r: Row, appIcon: Bitmap?, trailing: List<View>, leading: View? = null): View = LinearLayout(ctx).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         minimumHeight = px(ROW_MIN)
@@ -63,6 +64,7 @@ internal class PlaceCard(private val ctx: Context) {
         background = ctx.getDrawable(R.drawable.bg_list_row)
         // A place without a picture of its own is shown by the picture of its marker.
         val image: CarIcon? = r.image ?: r.metadata?.place?.marker?.icon
+        if (leading != null) addView(leading, LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(IMAGE_START) })
         if (image != null) {
             addView(SquareImageView(ctx).apply {
                 cornerRadius = px(4).toFloat()
@@ -81,7 +83,7 @@ internal class PlaceCard(private val ctx: Context) {
                 LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(2) })
         }
         addView(texts, LinearLayout.LayoutParams(0, -2, 1f).apply { if (image == null) marginStart = px(IMAGE_START) })
-        actions.forEach { addView(it) }
+        trailing.forEach { addView(it) }
         if (r.isBrowsable) addView(ImageView(ctx).apply {
             setImageResource(R.drawable.ic_chevron)
             imageTintList = ColorStateList.valueOf(ctx.getColor(R.color.np_text))

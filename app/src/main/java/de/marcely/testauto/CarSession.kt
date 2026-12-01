@@ -68,9 +68,9 @@ object CarSession {
      * changes what the screen offers, it is built again.
      */
     fun takeIntent(activity: Activity, intent: Intent, rebuild: () -> Unit = activity::recreate) {
-        val had = CarRail.Settings.appSwitcher(activity)
+        val had = CarRail.Settings.switcherHere(activity)
         activity.intent = intent
-        if (CarRail.Settings.appSwitcher(activity) != had) rebuild()
+        if (CarRail.Settings.switcherHere(activity) != had) rebuild()
     }
 
     /** [app] was picked in the switcher of a window that was opened through [entry]. */

@@ -87,6 +87,7 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
             MapsFullLayout.installWhenHosted(lp.appInfo.sourceDir, lp.classLoader);
         } else {
             installOnGetRootFallback(lp);
+            HostedToasts.install();
         }
     }
 

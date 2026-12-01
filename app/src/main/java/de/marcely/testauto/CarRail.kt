@@ -3,6 +3,7 @@ package de.marcely.testauto
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.ContextWrapper
 import androidx.appcompat.app.AppCompatDelegate
 import android.view.View
 import android.view.ViewGroup
@@ -347,7 +348,7 @@ class CarRail(
         fun bindAppButton(button: FrameLayout, iconSize: Int, open: () -> Unit) {
             // Called again when the setting changes: the arrow of before goes first.
             button.findViewWithTag<View>(ARROW_TAG)?.let(button::removeView)
-            if (!Settings.appSwitcher(button.context)) {
+            if (!Settings.switcherHere(button.context)) {
                 button.setOnClickListener(null)
                 button.isClickable = false
                 button.background = null
@@ -442,6 +443,28 @@ class CarRail(
         fun appSwitcher(ctx: Context) = prefs(ctx).getBoolean(KEY_SWITCHER, true) ||
             ctx is Activity && CarSession.entryOf(ctx.intent) == CarSession.UNIVERSAL
         fun setAppSwitcher(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_SWITCHER, on).apply()
+
+        /**
+         * Whether the car screen [ctx] belongs to offers the switcher on its app's icon and name:
+         * only the screens of apps the switcher lists do. Without the rail that is the universal
+         * app's one way to another app, which its screens therefore keep.
+         */
+        fun switcherHere(ctx: Context): Boolean {
+            if (!appSwitcher(ctx)) return false
+            val activity = generateSequence(ctx) { (it as? ContextWrapper)?.baseContext }
+                .filterIsInstance<Activity>().firstOrNull() ?: return true
+            if (CarSession.entryOf(activity.intent) == CarSession.UNIVERSAL && !showRail(activity)) return true
+            // The screen's own address says which app it shows.
+            val address = activity.intent?.data?.takeIf { it.scheme == "testauto" } ?: return true
+            val pkg = address.pathSegments.firstOrNull() ?: return true
+            val listed = switcherApps(activity) ?: return true
+            return if (address.getQueryParameter("and") == "1") {
+                "app:$pkg" in listed || androidAppsEnabled(activity) && pkg in androidApps(activity)
+            } else {
+                // Whichever of its forms is on show, such as a media app's settings screen.
+                listed.any { !it.startsWith("app:") && it.substringAfter(':').substringBefore('/') == pkg }
+            }
+        }
         /** Shortcut ids of the apps the switcher lists; null = all apps. */
         fun switcherApps(ctx: Context): Set<String>? = prefs(ctx).getStringSet(KEY_SWITCHER_APPS, null)
         fun setSwitcherApps(ctx: Context, ids: Set<String>?) =
@@ -567,7 +590,7 @@ class CarRail(
         // ---- Theme helpers ----
 
         /** The settings a car screen only reads while it is created: it starts over when they change. */
-        val CREATION_KEYS = setOf(KEY_OLED, KEY_SWITCHER)
+        val CREATION_KEYS = setOf(KEY_OLED, KEY_SWITCHER, KEY_SWITCHER_APPS, KEY_ANDROID_APPS, KEY_ANDROID_APPS_ENABLED)
 
         /** Call before `super.onCreate` in car screens. */
         fun applyTheme(activity: android.app.Activity) {

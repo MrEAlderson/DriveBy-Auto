@@ -154,6 +154,25 @@ object CarModel {
         }
     }
 
+    /**
+     * What [icon] looks like, equal for another one with the same picture and colour. An app
+     * sends its icons anew with each screen, and a bitmap's description tells only its size.
+     */
+    fun looks(icon: CarIcon?): Any? {
+        if (icon == null) return null
+        val picture = icon.icon
+        val what: Any? = cacheKey(picture) ?: picture?.let {
+            runCatching {
+                val bitmap = it.bitmap!!
+                val pixels = IntArray(bitmap.width * bitmap.height)
+                bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+                listOf(bitmap.width, bitmap.height, pixels.contentHashCode())
+            // Of a kind that can't be compared: taken for another one.
+            }.getOrDefault(it)
+        }
+        return listOf(icon.type, icon.tint?.toString(), what)
+    }
+
     /** Bounded by the memory its pictures take, so that long lists and several tabs fit. */
     private val loaded = object : android.util.LruCache<String, Drawable.ConstantState>((Runtime.getRuntime().maxMemory() / 8).toInt()) {
         override fun sizeOf(key: String, value: Drawable.ConstantState) =

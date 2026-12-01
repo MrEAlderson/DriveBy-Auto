@@ -22,6 +22,8 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.SurfaceHolder
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.LayerDrawable
 import android.view.SurfaceView
 import android.view.View
 import android.view.WindowManager
@@ -93,7 +95,6 @@ import de.marcely.testauto.SpoofBridge
 import de.marcely.testauto.carapp.map.PhoneLocation
 import de.marcely.testauto.carPillButton
 import de.marcely.testauto.SwipeDismissLayout
-import de.marcely.testauto.BackArrow
 import de.marcely.testauto.SquareImageView
 import de.marcely.testauto.messaging.CarConversations
 import java.text.DateFormat
@@ -115,6 +116,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
 
     private lateinit var area: FrameLayout
     private lateinit var surface: SurfaceView
+    private lateinit var surfaceCover: View
     private lateinit var templateHost: SwipeDismissLayout
     private lateinit var overlayHost: FrameLayout
     private lateinit var fabHost: FrameLayout
@@ -205,6 +207,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
 
         area = findViewById(R.id.app_area)
         surface = findViewById(R.id.surface)
+        surfaceCover = findViewById(R.id.surface_cover)
         templateHost = findViewById(R.id.template_host)
         overlayHost = findViewById(R.id.overlay_host)
         fabHost = findViewById(R.id.fab_host)
@@ -384,7 +387,10 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         returningUntil = 0
         playerDepth = null
         surfaceCallback = null
+        navigating = false
         surface.isVisible = false
+        surfaceCover.animate().cancel()
+        surfaceCover.isVisible = false
         removeAlertView()
         hidePlaybackOverlay()
         bindMediaController(null)
@@ -455,6 +461,56 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         return handled
     }
 
+    private var microphoneCard: View? = null
+
+    /** While the app listens, the screen says so, with a way to end it. */
+    override fun onMicrophone(recording: Boolean) {
+        if (!recording) {
+            microphoneCard?.let(overlayHost::removeView)
+            microphoneCard = null
+            return
+        }
+        if (microphoneCard != null) return
+        val d = resources.displayMetrics.density
+        fun px(v: Int) = (v * d).toInt()
+        val card = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            background = getDrawable(R.drawable.bg_card_panel)
+            isClickable = true
+            setPadding(px(24), px(12), px(12), px(12))
+            addView(android.widget.ImageView(context).apply {
+                setImageResource(R.drawable.ic_mic)
+                imageTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.car_accent))
+            }, android.widget.LinearLayout.LayoutParams(px(32), px(32)))
+            addView(android.widget.TextView(context).apply {
+                text = getString(R.string.cal_listening, app.label)
+                textSize = 20f
+                maxLines = 2
+                maxWidth = px(360)
+                setTextColor(getColor(R.color.car_text))
+            }, android.widget.LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(16); marginEnd = px(24) })
+            addView(pillButton(getString(R.string.cal_listening_stop)) { host.stopMicrophone() })
+        }
+        overlayHost.addView(card, FrameLayout.LayoutParams(-2, -2,
+            android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL).apply {
+            setMargins(px(16), 0, px(16), px(24))
+        })
+        microphoneCard = card
+    }
+
+    private var askedForMicrophone = false
+
+    override fun needMicrophone() {
+        // Asked once: after a no, Android may not show the question again.
+        if (askedForMicrophone) {
+            onToast(getString(R.string.cal_microphone_denied), Toast.LENGTH_LONG)
+            return
+        }
+        askedForMicrophone = true
+        requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), REQUEST_MICROPHONE)
+    }
+
     private var askedForLocation = false
 
     override fun needLocation() {
@@ -465,6 +521,12 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_MICROPHONE && grantResults.isNotEmpty()) {
+            // What the app asked for is over by now: it has to ask again.
+            val granted = grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED
+            onToast(getString(if (granted) R.string.cal_microphone_allowed else R.string.cal_microphone_denied),
+                Toast.LENGTH_LONG)
+        }
         if (requestCode != REQUEST_LOCATION || !PhoneLocation.allowed(this)) return
         // The map on show was drawn without it.
         drawnFor = null
@@ -596,7 +658,19 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         quietUntil = SystemClock.uptimeMillis() + sheet.inMs
         // Screens have no background of their own: while one lies over another, it needs one.
         if (!ownBackground) over.background = getDrawable(R.drawable.bg_sheet)
+        // Over a map, the cover comes along with the sheet: by the time the sheet creeps the last
+        // few pixels, no map shows above it that would then vanish at once.
+        if (surfaceCover.isVisible && surfaceCover.isClickable && surfaceCover.alpha == 0f) {
+            surfaceCover.animate().cancel()
+            surfaceCover.animate().alpha(1f).setDuration(sheet.inMs).setInterpolator(CarMotion.EMPHASIZED)
+                .withEndAction(null).start()
+        }
         val arrived = movingSheet(over, sheet.inMs) {
+            // Complete, should the sheet have been cut short. Unless a newer screen has the map back.
+            if (surfaceCover.isClickable) {
+                surfaceCover.animate().cancel()
+                surfaceCover.alpha = 1f
+            }
             if (!ownBackground) over.background = null
             templateHost.removeView(under)
         }
@@ -611,6 +685,8 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         }
         quietUntil = SystemClock.uptimeMillis() + sheet.outMs
         if (!ownBackground) over.background = getDrawable(R.drawable.bg_sheet)
+        // A sheet leaving a map uncovers it by moving.
+        if (!surfaceCover.isClickable) uncoverSurface()
         val gone = movingSheet(over, sheet.outMs) { templateHost.removeView(over) }
         CarMotion.sheetOut(over, sheet, templateHost.height, end = gone)
     }
@@ -713,6 +789,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
     private fun describe(t: Template): String {
         fun name(a: androidx.car.app.model.Action) = CarModel.text(this, a.title)?.toString() ?: "type ${a.type}"
         return t.javaClass.simpleName + when (t) {
+            is androidx.car.app.navigation.model.NavigationTemplate -> " background=${t.backgroundColor}"
             is TabTemplate -> " endAction=${t.endAction?.let(::name)}"
             is MediaPlaybackTemplate -> " actions=${t.header?.endHeaderActions?.map(::name)} banner=${t.banner}"
             is ListTemplate -> " actions=${(t.header?.endHeaderActions ?: t.actionStrip?.actions)?.map(::name)}"
@@ -834,11 +911,13 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
             topView?.background = getDrawable(R.drawable.bg_sheet)
             underneathDepth = swipeDepth()
             underneath = revealPrevious(underneathDepth)
+            if (underneath?.first?.template?.let(renderer::usesSurface) == true) uncoverSurface()
         }
         templateHost.onDragCancelled = {
             underneath?.let { templateHost.removeView(it.second) }
             underneath = null
             topView?.background = null
+            current?.let { coverSurface(it.template, ms = 0) }
             // The playback view may have been borrowed for the screen underneath.
             val playing = current?.takeIf { it.template is MediaPlaybackTemplate }
             if (playing != null) drawnFor = null
@@ -1025,10 +1104,18 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         // One place list after another, deeper, back or newer: changed where it is, so that the
         // map stays and only the card moves.
         // Its back arrow is drawn anew too, and mustn't take after whichever screen was drawn last.
-        if (template is PlaceListMapTemplate) renderer.dragsDown = closesDownwards(template, depth)
-        if (template is PlaceListMapTemplate && old != null && drawnFor == key && entriesCover?.parent == null &&
-            renderer.updatePlaceList(old, template)
+        // The same goes for the screens over a map app's own map.
+        val inPlace = template is PlaceListMapTemplate || renderer.usesSurface(template)
+        if (inPlace) renderer.dragsDown = closesDownwards(template, depth)
+        if (inPlace && old != null && drawnFor == key && entriesCover?.parent == null &&
+            if (template is PlaceListMapTemplate) renderer.updatePlaceList(old, template)
+            else renderer.updateMapPage(old, template)
         ) {
+            if (renderer.usesSurface(template)) {
+                showFabs(old)
+                // The card may have come, gone or taken another size.
+                old.post { reportVisibleArea(old) }
+            }
             splash?.dismissWhenSettled()
             hasShown = true
             behind.keys.removeAll { it >= depth }
@@ -1043,8 +1130,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         behind.keys.removeAll { it >= depth }
         if (tabSwitch) keepTab()
         val previous = current
-        if (!refresh && depth > currentDepth && previous != null && old != null &&
-            !renderer.usesSurface(previous.template)) {
+        if (!refresh && depth > currentDepth && previous != null && old != null) {
             behind[currentDepth] = previous to old
         }
         // The search bar stays as it is while the results under it change.
@@ -1060,8 +1146,6 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         // As setupSwipeBack has it: which screens can be dragged down to leave.
         renderer.dragsDown = closesDownwards(template, depth)
         val view = renderer.render(template, within = folder)
-        // The playback view sees to its own.
-        if (template !is MediaPlaybackTemplate) BackArrow.handle(view, renderer.dragsDown)
         android.util.Log.d("CarTemplate", "built in ${SystemClock.uptimeMillis() - buildingSince} ms")
         val ticket = ++presenting
         val present = {
@@ -1102,7 +1186,8 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         hasShown = true
         finishTabSwitch()
         val useSurface = renderer.usesSurface(template)
-        surface.isVisible = useSurface
+        // Once a map has been shown, its surface stays: other screens lie over it.
+        if (useSurface) surface.isVisible = true
         setAreaBackground(template)
         templateHost.addView(view, if (refresh && old != null) templateHost.indexOfChild(old) + 1 else -1, FrameLayout.LayoutParams(-1, -1))
         topView = view
@@ -1150,8 +1235,38 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
 
     /** Apps sit on Android Auto's rounded grey panel; maps fill their area. */
     private fun setAreaBackground(t: Template) {
-        if (renderer.isMapTemplate(t)) area.setBackgroundColor(if (renderer.usesSurface(t)) 0 else 0xFF1B1D20.toInt())
+        if (renderer.isMapTemplate(t)) area.setBackgroundColor(if (renderer.usesSurface(t)) 0 else PLACE_MAP_BACKGROUND)
         else area.setBackgroundResource(R.drawable.bg_media_panel)
+        coverSurface(t)
+    }
+
+    /**
+     * Hides the map from a screen that [t] doesn't draw on it, or uncovers it, in a short fade.
+     * The area's own background can't: the surface cuts through whatever is behind it.
+     */
+    private fun coverSurface(t: Template, ms: Long = FADE_IN_MS) {
+        val cover = surface.isVisible && !renderer.usesSurface(t)
+        // Touches on a covered map mustn't move it.
+        surfaceCover.isClickable = cover
+        surfaceCover.animate().cancel()
+        if (cover) {
+            // Opaque to the corners, where the panel is round.
+            val under = if (renderer.isMapTemplate(t)) ColorDrawable(PLACE_MAP_BACKGROUND)
+                else LayerDrawable(arrayOf(ColorDrawable(getColor(R.color.car_bg)), getDrawable(R.drawable.bg_media_panel)!!))
+            surfaceCover.background = under
+            if (!surfaceCover.isVisible) surfaceCover.alpha = if (ms > 0) 0f else 1f
+            surfaceCover.isVisible = true
+            surfaceCover.animate().alpha(1f).setDuration(ms).withEndAction(null).start()
+        } else if (surfaceCover.isVisible) {
+            surfaceCover.animate().alpha(0f).setDuration(ms)
+                .withEndAction { surfaceCover.isVisible = false }.start()
+        }
+    }
+
+    /** Shows the map at once, where something is about to move off it. */
+    private fun uncoverSurface() {
+        surfaceCover.animate().cancel()
+        surfaceCover.isVisible = false
     }
 
     /** One screen's entries taking over from another's, as in the media library. */
@@ -1326,6 +1441,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
 
     override fun onSurfaceCallback(callback: ISurfaceCallback?) {
         surfaceCallback = callback
+        reportedArea = null
         if (callback != null && surfaceReady) sendSurface(surface.holder)
     }
 
@@ -1428,7 +1544,16 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         }
     }
 
-    override fun onNavigationActive(active: Boolean) {}
+    private var navigating = false
+
+    override fun onNavigationActive(active: Boolean) {
+        navigating = active
+    }
+
+    override fun isNavigating() = navigating
+
+    override fun stopNavigation() = host.stopNavigation()
+
 
     override fun onMediaSession(token: MediaSessionCompat.Token) {
         bindMediaController(try { MediaControllerCompat(this, token) } catch (_: Exception) { null })
@@ -1445,12 +1570,10 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         updateEqualizers(fabHost)
     }
 
-    // isMediaSessionKey is public from Android 12 on; the head unit this is for runs a newer one.
-    @SuppressLint("NewApi")
     override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent?): Boolean {
         // Steering-wheel / hardware media keys go to a templated media app's session.
         val c = mediaController
-        if (c != null && event != null && android.view.KeyEvent.isMediaSessionKey(keyCode)) return c.dispatchMediaButtonEvent(event)
+        if (c != null && event != null && de.marcely.testauto.MediaKeys.isSessionKey(keyCode)) return c.dispatchMediaButtonEvent(event)
         return super.onKeyDown(keyCode, event)
     }
 
@@ -1474,7 +1597,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
     override val appLabel: CharSequence get() = app.label
 
     override fun titleClick(title: CharSequence): (() -> Unit)? =
-        if (CarRail.Settings.appSwitcher(this) && title.toString() == app.label.toString()) {
+        if (CarRail.Settings.switcherHere(this) && title.toString() == app.label.toString()) {
             { rail.showLauncher(mediaOnly = true) }
         } else null
 
@@ -1785,24 +1908,54 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         if (!surfaceReady || surface.width == 0) return
         try {
             cb.onSurfaceAvailable(Bundleable.create(container(holder)), noop)
+            reportedArea = null
             current?.let { reportVisibleArea(topView) }
         } catch (_: Exception) {}
     }
 
-    /** Tells the map app which part of its surface is not covered by our cards. */
+    /** What the map app was last told: it redraws on every word. */
+    private var reportedArea: Pair<Rect, Rect>? = null
+
+    override fun mapCoverChanged(page: View) {
+        // Once laid out.
+        page.post {
+            if (page === topView && current?.template?.let(renderer::usesSurface) == true) reportVisibleArea(page)
+        }
+    }
+
+    /**
+     * Tells the map app which part of its surface our cards and buttons leave free. The visible
+     * area grows as the buttons fade away (apps move their speed display into the corner then);
+     * the stable one is what stays free either way.
+     */
     private fun reportVisibleArea(overlay: View?) {
         val cb = surfaceCallback ?: return
         var left = 0
+        val visible = Rect(0, 0, surface.width, surface.height)
+        val stable = Rect(visible)
         (overlay as? FrameLayout)?.let { f ->
             for (i in 0 until f.childCount) {
                 val c = f.getChildAt(i)
-                if (c.left < f.width / 4 && c.height > f.height / 2) left = maxOf(left, c.right)
+                if (c is FadingStrip) {
+                    if (!c.hasButtons || c.width == 0) continue
+                    for ((area, taken) in listOf(visible to c.covers, stable to true)) {
+                        if (!taken) continue
+                        if (c.orientation == LinearLayout.VERTICAL) area.right = minOf(area.right, c.left)
+                        else area.top = maxOf(area.top, c.bottom)
+                    }
+                // A card on its way out is disabled: it covers nothing any more.
+                } else if (c.isVisible && c.isEnabled && c.left < f.width / 4 && c.height > f.height / 2) {
+                    left = maxOf(left, c.right)
+                }
             }
         }
-        val rect = Rect(left, 0, surface.width, surface.height)
+        visible.left = left
+        stable.left = left
+        if (reportedArea == visible to stable) return
+        reportedArea = visible to stable
         try {
-            cb.onVisibleAreaChanged(rect, noop)
-            cb.onStableAreaChanged(rect, noop)
+            cb.onVisibleAreaChanged(visible, noop)
+            cb.onStableAreaChanged(stable, noop)
         } catch (_: Exception) {}
     }
 
@@ -1814,7 +1967,9 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
 
     companion object {
         const val EXTRA_EMBEDDED = "de.marcely.testauto.EMBEDDED"
+        private const val PLACE_MAP_BACKGROUND = 0xFF1B1D20.toInt()
         private const val REQUEST_LOCATION = 71
+        private const val REQUEST_MICROPHONE = 72
         private val WEB_SCHEMES = setOf("http", "https")
     }
 }

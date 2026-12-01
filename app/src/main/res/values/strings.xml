@@ -60,6 +60,10 @@
     <string name="cal_unlock_root">Switch on (root)</string>
     <string name="cal_unlocking">Adding %1$s to the module scope…</string>
     <string name="cal_unlock_failed">Root access was denied or the module manager CLI is missing. Add %1$s to the AA Spoof scope in Vector manually.</string>
+    <string name="cal_listening">%1$s is listening…</string>
+    <string name="cal_listening_stop">Stop</string>
+    <string name="cal_microphone_allowed">Microphone allowed. Start voice input again.</string>
+    <string name="cal_microphone_denied">Voice input needs the microphone. Allow it for this app in Android\'s settings.</string>
     <string name="cal_start_refused">%1$s may not open that from the car screen.</string>
     <string name="open_app_plain">Open app</string>
     <string name="messaging">Messaging</string>
@@ -279,4 +283,5 @@
     <string name="gate_scope">Car apps can\'t be opened because Car Media isn\'t in the scope of the AA Spoof module. Let Car Media fix it, or tick Car Media in the module\'s scope in Vector and restart the app.</string>
     <string name="gate_not_loaded_title">AA Spoof is not active yet</string>
     <string name="gate_not_loaded">Vector is set up correctly, but the module isn\'t running in Car Media. Restart the app. If this stays, check that Zygisk is on and reboot the phone.</string>
+    <string name="cal_stop_navigation">Stop navigation</string>
 </resources>

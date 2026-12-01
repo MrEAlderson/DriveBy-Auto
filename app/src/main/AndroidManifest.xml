@@ -7,6 +7,9 @@
     <!-- Where the phone is, for the map behind car apps' place lists. Asked for when one is shown. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- A car app's voice input (CarAudioRecord). Asked for the first time an app listens. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <!-- Installing the AA Spoof module, and Android Auto from an APK the user picks (only if Google-signed). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Updating the car apps this app installed (a new icon for the universal one) without asking again. -->

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The hairline edge of a card over a map, for one that fills itself with its own colours. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <stroke android:width="1.5dp" android:color="@color/car_place_edge" />
+    <corners android:radius="24dp" />
+</shape>

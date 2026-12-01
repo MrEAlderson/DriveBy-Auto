@@ -21,8 +21,13 @@ class CarBanner(private val view: TextView) {
         }
         view.animate().alpha(1f).translationY(0f).setDuration(220).setInterpolator(CarMotion.EMPHASIZED)
             .withEndAction(null).start()
-        view.postDelayed(hide, durationMs)
+        view.postDelayed(hide, durationMs + EXTRA_MS)
     }
 
     private fun offset() = 16 * view.resources.displayMetrics.density
+
+    private companion object {
+        /** On top of what a caller asks for: a driver looks over only now and then. */
+        const val EXTRA_MS = 1500L
+    }
 }

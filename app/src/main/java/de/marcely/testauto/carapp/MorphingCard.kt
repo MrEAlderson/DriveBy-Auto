@@ -43,7 +43,7 @@ class MorphingCard(context: Context) : FrameLayout(context) {
         if (old == null || !fade || !isAttachedToWindow) {
             val scrolled = old?.let(::scroll)?.scrollY ?: 0
             removeAllViews()
-            addView(next, LayoutParams(-1, -2))
+            add(next)
             if (scrolled > 0) next.doOnPreDraw { scroll(next)?.scrollY = scrolled }
             return
         }
@@ -60,7 +60,7 @@ class MorphingCard(context: Context) : FrameLayout(context) {
         progress = 0f
         removeAllViews()
         next.alpha = 0f
-        addView(next, LayoutParams(-1, -2))
+        add(next)
         growth = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = GROW_MS
             interpolator = PathInterpolatorCompat.create(0.2f, 0f, 0f, 1f)
@@ -73,13 +73,16 @@ class MorphingCard(context: Context) : FrameLayout(context) {
         next.animate().alpha(1f).setDuration(GROW_MS).start()
     }
 
+    /** As tall as it asks to be, by default only as tall as what it holds. */
+    private fun add(view: View) = addView(view, view.layoutParams as? LayoutParams ?: LayoutParams(-1, -2))
+
     override fun onDetachedFromWindow() {
         growth?.cancel()
         progress = 1f
         // A change cut short is simply done.
         if (leaving) {
             leaving = false
-            content?.let { removeAllViews(); addView(it, LayoutParams(-1, -2)) }
+            content?.let { removeAllViews(); add(it) }
         }
         getChildAt(0)?.alpha = 1f
         super.onDetachedFromWindow()

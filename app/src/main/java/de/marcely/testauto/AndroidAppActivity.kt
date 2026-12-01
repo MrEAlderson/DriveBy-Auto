@@ -134,7 +134,7 @@ class AndroidAppActivity : AppCompatActivity() {
         CarRail.bindAppButton(findViewById(R.id.btn_app), resources.getDimensionPixelSize(R.dimen.app_header_icon)) {
             rail.showLauncher(mediaOnly = false)
         }
-        if (CarRail.Settings.appSwitcher(this)) title.setOnClickListener { rail.showLauncher(mediaOnly = false) }
+        if (CarRail.Settings.switcherHere(this)) title.setOnClickListener { rail.showLauncher(mediaOnly = false) }
         else {
             title.setOnClickListener(null)
             title.isClickable = false

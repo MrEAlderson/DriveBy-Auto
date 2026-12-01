@@ -2,6 +2,11 @@
 
 package de.marcely.testauto.carapp
 
+import androidx.car.app.navigation.model.Step
+import androidx.core.graphics.ColorUtils
+import android.text.style.ForegroundColorSpan
+import android.text.Spanned
+import android.text.SpannableStringBuilder
 import android.annotation.SuppressLint
 import android.content.res.ColorStateList
 import android.content.res.Configuration
@@ -33,6 +38,12 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.car.app.OnDoneCallback
 import androidx.car.app.annotations.ExperimentalCarApi
 import androidx.car.app.media.model.MediaPlaybackTemplate
+import androidx.car.app.model.BannerSection
+import androidx.car.app.model.Chip
+import androidx.car.app.model.ChipSection
+import androidx.car.app.model.CondensedItem
+import androidx.car.app.model.CondensedSection
+import androidx.car.app.model.SpotlightSection
 import androidx.car.app.model.GridSection
 import androidx.car.app.model.RowSection
 import androidx.car.app.model.Section
@@ -69,6 +80,7 @@ import androidx.car.app.model.SearchTemplate
 import androidx.car.app.model.StrokeCap
 import androidx.car.app.model.TabTemplate
 import androidx.car.app.model.Template
+import androidx.car.app.model.Toggle
 import androidx.car.app.model.signin.InputSignInMethod
 import androidx.car.app.model.signin.PinSignInMethod
 import androidx.car.app.model.signin.ProviderSignInMethod
@@ -136,6 +148,11 @@ class TemplateRenderer(
         fun isPlaying(): Boolean
         /** A map wants to know where the phone is and may not yet: ask the user. */
         fun needLocation()
+        /** Whether the app says it is guiding the driver somewhere. */
+        fun isNavigating(): Boolean
+        fun stopNavigation()
+        /** The buttons over the map on [page] came, went or moved. */
+        fun mapCoverChanged(page: View)
     }
 
     /** How long the buttons over a place list's map stay: it outlives the screen's redraws. */
@@ -146,6 +163,7 @@ class TemplateRenderer(
     private fun px(v: Int) = (v * dp).toInt()
     private val white = 0xFFFFFFFF.toInt()
     private val text2 = ctx.getColor(R.color.car_text2)
+    private val sectionViews = SectionViews(ctx, { appIcon }) { click -> sendToApp { click.sendClick(callbacks.done()) } }
 
     /** Map-style templates draw the app's own surface behind their cards. */
     fun usesSurface(t: Template) = t is NavigationTemplate || t is MapTemplate || t is MapWithContentTemplate ||
@@ -246,25 +264,9 @@ class TemplateRenderer(
         is SignInTemplate -> signIn(t)
         is SectionedItemTemplate -> sectioned(t)
         is MediaPlaybackTemplate -> mediaPlayback(t)
-        is NavigationTemplate -> navigation(t)
-        is MapWithContentTemplate -> mapOverlay(t.contentTemplate.let { content ->
-            if (content is NavigationTemplate) null else render(content)
-        }, t.actionStrip, t.mapController?.mapActionStrip)
-        is MapTemplate -> mapOverlay(column().apply {
-            header(t.header, null, null, null)?.let { addView(it) }
-            t.pane?.let { addView(paneBody(it, compact = true)) }
-            t.itemList?.let { addView(itemList(it), lp(-1, -2)) }
-        }, t.actionStrip, t.mapController?.mapActionStrip)
+        is NavigationTemplate, is MapWithContentTemplate, is MapTemplate, is PlaceListNavigationTemplate,
+        is RoutePreviewNavigationTemplate -> mapPage(t)
         is PlaceListMapTemplate -> placeList(t)
-        is PlaceListNavigationTemplate -> mapOverlay(column().apply {
-            header(t.header, t.title, t.headerAction, null)?.let { addView(it) }
-            addView(if (t.isLoading) spinner() else scroll(itemList(t.itemList)), lp(-1, 0, 1f))
-        }, t.actionStrip, t.mapActionStrip)
-        is RoutePreviewNavigationTemplate -> mapOverlay(column().apply {
-            header(t.header, t.title, t.headerAction, null)?.let { addView(it) }
-            addView(if (t.isLoading) spinner() else scroll(itemList(t.itemList)), lp(-1, 0, 1f))
-            t.navigateAction?.let { addView(actionButtons(listOf(it), center = false), lp(-1, -2)) }
-        }, t.actionStrip, t.mapActionStrip)
         else -> unsupported(t)
     }
 
@@ -284,6 +286,209 @@ class TemplateRenderer(
         withFabs(lazyList(rows), t.actions)
     }
 
+    /** The parts of a page over the app's own map that stay while one screen follows another. */
+    private class MapPage(
+        val slot: FrameLayout, val card: MorphingCard, val estimate: FrameLayout,
+        val strip: FadingStrip, val mapStrip: FadingStrip,
+    ) {
+        /** What the card holds, as far as a change of it is worth being seen. */
+        var entries: Any? = null
+    }
+
+    /** What a screen over the map puts into the card. */
+    private class CardContent(
+        val view: View?,
+        val entries: Any?,
+        /** The card takes all the room it may, else only as much as it holds needs. */
+        val fill: Boolean = false,
+        /** Held upright, the card lies along the top, not the bottom. */
+        val atTop: Boolean = false,
+        /** In dp, where the card is at the side. */
+        val width: Int = LIST_CARD_WIDTH,
+    )
+
+    private fun mapPage(t: Template): View {
+        val overlay = FrameLayout(ctx)
+        val card = MorphingCard(ctx).apply {
+            background = ctx.getDrawable(R.drawable.bg_place_card)
+            clipToOutline = true
+        }
+        val slot = FrameLayout(ctx).apply { addView(card) }
+        overlay.addView(slot, FrameLayout.LayoutParams(0, 0))
+        val estimate = FrameLayout(ctx)
+        val margin = px(CARD_MARGIN)
+        overlay.addView(estimate,
+            FrameLayout.LayoutParams(if (isPortrait()) -1 else px(NAV_CARD_WIDTH), -2, Gravity.BOTTOM or Gravity.START)
+                .apply { setMargins(margin, 0, if (isPortrait()) margin else 0, margin) })
+        val (strip, side) = addStrips(overlay)
+        val page = MapPage(slot, card, estimate, strip, side)
+        overlay.setTag(R.id.tag_place_page, page)
+        fillMapPage(overlay, page, t)
+        return overlay
+    }
+
+    /**
+     * Brings the page over the map that [view] shows up to date with [t], which may be another
+     * screen: the card changes, and of the buttons only those that differ. False if [view] is no
+     * such page, or can't take [t]: it is then rendered anew.
+     */
+    fun updateMapPage(view: View, t: Template): Boolean {
+        val page = view.getTag(R.id.tag_place_page) as? MapPage ?: return false
+        if (!usesSurface(t)) return false
+        return updateInPlace("the page over the map") { fillMapPage(view as FrameLayout, page, t) }
+    }
+
+    private fun fillMapPage(overlay: FrameLayout, page: MapPage, t: Template) {
+        val content = cardContent(t)
+        val view = content.view
+        showSlot(page.slot, view != null)
+        if (view != null) {
+            placeCard(page, content)
+            view.layoutParams = FrameLayout.LayoutParams(-1, if (content.fill) -1 else -2)
+            // Its floating buttons are the page's: the card may still show what came before.
+            overlay.setTag(R.id.fabs, view.getTag(R.id.fabs))
+            view.setTag(R.id.fabs, null)
+            page.card.show(view, fade = page.entries != null && page.entries != content.entries)
+        } else overlay.setTag(R.id.fabs, null)
+        page.entries = content.entries
+
+        showEstimate(page.estimate, (t as? NavigationTemplate)?.destinationTravelEstimate)
+
+        val (strip, mapStrip) = when (t) {
+            is NavigationTemplate -> t.actionStrip to t.mapActionStrip
+            is MapWithContentTemplate -> t.actionStrip to t.mapController?.mapActionStrip
+            is MapTemplate -> t.actionStrip to t.mapController?.mapActionStrip
+            is PlaceListNavigationTemplate -> t.actionStrip to t.mapActionStrip
+            is RoutePreviewNavigationTemplate -> t.actionStrip to t.mapActionStrip
+            else -> null to null
+        }
+        placeStrip(page.strip, strip)
+        placeStrip(page.mapStrip, mapStrip)
+    }
+
+    /**
+     * Fades the card's place in or out. On its way out it keeps what it holds, and counts as
+     * gone already (it is disabled): the map has its room back.
+     */
+    private fun showSlot(slot: FrameLayout, show: Boolean) {
+        val there = slot.isVisible && slot.isEnabled
+        if (show == there) return
+        slot.animate().cancel()
+        slot.isEnabled = show
+        // A page being drawn for the first time comes in as a whole.
+        if (!slot.isAttachedToWindow) {
+            slot.isVisible = show
+            slot.alpha = 1f
+            return
+        }
+        if (show) {
+            // Back before it was gone: from where it is.
+            if (!slot.isVisible) slot.alpha = 0f
+            slot.isVisible = true
+            slot.animate().alpha(1f).setDuration(CARD_FADE_MS).withLayer().withEndAction(null).start()
+        } else {
+            slot.animate().alpha(0f).setDuration(CARD_FADE_MS).withLayer()
+                .withEndAction { slot.isVisible = false }.start()
+        }
+    }
+
+    /** A card at the start side; held upright, one along the bottom (or top) edge. */
+    private fun placeCard(page: MapPage, content: CardContent) {
+        val upright = isPortrait()
+        val low = upright && !content.atTop
+        val margin = px(CARD_MARGIN)
+        page.slot.layoutParams = FrameLayout.LayoutParams(
+            if (upright) -1 else px(content.width) + margin,
+            if (low) (CarScale.heightPx(ctx) * 0.45f).toInt() + margin else -1,
+            if (low) Gravity.BOTTOM else Gravity.TOP or Gravity.START,
+        )
+        page.slot.setPadding(margin, if (low) 0 else margin, if (upright) margin else 0, margin)
+        page.slot.clipToPadding = false
+        page.card.layoutParams = FrameLayout.LayoutParams(-1, if (content.fill) -1 else -2,
+            if (low) Gravity.BOTTOM else Gravity.TOP)
+    }
+
+    private fun cardContent(t: Template): CardContent = when (t) {
+        is NavigationTemplate -> navigationContent(t)
+        is MapWithContentTemplate -> when (val content = t.contentTemplate) {
+            is NavigationTemplate -> CardContent(null, null)
+            is ListTemplate -> {
+                val lists = content.singleList?.let(::listOf) ?: content.sectionedLists.map { it.itemList }
+                val view = listCard(content.header, content.title, content.headerAction, content.actionStrip,
+                    content.isLoading, content.singleList,
+                    if (content.singleList == null) content.sectionedLists.map { it.header to it.itemList } else emptyList())
+                CardContent(withFabs(view, content.actions),
+                    listEntriesKey((content.header?.title ?: content.title), content.isLoading, lists))
+            }
+            else -> CardContent(render(content), listOf(content.javaClass, titleOf(content)?.toString()), fill = true)
+        }
+        is PlaceListNavigationTemplate -> {
+            val list = if (t.isLoading) null else t.itemList
+            CardContent(listCard(t.header, t.title, t.headerAction, null, t.isLoading, list),
+                listEntriesKey((t.header?.title ?: t.title), t.isLoading, listOfNotNull(list)))
+        }
+        is RoutePreviewNavigationTemplate -> {
+            val list = if (t.isLoading) null else t.itemList
+            val go = t.navigateAction?.let { actionButtons(listOf(it), center = false) }
+            CardContent(listCard(t.header, t.title, t.headerAction, null, t.isLoading, list, footer = go),
+                listEntriesKey((t.header?.title ?: t.title), t.isLoading, listOfNotNull(list)))
+        }
+        is MapTemplate -> {
+            val pane = t.pane
+            val view = column().apply {
+                header(t.header, null, null, null)?.let { addView(it) }
+                pane?.let { addView(paneBody(it, compact = true), lp(-1, 0, 1f)) }
+                t.itemList?.let { addView(itemList(it), lp(-1, -2)) }
+            }
+            CardContent(view, listOf(MapTemplate::class.java, t.header?.title?.toString()), fill = pane != null)
+        }
+        else -> CardContent(null, null)
+    }
+
+    /** Rows whose distances or switches moved are the same entries: those don't fade. */
+    private fun listEntriesKey(title: CarText?, loading: Boolean, lists: List<ItemList>) = listOf(loading,
+        title?.toString(), if (loading) null else lists.map { l -> l.items.map { (it as? Row)?.title?.toString() } })
+
+    /** A list in the card beside a map, with the parts of a place list's card. */
+    private fun listCard(
+        header: Header?, title: CarText?, headerAction: Action?, strip: ActionStrip?, loading: Boolean,
+        single: ItemList?, sections: List<Pair<CarText, ItemList>> = emptyList(), footer: View? = null,
+    ): View = column().apply {
+        val card = PlaceCard(ctx)
+        val ends = (header?.endHeaderActions ?: strip?.actions.orEmpty()).filterNot(::isPlayerAction)
+        addCardHeader(this, card, header?.startHeaderAction ?: headerAction,
+            CarModel.text(ctx, header?.title ?: title), ends.map { actionView(it, toolbar = true) })
+        if (loading) {
+            addView(spinner(), lp(-1, px(PLACE_LOADING_HEIGHT)))
+        } else {
+            val body = single?.let { cardRows(card, it) } ?: column().apply {
+                for ((name, list) in sections) {
+                    addView(sectionHeader(CarModel.text(ctx, name)))
+                    addView(cardRows(card, list), lp(-1, -2))
+                }
+            }
+            // Only as tall as its rows; where they don't fit, they give way and scroll.
+            addView(scroll(body), lp(-1, -2, 1f))
+        }
+        footer?.let { addView(it, lp(-1, -2)) }
+    }
+
+    private fun addCardHeader(
+        into: LinearLayout, card: PlaceCard, action: Action?, title: CharSequence?, ends: List<View> = emptyList(),
+    ) {
+        val start = action?.let {
+            headerActionView(it).also { v ->
+                if (it.type == Action.TYPE_BACK && v is ImageButton) {
+                    v.setPadding(px(11), px(11), px(11), px(11))
+                    BackArrow.shape(v, dragsDown, px(11))
+                }
+            }
+        }
+        if (start == null && title == null && ends.isEmpty()) return
+        into.addView(card.header(start, title, ends), lp(-1, px(PlaceCard.HEADER_HEIGHT)))
+        into.addView(card.divider(), lp(-1, px(1)))
+    }
+
     /** The parts of a place list's page that stay while the app sends new versions of it. */
     private class PlacePage(val card: MorphingCard, val strip: FadingStrip, val coveredLeft: Int, val coveredBottom: Int) {
         var map: PlaceMapView? = null
@@ -297,13 +502,8 @@ class TemplateRenderer(
 
     private fun placeList(t: PlaceListMapTemplate): View {
         val box = MorphingCard(ctx)
-        val overlay = mapOverlay(box, null, null, margin = 12, background = R.drawable.bg_place_card, wrap = true)
-        val strip = FadingStrip(ctx, mapButtons).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        overlay.addView(strip, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END)
-            .apply { setMargins(0, px(16), px(16), 0) })
+        val overlay = placeOverlay(box)
+        val strip = addStrips(overlay).first
         // Held upright the card lies along the bottom, else at the left.
         val upright = isPortrait()
         val page = PlacePage(box, strip, coveredLeft = if (upright) 0 else px(412),
@@ -319,16 +519,20 @@ class TemplateRenderer(
      */
     fun updatePlaceList(view: View, t: PlaceListMapTemplate): Boolean {
         val page = view.getTag(R.id.tag_place_page) as? PlacePage ?: return false
+        return updateInPlace("the place list") { fillPlacePage(view as FrameLayout, page, t) }
+    }
+
+    private fun updateInPlace(what: String, fill: () -> Unit): Boolean {
         val compact = compactHeaders
         val whole = complete
         compactHeaders = true
         // All rows at once: the card needs to know how tall it is going to be.
         complete = true
         return try {
-            fillPlacePage(view as FrameLayout, page, t)
+            fill()
             true
         } catch (e: Exception) {
-            android.util.Log.w("TemplateRenderer", "can't update the place list", e)
+            android.util.Log.w("TemplateRenderer", "can't update $what", e)
             false
         } finally {
             compactHeaders = compact
@@ -390,21 +594,10 @@ class TemplateRenderer(
     private fun placeContent(t: PlaceListMapTemplate, title: CharSequence?): View {
         val card = PlaceCard(ctx)
         return column().apply {
-            val start = t.headerAction?.let { action ->
-                headerActionView(action).also {
-                    if (action.type == Action.TYPE_BACK && it is ImageButton) {
-                        it.setPadding(px(11), px(11), px(11), px(11))
-                        BackArrow.shape(it, dragsDown, px(11))
-                    }
-                }
-            }
-            if (start != null || title != null) {
-                addView(card.header(start, title), lp(-1, px(PlaceCard.HEADER_HEIGHT)))
-                addView(card.divider(), lp(-1, px(1)))
-            }
+            addCardHeader(this, card, t.headerAction, title)
             // Only as tall as its rows; where they don't fit, they give way and scroll.
             if (t.isLoading) addView(spinner(), lp(-1, px(PLACE_LOADING_HEIGHT)))
-            else addView(scroll(placeRows(card, t.itemList)), lp(-1, -2, 1f))
+            else addView(scroll(t.itemList?.let { cardRows(card, it) } ?: card.rows()), lp(-1, -2, 1f))
         }
     }
 
@@ -426,14 +619,15 @@ class TemplateRenderer(
         }
     }
 
-    /** A place list's buttons over the map: apart from each other, as solid as AA's floating ones. */
+    /** Buttons over a map: apart from each other, as solid as AA's floating ones. */
     private fun placeStrip(into: FadingStrip, strip: ActionStrip?) {
-        val actions = strip?.actions.orEmpty()
+        // As Android Auto on a touch screen: the map is dragged, and needs no button to pan.
+        val actions = strip?.actions.orEmpty().filter { it.type != Action.TYPE_PAN }
         val buttons = actions.map { a ->
             val v = actionView(a, toolbar = true, floating = true)
             if (v is ImageButton) {
                 v.background = ctx.getDrawable(R.drawable.bg_place_button)
-                v.setPadding(px(12), px(12), px(12), px(12))
+                v.setPadding(px(13), px(13), px(13), px(13))
                 // A colour of the app's own choosing stays.
                 if (a.icon?.tint == null) v.imageTintList = ColorStateList.valueOf(ctx.getColor(R.color.car_fab_icon))
             } else if (v is MaterialButton) {
@@ -442,10 +636,19 @@ class TemplateRenderer(
                 v.strokeColor = ColorStateList.valueOf(ctx.getColor(R.color.car_place_edge))
                 v.strokeWidth = (1.5f * dp).toInt()
                 v.setTextColor(ctx.getColor(R.color.np_text))
+                v.textSize = STEP_SP
+                v.minWidth = px(92)
+                v.minimumWidth = px(92)
+                v.setPadding(px(22), 0, px(22), 0)
             }
+            v.layoutParams = lp(if (v is MaterialButton) -2 else px(MAP_BUTTON), px(MAP_BUTTON))
             v
         }
-        into.setButtons(buttons, actions.map { listOf(it.type, it.title?.toString(), it.icon?.toString()) })
+        into.setButtons(actions.mapIndexed { i, a ->
+            val looks = listOf(a.type, a.title?.toString(), CarModel.looks(a.icon), a.isEnabled, a.flags,
+                a.backgroundColor?.toString())
+            FadingStrip.Button(buttons[i], looks) { actionClick(a) }
+        })
     }
 
     private fun panelColor(): Int {
@@ -454,23 +657,62 @@ class TemplateRenderer(
         return value.data
     }
 
-    private fun placeRows(card: PlaceCard, list: ItemList?): LinearLayout {
+    private fun cardRows(card: PlaceCard, list: ItemList): LinearLayout {
         val col = card.rows()
-        if (list == null) return col
         val rows = list.items.filterIsInstance<Row>()
         if (rows.isEmpty()) {
             col.addView(emptyText(CarModel.text(ctx, list.noItemsMessage)))
             return col
         }
-        addProgressively(col, rows, FIRST_ROWS) { _, r ->
-            card.row(r, appIcon, r.actions.map { actionView(it, toolbar = true) }).also { v ->
-                r.onClickDelegate?.let { click -> v.setOnClickListener { sendToApp { click.sendClick(callbacks.done()) } } }
-                if (!r.isEnabled) { v.alpha = 0.4f; v.isEnabled = false; v.setOnClickListener(null) }
-                if (!v.hasOnClickListeners()) v.background = null
-            }
-        }
+        addProgressively(col, rows, FIRST_ROWS) { i, r -> cardRow(card, r, list, i) }
         notifyVisible(list, rows.size)
         return col
+    }
+
+    private fun cardRow(card: PlaceCard, r: Row, list: ItemList, index: Int): View {
+        val selectable = list.onSelectedDelegate != null
+        val radio = if (selectable) radioButton(list.selectedIndex == index) else null
+        val toggle = r.toggle?.let(::switch)
+        val trailing = buildList<View> {
+            if (r.numericDecoration != Row.NO_DECORATION) add(countBadge(r.numericDecoration))
+            r.actions.forEach { add(actionView(it, toolbar = true)) }
+            r.endImage?.let { image ->
+                add(ImageView(ctx).apply { CarModel.icon(this, image, appIcon); layoutParams = lp(px(32), px(32)) })
+            }
+            toggle?.let { add(it) }
+        }
+        val v = card.row(r, appIcon, trailing, leading = radio)
+        val click = r.onClickDelegate
+        when {
+            selectable -> v.setOnClickListener { sendToApp { list.onSelectedDelegate!!.sendSelected(index, callbacks.done()) } }
+            click != null -> v.setOnClickListener { sendToApp { click.sendClick(callbacks.done()) } }
+            toggle != null -> v.setOnClickListener { toggle.toggle() }
+        }
+        if (!r.isEnabled) { v.alpha = 0.4f; v.isEnabled = false; v.setOnClickListener(null) }
+        if (!v.hasOnClickListeners()) v.background = null
+        return v
+    }
+
+    private fun radioButton(checked: Boolean) = RadioButton(ctx).apply {
+        isChecked = checked
+        isClickable = false
+        buttonTintList = ColorStateList.valueOf(ctx.getColor(R.color.car_accent))
+    }
+
+    private fun switch(toggle: Toggle) = SwitchCompat(ctx).apply {
+        isChecked = toggle.isChecked
+        isEnabled = toggle.isEnabled
+        setOnCheckedChangeListener { _, checked ->
+            sendToApp { toggle.onCheckedChangeDelegate.sendCheckedChange(checked, callbacks.done()) }
+        }
+    }
+
+    private fun countBadge(count: Int) = textView(count.toString(), 14f, 0xFF202124.toInt()).apply {
+        background = ctx.getDrawable(R.drawable.bg_badge_count)
+        gravity = Gravity.CENTER
+        minWidth = px(28)
+        setPadding(px(8), px(2), px(8), px(2))
+        layoutParams = lp(-2, -2)
     }
 
     private fun grid(t: GridTemplate): View = page(header(t.header, t.title, t.headerAction, t.actionStrip)) {
@@ -485,17 +727,13 @@ class TemplateRenderer(
     }
 
     private fun pane(t: PaneTemplate): View = page(header(t.header, t.title, t.headerAction, t.actionStrip)) {
-        paneBody(t.pane, compact = false)
+        // As the content of a card over a map, it has only that card's room.
+        paneBody(t.pane, compact = compactHeaders)
     }
 
     private fun paneBody(p: Pane, compact: Boolean): View {
         if (p.isLoading) return spinner()
-        if (compact) return column().apply {
-            val rows = column().apply { setPadding(px(16), 0, px(16), px(8)) }
-            p.rows.forEach { rows.addView(row(it, null, -1)) }
-            addView(scroll(rows), lp(-1, 0, 1f))
-            if (p.actions.isNotEmpty()) addView(actionButtons(p.actions, center = false), lp(-1, -2))
-        }
+        if (compact) return cardPane(p)
         // Full-width pane (measured on AA 18): large rows, the image top end, wide buttons below.
         val portrait = isPortrait()
         val rows = column().apply { setPadding(px(18), 0, px(16), px(8)) }
@@ -528,6 +766,24 @@ class TemplateRenderer(
         }
     }
 
+    /** A pane in a card over a map: the picture, then the rows, scrolling above the buttons. */
+    private fun cardPane(p: Pane): View {
+        val entries = column().apply { setPadding(px(16), 0, px(16), px(8)) }
+        p.image?.let { image ->
+            // A set height: the picture arrives later and mustn't move the rows then.
+            val height = if (isPortrait()) CARD_PANE_IMAGE_UPRIGHT else CARD_PANE_IMAGE
+            entries.addView(ImageView(ctx).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                CarModel.icon(this, image, appIcon)
+            }, lp(-1, px(height)).apply { bottomMargin = px(8) })
+        }
+        p.rows.forEach { entries.addView(row(it, null, -1)) }
+        return column().apply {
+            addView(scroll(entries), lp(-1, 0, 1f))
+            if (p.actions.isNotEmpty()) addView(paneButtons(p.actions, inCard = true), lp(-1, -2))
+        }
+    }
+
     /**
      * A row of a full-width pane, as Android Auto 18 has it: a small picture whose top is the title's,
      * and, where the pane is [open] to its end, texts that wrap well before it.
@@ -557,12 +813,15 @@ class TemplateRenderer(
         return v
     }
 
-    /** Pane actions: centred, each half the width; a single one spans the width in portrait. */
-    private fun paneButtons(actions: List<Action>) = LinearLayout(ctx).apply {
+    /**
+     * Pane actions: centred, each half the width; a single one spans the width in portrait, as
+     * it does [inCard], where they are smaller too.
+     */
+    private fun paneButtons(actions: List<Action>, inCard: Boolean = false) = LinearLayout(ctx).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER
         setPadding(px(16), 0, px(16), px(16))
-        val fill = actions.size > 1 || isPortrait()
+        val fill = inCard || actions.size > 1 || isPortrait()
         if (!fill) weightSum = 2f
         actions.forEachIndexed { i, a ->
             val v = actionView(a, toolbar = false, iconSize = PANE_BUTTON_ICON)
@@ -570,9 +829,10 @@ class TemplateRenderer(
                 // The icon in the label's colour, unless the app gave it one of its own.
                 v.iconTint = a.icon?.tint?.let { ColorStateList.valueOf(CarModel.color(it)) } ?: v.textColors
                 v.iconPadding = px(PANE_BUTTON_ICON_GAP)
-                v.minimumHeight = px(64)
+                v.minimumHeight = px(if (inCard) 56 else 64)
                 v.maxLines = 1
-                v.textSize = if (isPortrait() && actions.size > 1) 18f else 25f
+                v.ellipsize = android.text.TextUtils.TruncateAt.END
+                v.textSize = if (inCard || isPortrait() && actions.size > 1) 18f else 25f
                 v.setPadding(px(16), 0, px(16), 0)
                 v.iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
             }
@@ -783,7 +1043,7 @@ class TemplateRenderer(
         if (!bottom) return Bars(listOf(bar), emptyList())
         // The tab bar has no room for the app's icon, which is the way to the switcher.
         val start = runCatching { t.headerAction }.getOrNull() ?: Action.APP_ICON
-        val banner = if (start.type != Action.TYPE_APP_ICON || !CarRail.Settings.appSwitcher(ctx)) null
+        val banner = if (start.type != Action.TYPE_APP_ICON || !CarRail.Settings.switcherHere(ctx)) null
         else toolbar().apply {
             layoutParams = lp(-1, res.getDimensionPixelSize(R.dimen.np_bar_height))
             setPaddingRelative(res.getDimensionPixelSize(R.dimen.app_bar_start), 0, res.getDimensionPixelSize(R.dimen.app_bar_end), 0)
@@ -934,15 +1194,24 @@ class TemplateRenderer(
         }
     }
 
-    /** Sections of rows or grid items whose contents the app streams in on request. */
+    /** Sections (of rows, grid items, banners, chips…) whose contents the app streams in on request. */
     private fun sectioned(t: SectionedItemTemplate): View = page(header(t.header, null, null, null)) {
         if (t.isLoading) return@page spinner()
         val rows = LazyRows()
         for (section in t.sections) {
-            CarModel.text(ctx, section.title)?.let { title -> rows.add(listOf(entry { sectionHeader(title) })) }
+            addSectionHeader(section, rows)
             loadSection(section, rows)
         }
         withFabs(lazyList(rows), t.actions)
+    }
+
+    /** Car API 9's header takes the place of a section's plain title. */
+    @androidx.annotation.OptIn(ExperimentalCarApi::class)
+    private fun addSectionHeader(section: Section<*>, rows: LazyRows) {
+        // Apps of an older level don't send the field.
+        val rich = runCatching { section.sectionHeader }.getOrNull()
+        if (rich != null) rows.add(listOf(entry { sectionViews.header(rich) }))
+        else CarModel.text(ctx, section.title)?.let { title -> rows.add(listOf(entry { sectionHeader(title) })) }
     }
 
     private fun loadSection(section: Section<*>, rows: LazyRows) {
@@ -1003,7 +1272,25 @@ class TemplateRenderer(
         }
     }
 
+    @androidx.annotation.OptIn(ExperimentalCarApi::class)
     private fun sectionEntries(section: Section<*>, items: List<*>): List<() -> View> {
+        when (section) {
+            is BannerSection -> return items.filterIsInstance<Banner>().map { b ->
+                entry { column().apply { setPadding(0, px(6), 0, px(6)); addView(banner(b), lp(-1, -2)) } }
+            }
+            is ChipSection -> {
+                val chips = items.filterIsInstance<Chip>()
+                val style = section.style
+                return listOf(entry { sectionViews.chips(chips, style) })
+            }
+            is CondensedSection -> return condensedEntries(section, items.filterIsInstance<CondensedItem>())
+            is SpotlightSection -> {
+                val shown = items.filterIsInstance<CondensedItem>()
+                val image = section.image
+                val truncate = section.incompleteLastColumnStrategy == SpotlightSection.INCOMPLETE_LAST_COLUMN_TRUNCATE
+                return listOf(entry { sectionViews.spotlight(image, shown, listWidthDp(), truncate) })
+            }
+        }
         if (section is GridSection) return gridEntries(items.filterIsInstance<GridItem>(), gridCell(section.itemSize),
             section.itemImageShape == GridSection.ITEM_IMAGE_SHAPE_CIRCLE)
         val selectable = (section as? RowSection)?.isSelectionGroup == true
@@ -1018,6 +1305,18 @@ class TemplateRenderer(
                 }
             }
         }
+    }
+
+    /** Condensed items, as many beside each other as there is room for. */
+    @androidx.annotation.OptIn(ExperimentalCarApi::class)
+    private fun condensedEntries(section: CondensedSection, items: List<CondensedItem>): List<() -> View> {
+        val columns = max(1, (listWidthDp() / SectionViews.CELL_DP).toInt())
+        // A last line that isn't full is left out if the app wants that, unless it is the only one.
+        val extra = items.size % columns
+        val shown = if (section.incompleteLastRowStrategy == CondensedSection.INCOMPLETE_LAST_ROW_TRUNCATE &&
+            items.size > columns
+        ) items.dropLast(extra) else items
+        return shown.chunked(columns).map { line -> entry { sectionViews.condensedRow(line, columns) } }
     }
 
     /** What builds an entry of a list, later, the way this screen is being drawn. */
@@ -1118,8 +1417,15 @@ class TemplateRenderer(
                 layoutParams = lp(px(48), px(48))
             }
         }
+        val look = runCatching { b.style }.getOrNull()
         val card = column().apply {
             background = ctx.getDrawable(R.drawable.bg_card_panel)
+            if (look != null) background = android.graphics.drawable.GradientDrawable().apply {
+                val usual = ctx.getColor(R.color.car_surface)
+                setColor(if (look.background == androidx.car.app.model.Background.TRANSPARENT) 0
+                    else CarModel.color(look.background?.color, usual))
+                cornerRadius = SectionViews.cornerRadius(look.shape, 24) * dp
+            }
             setPadding(px(16), px(10), px(12), px(10))
         }
         val line = LinearLayout(ctx).apply {
@@ -1149,92 +1455,191 @@ class TemplateRenderer(
         return Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
     }
 
-    private fun navigation(t: NavigationTemplate): View {
+    private fun navigationContent(t: NavigationTemplate): CardContent {
+        val info = t.navigationInfo ?: return CardContent(null, null)
+        val color = navigationColor(t.backgroundColor)
         val card = column().apply {
-            background = ctx.getDrawable(R.drawable.bg_card_panel)
-            setPadding(px(20), px(16), px(20), px(16))
-            when (val info = t.navigationInfo) {
-                is RoutingInfo -> if (info.isLoading) addView(spinner()) else {
-                    val step = info.currentStep
-                    val top = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-                    top.addView(ImageView(ctx).apply {
-                        val icon = step?.maneuver?.icon
-                        if (icon != null) CarModel.icon(this, icon, appIcon) else setImageResource(R.drawable.ic_turn)
-                    }, lp(px(56), px(56)))
-                    top.addView(textView(CarModel.distance(info.currentDistance), 30f, white).apply { typeface = Typeface.DEFAULT_BOLD },
-                        lp(-2, -2).apply { marginStart = px(16) })
-                    addView(top)
-                    (CarModel.text(ctx, step?.cue) ?: CarModel.text(ctx, step?.road))?.let {
-                        addView(textView(it, 20f, white).apply { maxLines = 2 }, lp(-1, -2).apply { topMargin = px(8) })
-                    }
-                    info.nextStep?.let { next ->
-                        addView(textView(ctx.getString(R.string.cal_then, CarModel.text(ctx, next.cue) ?: ""), 15f, text2), lp(-1, -2).apply { topMargin = px(6) })
-                    }
+            setBackgroundColor(color)
+            foreground = ctx.getDrawable(R.drawable.bg_card_edge)
+            when (info) {
+                is RoutingInfo -> if (info.isLoading) addView(spinner(), lp(-1, px(PLACE_LOADING_HEIGHT))) else {
+                    addView(currentStep(info), lp(-1, -2))
+                    info.nextStep?.let { addView(nextStep(it, color), lp(-1, -2)) }
                 }
-                is MessageInfo -> {
+                is MessageInfo -> addView(column().apply {
+                    setPadding(px(15), px(16), px(15), px(16))
                     info.image?.let { addView(ImageView(ctx).apply { CarModel.icon(this, it, appIcon) }, lp(px(48), px(48))) }
-                    addView(textView(CarModel.text(ctx, info.title), 22f, white))
-                    CarModel.text(ctx, info.text)?.let { addView(textView(it, 16f, text2)) }
-                }
+                    addView(textView(CarModel.text(ctx, info.title), 24f, white))
+                    CarModel.text(ctx, info.text)?.let { addView(textView(it, 18f, white)) }
+                }, lp(-1, -2))
             }
         }
-        val overlay = FrameLayout(ctx)
-        if (t.navigationInfo != null) overlay.addView(card, FrameLayout.LayoutParams(px(360), -2, Gravity.TOP or Gravity.START).apply { setMargins(px(16), px(16), 0, 0) })
-        t.destinationTravelEstimate?.let { overlay.addView(estimate(it), FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { setMargins(px(16), 0, 0, px(16)) }) }
-        addStrips(overlay, t.actionStrip, t.mapActionStrip)
-        return overlay
+        // Directions change by the second: only another kind of them is worth a fade.
+        return CardContent(card, info.javaClass, atTop = true, width = NAV_CARD_WIDTH)
     }
 
-    private fun estimate(e: TravelEstimate) = LinearLayout(ctx).apply {
+    /**
+     * The direction card's colour: the app's own, in its shade for the dark, else Android Auto
+     * 18's blue. It is content, and stays as it is with the black panels.
+     */
+    private fun navigationColor(c: CarColor?): Int = when (c?.type) {
+        CarColor.TYPE_CUSTOM -> c.colorDark
+        CarColor.TYPE_RED -> 0xFF8C1D18.toInt()
+        CarColor.TYPE_GREEN -> 0xFF0D652D.toInt()
+        CarColor.TYPE_YELLOW -> 0xFF7A4F01.toInt()
+        else -> NAV_BLUE
+    }
+
+    /** The turn to take: its sign and how far it is, with where it leads below. */
+    private fun currentStep(info: RoutingInfo) = column().apply {
+        setPadding(px(14), px(10), px(14), px(11))
+        val step = info.currentStep
+        val line = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        line.addView(maneuver(step), lp(px(42), px(42)).apply { marginStart = px(3) })
+        line.addView(textView(CarModel.distance(info.currentDistance), 32f, white).apply { includeFontPadding = false },
+            lp(-2, -2).apply { marginStart = px(8) })
+        addView(line, lp(-1, -2))
+        (CarModel.text(ctx, step?.cue) ?: CarModel.text(ctx, step?.road))?.let {
+            addView(stepText(it, maxLines = 2), lp(-1, -2))
+        }
+    }
+
+    /** The turn after it, on a darker strip. */
+    private fun nextStep(step: Step, card: Int) = LinearLayout(ctx).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        background = ctx.getDrawable(R.drawable.bg_card_panel)
-        setPadding(px(20), px(12), px(20), px(12))
-        addView(textView(CarModel.time(ctx, e.arrivalTimeAtDestination), 22f, white).apply { typeface = Typeface.DEFAULT_BOLD })
-        if (e.remainingTimeSeconds >= 0) {
-            addView(textView(CarModel.duration(e.remainingTimeSeconds), 18f, CarModel.color(e.remainingTimeColor, 0xFF81C995.toInt())), lp(-2, -2).apply { marginStart = px(16) })
+        minimumHeight = px(50)
+        setBackgroundColor(ColorUtils.blendARGB(card, 0xFF000000.toInt(), NEXT_STEP_SHADE))
+        setPadding(px(16), px(6), px(14), px(6))
+        addView(maneuver(step), lp(px(34), px(34)))
+        CarModel.text(ctx, step.cue ?: step.road)?.let {
+            addView(stepText(it, maxLines = 1), lp(0, -2, 1f).apply { marginStart = px(5) })
         }
-        addView(textView(CarModel.distance(e.remainingDistance), 18f, CarModel.color(e.remainingDistanceColor, text2)), lp(-2, -2).apply { marginStart = px(16) })
     }
 
-    /** A content card on the left over the map, with strips at the right like Android Auto. */
-    private fun mapOverlay(
-        content: View?, strip: ActionStrip?, mapStrip: ActionStrip?,
-        margin: Int = 16, background: Int = R.drawable.bg_card_panel,
-        /** The card is only as tall as what it holds, at most as tall as it would be else. */
-        wrap: Boolean = false,
-    ): FrameLayout {
-        val overlay = FrameLayout(ctx)
-        if (content != null) {
-            content.background = ctx.getDrawable(background)
-            content.clipToOutline = true
-            // Landscape: a card on the left; portrait: a card along the bottom half.
-            val portrait = ctx.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
-            val place = if (portrait)
-                FrameLayout.LayoutParams(-1, (CarScale.heightPx(ctx) * 0.45f).toInt(), Gravity.BOTTOM).apply { setMargins(px(margin), 0, px(margin), px(margin)) }
-            else FrameLayout.LayoutParams(px(400), if (wrap) -2 else -1, Gravity.START or Gravity.TOP).apply { setMargins(px(margin), px(margin), 0, px(margin)) }
-            // Upright, a card that wraps rests on the bottom of the room it may take.
-            overlay.addView(if (wrap && portrait) FrameLayout(ctx).apply {
-                addView(content, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
-            } else content, place)
+    private fun maneuver(step: Step?) = ImageView(ctx).apply {
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        val icon = step?.maneuver?.icon
+        if (icon != null) CarModel.icon(this, icon, appIcon) else setImageResource(R.drawable.ic_turn)
+    }
+
+    /** A direction's text, which may carry pictures of road signs. */
+    private fun stepText(value: CharSequence, maxLines: Int) = textView(value, STEP_SP, white).also { view ->
+        view.maxLines = maxLines
+        view.ellipsize = android.text.TextUtils.TruncateAt.END
+        CarModel.whenIconsArrive(value) { if (view.text.toString() == value.toString()) view.text = value }
+    }
+
+    /**
+     * The arrival card. It stays as it is while its figures change: drawn anew each second, its
+     * button would lose taps.
+     */
+    private class EstimateCard(val view: LinearLayout, val stop: View, val time: TextView, val rest: TextView)
+
+    private fun showEstimate(into: FrameLayout, e: TravelEstimate?) {
+        if (e == null) {
+            into.removeAllViews()
+            into.tag = null
+            return
         }
-        addStrips(overlay, strip, mapStrip)
+        val card = into.tag as? EstimateCard ?: estimateCard().also {
+            into.tag = it
+            into.addView(it.view, FrameLayout.LayoutParams(-1, -2))
+        }
+        val arrival = CarModel.time(ctx, e.arrivalTimeAtDestination)
+        val distance = CarModel.distance(e.remainingDistance)
+        val known = e.remainingTimeSeconds >= 0
+        card.time.text = if (known) CarModel.duration(e.remainingTimeSeconds) else arrival
+        card.time.setTextColor(CarModel.color(e.remainingTimeColor, white))
+        card.rest.text = SpannableStringBuilder().apply {
+            if (known) append(arrival).append(" \u2022 ")
+            val start = length
+            append(distance)
+            setSpan(ForegroundColorSpan(CarModel.color(e.remainingDistanceColor, text2)), start, length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        val navigating = callbacks.isNavigating()
+        card.stop.isVisible = navigating
+        (card.time.parent as View).let { texts ->
+            (texts.layoutParams as LinearLayout.LayoutParams).marginStart = px(if (navigating) 16 else 6)
+            texts.requestLayout()
+        }
+    }
+
+    private fun estimateCard(): EstimateCard {
+        val stop = ImageButton(ctx).apply {
+            background = ctx.getDrawable(R.drawable.bg_estimate_stop)
+            setImageResource(R.drawable.ic_close)
+            imageTintList = ColorStateList.valueOf(ctx.getColor(R.color.car_fab_icon))
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(px(16), px(16), px(16), px(16))
+            contentDescription = ctx.getString(R.string.cal_stop_navigation)
+            setOnClickListener { callbacks.stopNavigation() }
+        }
+        val time = textView("", STEP_SP, white).apply { typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }
+        val rest = textView("", STEP_SP, white).apply { maxLines = 1 }
+        val view = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = px(77)
+            background = ctx.getDrawable(R.drawable.bg_place_card)
+            setPadding(px(13), px(8), px(13), px(8))
+            addView(stop, lp(px(58), px(58)))
+            addView(column().apply {
+                addView(time)
+                addView(rest)
+            }, lp(0, -2, 1f))
+        }
+        return EstimateCard(view, stop, time, rest)
+    }
+
+    /**
+     * A place list's page: [content] in a card at the start side over our map, only as tall as
+     * what it holds.
+     */
+    private fun placeOverlay(content: View): FrameLayout {
+        val overlay = FrameLayout(ctx)
+        content.background = ctx.getDrawable(R.drawable.bg_place_card)
+        content.clipToOutline = true
+        // Landscape: a card on the left; portrait: a card along the bottom half.
+        val portrait = isPortrait()
+        val margin = px(CARD_MARGIN)
+        val place = if (portrait)
+            FrameLayout.LayoutParams(-1, (CarScale.heightPx(ctx) * 0.45f).toInt(), Gravity.BOTTOM).apply { setMargins(margin, 0, margin, margin) }
+        else FrameLayout.LayoutParams(px(400), -2, Gravity.START or Gravity.TOP).apply { setMargins(margin, margin, 0, margin) }
+        // Upright, the card rests on the bottom of the room it may take.
+        overlay.addView(if (portrait) FrameLayout(ctx).apply {
+            addView(content, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        } else content, place)
         return overlay
     }
 
-    private fun addStrips(overlay: FrameLayout, strip: ActionStrip?, mapStrip: ActionStrip?) {
-        strip?.let {
-            overlay.addView(LinearLayout(ctx).apply {
-                orientation = LinearLayout.HORIZONTAL
-                it.actions.forEach { a -> addView(actionView(a, toolbar = true, floating = true)) }
-            }, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, px(16), px(16), 0) })
+    /**
+     * The places for the buttons over a map: one along the top, one down the end side. Both fade
+     * away when the screen is left alone.
+     */
+    private fun addStrips(overlay: FrameLayout): Pair<FadingStrip, FadingStrip> {
+        val top = FadingStrip(ctx, mapButtons).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        mapStrip?.let {
-            overlay.addView(LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL
-                it.actions.forEach { a -> addView(actionView(a, toolbar = true, floating = true), lp(-2, -2).apply { topMargin = px(8) }) }
-            }, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL or Gravity.END).apply { marginEnd = px(16) })
+        overlay.addView(top, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END)
+            .apply { setMargins(0, px(MAP_BUTTON_EDGE), px(MAP_BUTTON_EDGE), 0) })
+        val side = FadingStrip(ctx, mapButtons).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
         }
+        // Held low, which leaves the top buttons their room.
+        overlay.addView(side, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END)
+            .apply { setMargins(0, 0, px(MAP_BUTTON_EDGE), px(MAP_BUTTON_EDGE)) })
+        // The map is told which part of it the buttons leave free, as they come and go.
+        for (strip in listOf(top, side)) {
+            strip.onCoverChanged = { callbacks.mapCoverChanged(overlay) }
+            strip.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+                if (l != ol || t != ot || r != or || b != ob) callbacks.mapCoverChanged(overlay)
+            }
+        }
+        return top to side
     }
 
     private fun unsupported(t: Template): View = centeredText(ctx.getString(R.string.cal_unsupported, t.javaClass.simpleName))
@@ -1277,11 +1682,7 @@ class TemplateRenderer(
         }
         val selectable = list?.onSelectedDelegate != null
         if (selectable || radio != null) {
-            v.addView(RadioButton(ctx).apply {
-                isChecked = radio ?: (list!!.selectedIndex == index)
-                isClickable = false
-                buttonTintList = ColorStateList.valueOf(ctx.getColor(R.color.car_accent))
-            }, lp(-2, -2).apply { marginEnd = px(8) })
+            v.addView(radioButton(radio ?: (list!!.selectedIndex == index)), lp(-2, -2).apply { marginEnd = px(8) })
         }
         r.image?.let { image ->
             val size = when {
@@ -1314,23 +1715,12 @@ class TemplateRenderer(
         }
         v.addView(texts, lp(0, -2, 1f))
         if (r.numericDecoration != Row.NO_DECORATION) {
-            v.addView(textView(r.numericDecoration.toString(), 14f, 0xFF202124.toInt()).apply {
-                background = ctx.getDrawable(R.drawable.bg_badge_count)
-                gravity = Gravity.CENTER
-                minWidth = px(28)
-                setPadding(px(8), px(2), px(8), px(2))
-            }, lp(-2, -2).apply { marginStart = px(12) })
+            v.addView(countBadge(r.numericDecoration), lp(-2, -2).apply { marginStart = px(12) })
         }
         r.actions.forEach { v.addView(actionView(it, toolbar = true), lp(-2, -2).apply { marginStart = px(4) }) }
         r.endImage?.let { v.addView(ImageView(ctx).apply { CarModel.icon(this, it, appIcon) }, lp(px(32), px(32)).apply { marginStart = px(12) }) }
         r.toggle?.let { toggle ->
-            v.addView(SwitchCompat(ctx).apply {
-                isChecked = toggle.isChecked
-                isEnabled = toggle.isEnabled
-                setOnCheckedChangeListener { _, checked ->
-                    sendToApp { toggle.onCheckedChangeDelegate.sendCheckedChange(checked, callbacks.done()) }
-                }
-            }, lp(-2, -2).apply { marginStart = px(12) })
+            v.addView(switch(toggle), lp(-2, -2).apply { marginStart = px(12) })
             if (r.onClickDelegate == null) v.setOnClickListener { (v.getChildAt(v.childCount - 1) as SwitchCompat).toggle() }
         }
         if (r.isBrowsable) {
@@ -1390,9 +1780,12 @@ class TemplateRenderer(
     private fun gridEntries(items: List<GridItem>, minCell: Int, circle: Boolean) =
         gridRows(items, minCell) { gridItem(it, circle) }
 
+    /** The width a full-width list has for its entries, in dp. */
+    private fun listWidthDp() = (CarScale.widthPx(ctx) - railWidth()) / dp - 32
+
     /** Rows of as many cells at least [minCell] dp wide as fit, two at the least. */
     private fun gridRows(items: List<GridItem>, minCell: Int, cell: (GridItem) -> View): List<() -> View> {
-        val availDp = (CarScale.widthPx(ctx) - railWidth()) / dp - 32
+        val availDp = listWidthDp()
         val cols = max(2, (availDp / minCell).toInt())
         return items.chunked(cols).map { rowItems ->
             entry {
@@ -1843,6 +2236,19 @@ class TemplateRenderer(
         private const val LOADING_TAG = "car_loading"
         private const val FIRST_ROWS = 8
         private const val PLACE_LOADING_HEIGHT = 300
+        /** Between a card over a map and the edges. */
+        private const val CARD_MARGIN = 12
+        private const val LIST_CARD_WIDTH = 400
+        /** Android Auto 18's direction and arrival cards. */
+        private const val NAV_CARD_WIDTH = 288
+        private val NAV_BLUE = 0xFF1553A8.toInt()
+        private const val NEXT_STEP_SHADE = 0.34f
+        private const val STEP_SP = 21f
+        /** The buttons over a map: their size, and how far they keep from the edges. */
+        private const val MAP_BUTTON = 56
+        private const val MAP_BUTTON_EDGE = 12
+        /** As long as the buttons over a map take to fade. */
+        private const val CARD_FADE_MS = 300L
         /** The thin scrollbar's distance from the edge. */
         private const val BAR_INSET = 8
         private const val PANE_BAR_INSET = 25
@@ -1854,6 +2260,9 @@ class TemplateRenderer(
         private const val TILE_CELL = 190
         private const val TILE_CELL_PORTRAIT = 150
         private const val PANE_ICON = 37
+        /** The height of a pane's picture in a card over a map. Not measured on AA. */
+        private const val CARD_PANE_IMAGE = 160
+        private const val CARD_PANE_IMAGE_UPRIGHT = 120
         /** Between a pane row's picture and its texts. */
         private const val PANE_ICON_GAP = 24
         /** Added to the padding at the end, to leave some 76 dp free of text. */

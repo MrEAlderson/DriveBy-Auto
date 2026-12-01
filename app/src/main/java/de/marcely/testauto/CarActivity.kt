@@ -438,8 +438,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         // Steering-wheel / hardware media keys go straight to the media app's session.
         val c = if (::conn.isInitialized) conn.controller else null
-        @Suppress("NewApi")
-        if (c != null && KeyEvent.isMediaSessionKey(keyCode) && event != null) {
+        if (c != null && MediaKeys.isSessionKey(keyCode) && event != null) {
             return c.dispatchMediaButtonEvent(event)
         }
         return super.onKeyDown(keyCode, event)
@@ -1243,7 +1242,6 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         btnBack.isVisible = deep
         // Every one of those can be dragged down to leave (dragKind).
         BackArrow.shape(btnBack, dragsDown = deep, padding = (11 * resources.displayMetrics.density).toInt())
-        BackArrow.handle(browsePage, deep)
         btnApp.isVisible = !deep
         if (tabsAtBottom) {
             // A bottom bar stays put on deeper pages (a tap returns to that tab's root), like
@@ -1267,7 +1265,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
             else -> stack.lastOrNull()?.title ?: if (showTitle) app.label else ""
         }
         // The app's name opens the switcher, like its icon.
-        if (!deep && showTitle && headerTitle.isVisible && CarRail.Settings.appSwitcher(this)) {
+        if (!deep && showTitle && headerTitle.isVisible && CarRail.Settings.switcherHere(this)) {
             headerTitle.setOnClickListener { rail.showLauncher(mediaOnly = true) }
         } else {
             headerTitle.setOnClickListener(null)

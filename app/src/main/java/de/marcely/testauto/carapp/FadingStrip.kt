@@ -11,8 +11,9 @@ import android.widget.LinearLayout
 
 /**
  * Buttons over a map which, as in Android Auto, fade away after a while without a touch and come
- * back with the next one. Gone, they can't be pressed. Where a screen brings other buttons, or
- * none, the old ones fade out and the new ones in, the same way.
+ * back with the next one. Gone, they can't be pressed. Where a screen brings other buttons, only
+ * the places whose button differs change: one dissolves into the other, and a place gained or
+ * lost fades in or out. The strip is held at its end, so places count from there.
  *
  * A touch on something that may open another screen first waits for what comes: faded buttons that
  * screen doesn't have must not flash up on the way.
@@ -25,59 +26,112 @@ class FadingStrip(context: Context, private val timer: Timer) : LinearLayout(con
         var until = 0L
     }
 
-    /** What the buttons are, to tell other ones from the same ones drawn anew. */
-    private var shown: List<Any?> = emptyList()
-    /** The buttons to come while those there fade out. */
-    private var next: List<View>? = null
+    /** Called when the strip starts or stops covering what lies under it. */
+    var onCoverChanged: (() -> Unit)? = null
+    /** Whether it has buttons, seen or faded away. */
+    val hasButtons get() = shown.isNotEmpty()
+    /** Whether its buttons are on screen. */
+    val covers get() = hasButtons && visibility == View.VISIBLE
 
-    private val fade = Runnable { fadeOut { visibility = View.INVISIBLE } }
+    /** A button to show: its [view], what it [looks] like, and what a tap on it does. */
+    class Button(val view: View, val looks: Any, val onClick: () -> Unit)
+
+    /** What is on screen. */
+    private var shown: List<Button> = emptyList()
+    /** What the latest screen asked for, to tell whether another one asks for something else. */
+    private var asked: List<Any> = emptyList()
+    /** Buttons on their way out, drawn over the strip's parent where they were. */
+    private val leaving = ArrayList<View>()
+
+    private val fade = Runnable {
+        fadeOut {
+            visibility = View.INVISIBLE
+            onCoverChanged?.invoke()
+        }
+    }
     /** Brings the buttons in once it is clear that the touch brought no other screen. */
     private val late = Runnable { reveal() }
 
     // Faded as a whole it would be drawn aside first, which some graphics drivers flash on.
     override fun hasOverlappingRendering() = false
 
-    // Buttons on their way out take no more taps.
-    override fun onInterceptTouchEvent(event: MotionEvent) = next != null
-
-    /** Shows [buttons], which [kinds] describes. */
-    fun setButtons(buttons: List<View>, kinds: List<Any?>) {
-        val same = kinds == shown
-        shown = kinds
+    /** Shows [buttons]. One that looks like the one in its place stays, and does what the new one does. */
+    fun setButtons(buttons: List<Button>) {
+        val looks = buttons.map { it.looks }
+        val same = looks == asked
+        asked = looks
         // Here is what the touch led to: these come in the usual way, none where it has none.
         if (!same) removeCallbacks(late)
-        when {
-            next != null -> next = buttons
-            same -> place(buttons)
-            !isAttachedToWindow -> place(buttons)
-            childCount == 0 -> {
-                place(buttons)
-                fadeIn()
+        val coming = buttons.mapIndexed { i, wanted ->
+            val old = shown.getOrNull(shown.size - buttons.size + i)?.takeIf { it.looks == wanted.looks }
+            if (old == null) wanted else {
+                if (old.view.hasOnClickListeners()) old.view.setOnClickListener { wanted.onClick() }
+                Button(old.view, wanted.looks, wanted.onClick)
             }
-            else -> {
-                next = buttons
-                removeCallbacks(fade)
-                // Faded away already: nothing to see leave.
-                if (visibility != View.VISIBLE) exchange() else fadeOut(::exchange)
+        }
+        // Faded away as a whole, there is nothing to see change: it comes back as one.
+        val seen = isAttachedToWindow && visibility == View.VISIBLE
+        arrange(coming, animate = seen)
+        if (!same) onCoverChanged?.invoke()
+        if (!seen && !same && isAttachedToWindow && timer.until > SystemClock.uptimeMillis()) fadeIn()
+    }
+
+    private fun arrange(buttons: List<Button>, animate: Boolean) {
+        val before = shown.map { it.view }
+        shown = buttons
+        val views = buttons.map { it.view }
+        if (views == before) return
+        val over = (parent as? ViewGroup)?.overlay
+        before.forEachIndexed { i, view ->
+            if (view in views) return@forEachIndexed
+            if (!animate || over == null) {
+                removeView(view)
+                return@forEachIndexed
             }
+            // Drawn above its successor, which is there in full: fading, it turns into that
+            // one without the map showing through between them.
+            view.alpha *= alpha
+            leaving += view
+            // Stays where it is on screen.
+            over.add(view)
+            view.animate().alpha(0f).setDuration(FADE_MS).withEndAction {
+                leaving -= view
+                over.remove(view)
+            }.start()
+        }
+        val gap = (GAP_DP * resources.displayMetrics.density).toInt()
+        views.forEachIndexed { i, view ->
+            if (view.parent !== this) {
+                addView(view, i)
+                // A place there was no button in: this one fades in.
+                if (animate && views.size - i > before.size) {
+                    view.alpha = 0f
+                    view.animate().alpha(restingAlpha(view)).setDuration(FADE_MS).start()
+                }
+            } else if (indexOfChild(view) != i) {
+                removeView(view)
+                addView(view, i)
+            }
+            val params = view.layoutParams as LayoutParams
+            val lead = if (i == 0) 0 else gap
+            if (orientation == VERTICAL) params.topMargin = lead else params.marginStart = lead
+            view.layoutParams = params
         }
     }
 
-    private fun place(buttons: List<View>) {
-        removeAllViews()
-        buttons.forEachIndexed { i, button ->
-            addView(button)
-            if (i > 0) (button.layoutParams as LayoutParams).marginStart = (GAP_DP * resources.displayMetrics.density).toInt()
+    private fun dropLeaving() {
+        val over = (parent as? ViewGroup)?.overlay
+        leaving.toList().forEach {
+            it.animate().cancel()
+            over?.remove(it)
         }
+        leaving.clear()
     }
 
-    private fun exchange() {
-        place(next ?: return)
-        next = null
-        fadeIn()
-    }
+    private fun restingAlpha(view: View) = if (view.isEnabled) 1f else DISABLED_ALPHA
 
     private fun fadeOut(then: () -> Unit) {
+        dropLeaving()
         animate().cancel()
         animate().alpha(0f).setDuration(FADE_MS).withEndAction(then).start()
     }
@@ -89,6 +143,7 @@ class FadingStrip(context: Context, private val timer: Timer) : LinearLayout(con
         val left = timer.until - SystemClock.uptimeMillis()
         alpha = 0f
         visibility = if (left > 0) View.VISIBLE else View.INVISIBLE
+        onCoverChanged?.invoke()
         if (left <= 0) return
         animate().alpha(1f).setDuration(FADE_MS).withEndAction(null).start()
         postDelayed(fade, left)
@@ -107,8 +162,11 @@ class FadingStrip(context: Context, private val timer: Timer) : LinearLayout(con
         removeCallbacks(fade)
         removeCallbacks(late)
         animate().cancel()
-        next?.let(::place)
-        next = null
+        dropLeaving()
+        shown.forEach {
+            it.view.animate().cancel()
+            it.view.alpha = restingAlpha(it.view)
+        }
         super.onDetachedFromWindow()
     }
 
@@ -120,11 +178,11 @@ class FadingStrip(context: Context, private val timer: Timer) : LinearLayout(con
     }
 
     private fun reveal() {
-        // Changing already: the new buttons come in with the time this touch gave.
-        if (next != null) return
         removeCallbacks(fade)
         animate().cancel()
+        val appears = visibility != View.VISIBLE
         visibility = View.VISIBLE
+        if (appears) onCoverChanged?.invoke()
         animate().alpha(1f).setDuration(FADE_MS).withEndAction(null).start()
         postDelayed(fade, SHOWN_MS)
     }
@@ -132,7 +190,9 @@ class FadingStrip(context: Context, private val timer: Timer) : LinearLayout(con
     companion object {
         private const val SHOWN_MS = 10_000L
         private const val FADE_MS = 300L
-        private const val GAP_DP = 16
+        private const val GAP_DP = 13
+        /** As [TemplateRenderer] draws a button that can't be pressed. */
+        private const val DISABLED_ALPHA = 0.4f
         /** How long an app has to bring the screen a tap asked for. */
         private const val SCREEN_PATIENCE_MS = 800L
 

@@ -103,11 +103,31 @@
         <item name="android:textColorSecondary">@color/car_text2</item>
         <item name="android:fontFamily">sans-serif</item>
         <item name="carPanelColor">@color/car_panel</item>
+        <item name="carToastColor">#FF3D424C</item>
+        <item name="carToastEdge">#FF858C97</item>
     </style>
 
     <!-- OLED option: the app area is pure black too. -->
     <style name="Theme.TestAuto.Car.Oled">
         <item name="carPanelColor">@color/car_bg</item>
+        <item name="carToastColor">@color/car_bg</item>
+    </style>
+
+    <!-- A car screen's toast (CarBanner). It lies over maps and lists of any colour: lifted off
+         them by its edge and shadow, in text large enough to read at a glance. -->
+    <style name="CarToast">
+        <item name="android:background">@drawable/bg_toast</item>
+        <item name="android:elevation">12dp</item>
+        <item name="android:maxWidth">600dp</item>
+        <item name="android:paddingStart">28dp</item>
+        <item name="android:paddingEnd">28dp</item>
+        <item name="android:paddingTop">16dp</item>
+        <item name="android:paddingBottom">16dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textColor">@color/car_text</item>
+        <item name="android:textSize">21sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:lineSpacingExtra">2dp</item>
     </style>
 
     <style name="CarIconButton">

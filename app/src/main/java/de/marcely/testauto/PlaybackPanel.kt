@@ -88,7 +88,7 @@ class PlaybackPanel(
     private val d = res.displayMetrics.density
     private val emphasized = PathInterpolator(0.05f, 0.7f, 0.1f, 1f)
 
-    private val bg: ImageView = root.findViewById(R.id.np_bg)
+    private val bg: BackdropView = root.findViewById(R.id.np_bg)
     private val art: ImageView = root.findViewById(R.id.np_art)
     private val info: View = root.findViewById(R.id.np_info)
     private val title: TextView = root.findViewById(R.id.np_title)
@@ -492,7 +492,6 @@ class PlaybackPanel(
             if (down != null && down != backDragsDown) {
                 backDragsDown = down
                 BackArrow.shape(button, down, padding = (11 * d).toInt())
-                BackArrow.handle(root, down)
             }
         }
     }
@@ -530,7 +529,7 @@ class PlaybackPanel(
 
     /** A title that is the app's name opens the app switcher, like its icon. */
     private fun bindTitleClick() {
-        if (CarRail.Settings.appSwitcher(ctx) && headerTitle.text.toString() == appLabel.toString()) {
+        if (CarRail.Settings.switcherHere(ctx) && headerTitle.text.toString() == appLabel.toString()) {
             headerTitle.setOnClickListener { callbacks.onSourceClicked() }
         } else {
             headerTitle.setOnClickListener(null)
@@ -728,14 +727,14 @@ class PlaybackPanel(
         if (bitmap != null || uri != null || !artShown) {
             // Android Auto colours the player from the artwork (Material palette seeded by the art).
             ArtLoader.load(art, bitmap, uri, artLoadSize(), ArtLoader.SKELETON, ArtLoader::isStandIn) { b ->
+                // Only told once the picture is there: until then the previous one stays behind.
+                bg.show(b)
                 artSeed = null
                 if (b == null) { updateAccent(); return@load }
                 artShown = true
                 val key = lastTrackKey
                 MediaAccent.seedFromArt(b) { seed -> if (lastTrackKey == key) { artSeed = seed; updateAccent() } }
-            }
-            ArtLoader.load(bg, bitmap, uri, res.getDimensionPixelSize(R.dimen.np_art), 0, ArtLoader::isStandIn)
-        }
+            }        }
         val length = m?.getLong(MediaMetadataCompat.METADATA_KEY_DURATION) ?: 0L
         seek.max = max(0L, length).toInt()
         dur.text = if (length > 0) " / " + formatTime(length) else ""

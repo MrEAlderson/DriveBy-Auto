@@ -15,12 +15,11 @@
     android:focusable="true"
     android:visibility="gone">
 
-    <ImageView
+    <de.marcely.testauto.BackdropView
         android:id="@+id/np_bg"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:importantForAccessibility="no"
-        android:scaleType="centerCrop" />
+        android:importantForAccessibility="no" />
 
     <View
         android:id="@+id/np_scrim"

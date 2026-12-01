@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Behind a car screen's toast; black with the OLED option. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="?attr/carToastColor" />
+    <stroke android:width="2dp" android:color="?attr/carToastEdge" />
+    <corners android:radius="20dp" />
+</shape>
