@@ -27,8 +27,8 @@ object BackArrow {
         val touch = res.getDimensionPixelSize(R.dimen.touch)
         button.setImageResource(if (dragsDown) R.drawable.ic_sheet_close else R.drawable.ic_back)
         button.scaleType = ImageView.ScaleType.FIT_CENTER
-        // Before the padding, which a background may bring along. A narrow button has no room for a disc.
-        button.setBackgroundResource(if (dragsDown && !narrow) R.drawable.bg_sheet_close else R.drawable.bg_round_button)
+        // Before the padding, which a background may bring along. Only a ripple: no disc behind it.
+        button.setBackgroundResource(R.drawable.bg_round_button)
         if (narrow) {
             val side = (NARROW_SIDE_DP * density).toInt()
             val ends = ((touch - NARROW_ICON_DP * density) / 2).toInt().coerceAtLeast(0)

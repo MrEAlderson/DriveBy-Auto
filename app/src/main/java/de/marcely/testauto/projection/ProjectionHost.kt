@@ -10,6 +10,7 @@ import android.os.Binder
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.os.Looper
 import android.os.Parcel
 import android.util.Log
 import android.view.Display
@@ -39,11 +40,21 @@ class ProjectionHost(
         /** Maps was told to start drawing. */
         fun onStarted()
         fun onError(message: String)
+        /** The connection to Maps is gone. This host is of no further use. */
+        fun onConnectionLost()
     }
 
     private val context = context.applicationContext
     private val worker = HandlerThread("projection-host").apply { start() }
     private val handler = Handler(worker.looper)
+    private val main = Handler(Looper.getMainLooper())
+    /** After [stop] there is nothing left to report: the screen may have another host by now. */
+    private var stopped = false
+
+    /** Tells the listener on the main thread, which is also where [stop] is called. */
+    private fun report(what: Listener.() -> Unit) {
+        main.post { if (!stopped) listener.what() }
+    }
 
     private var connection: ServiceConnection? = null
     private var service: IBinder? = null
@@ -130,6 +141,15 @@ class ProjectionHost(
             override fun onServiceDisconnected(name: ComponentName) {
                 service = null
                 status("projection service disconnected")
+                report { onConnectionLost() }
+            }
+            override fun onBindingDied(name: ComponentName) {
+                service = null
+                status("projection binding died")
+                report { onConnectionLost() }
+            }
+            override fun onNullBinding(name: ComponentName) {
+                error("Maps refused the connection")
             }
         }
         connection = conn
@@ -156,7 +176,7 @@ class ProjectionHost(
         if (!transactProjectionStart(binder, surface)) return
         resume()
         status("projection started")
-        listener.onStarted()
+        report { onStarted() }
     }
 
     /** onSetup (tx 1): registers our callback and ICar binders. Rejected without the permission. */
@@ -253,6 +273,7 @@ class ProjectionHost(
     }
 
     fun stop() {
+        stopped = true
         val binder = service
         if (binder != null) {
             handler.post {
@@ -300,7 +321,7 @@ class ProjectionHost(
 
     private fun error(message: String) {
         Log.w(TAG, message)
-        listener.onError(message)
+        report { onError(message) }
     }
 
     private companion object {

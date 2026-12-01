@@ -4,8 +4,8 @@ import android.app.Activity
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import java.io.IOException
-import java.util.concurrent.TimeUnit
 
 /**
  * What no car screen works without: root, the Vector framework, and the AA Spoof module enabled
@@ -21,6 +21,11 @@ object SystemCheck {
     private const val NO_CLI = 41
     private const val NOT_ENABLED = 42
     private const val NOT_IN_SCOPE = 43
+
+    /** This soon after the device has started, root and Vector may just not be ready yet. */
+    private const val BOOTING_MS = 3 * 60_000L
+    /** The waits between further tries during that time. */
+    private val BOOT_RETRY_MS = longArrayOf(2_000, 5_000, 10_000)
 
     enum class State(val title: Int, val body: Int) {
         OK(0, 0),
@@ -43,10 +48,28 @@ object SystemCheck {
     fun check(ctx: Context, then: (State) -> Unit) {
         val app = ctx.applicationContext
         Thread {
-            val state = checkBlocking(app)
+            val state = checkPatiently(app)
             last = state
             main.post { then(state) }
         }.start()
+    }
+
+    private fun checkPatiently(ctx: Context): State {
+        var state = checkSafely(ctx)
+        for (wait in BOOT_RETRY_MS) {
+            val mayBeEarly = state == State.NO_ROOT || state == State.ROOT_DENIED || state == State.NO_VECTOR
+            if (!mayBeEarly || SystemClock.elapsedRealtime() > BOOTING_MS) break
+            SystemClock.sleep(wait)
+            state = checkSafely(ctx)
+        }
+        return state
+    }
+
+    private fun checkSafely(ctx: Context): State = try {
+        checkBlocking(ctx)
+    } catch (e: Exception) {
+        android.util.Log.w("SystemCheck", "check failed", e)
+        State.ROOT_DENIED
     }
 
     private fun checkBlocking(ctx: Context): State {
@@ -77,16 +100,7 @@ object SystemCheck {
     }
 
     /** The exit code of [script] run as root, or -1 if there was no answer. */
-    private fun run(script: String): Int {
-        val p = ProcessBuilder("su", "-c", script).redirectErrorStream(true).start()
-        return try {
-            // Read aside, so that an unanswered root prompt can't hold this up for good.
-            Thread { try { p.inputStream.bufferedReader().readText() } catch (_: IOException) {} }.start()
-            if (p.waitFor(30, TimeUnit.SECONDS)) p.exitValue() else -1
-        } finally {
-            p.destroy()
-        }
-    }
+    private fun run(script: String): Int = RootShell.run(script, 30).code
 
     /** The button that fixes [state], where this app can do that itself. */
     fun fix(activity: Activity, state: State): Pair<Int, () -> Unit>? = when (state) {

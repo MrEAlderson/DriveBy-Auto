@@ -1,7 +1,9 @@
 package de.marcely.testauto
 
+import android.content.ComponentName
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.util.Log
 import de.marcely.testauto.messaging.MessageCenter
 
 /**
@@ -17,7 +19,16 @@ class SessionAccessService : NotificationListenerService() {
         MessageCenter.onConnected(try { activeNotifications } catch (_: Exception) { null })
     }
 
-    override fun onListenerDisconnected() = MessageCenter.onDisconnected()
+    override fun onListenerDisconnected() {
+        MessageCenter.onDisconnected()
+        // Not only on the user's say: the system may drop it too, and need not connect it again.
+        // Where access was taken away, this does nothing.
+        try {
+            requestRebind(ComponentName(this, SessionAccessService::class.java))
+        } catch (e: Exception) {
+            Log.w("SessionAccess", "can't ask to be connected again", e)
+        }
+    }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.packageName != packageName) MessageCenter.onPosted(sbn)

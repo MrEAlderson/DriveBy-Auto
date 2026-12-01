@@ -73,6 +73,8 @@
     <dimen name="np_app_icon">48dp</dimen>
     <dimen name="np_attribution_icon">45dp</dimen>
     <dimen name="np_source_margin">35dp</dimen>
+    <!-- Playback view only: from the back button to the app icon. -->
+    <dimen name="np_player_source_margin">6dp</dimen>
     <dimen name="np_header_title_margin">22dp</dimen>
     <dimen name="np_bar_end">25dp</dimen>
     <dimen name="np_header_button">64dp</dimen>

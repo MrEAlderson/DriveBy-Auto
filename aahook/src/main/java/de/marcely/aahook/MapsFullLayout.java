@@ -1,5 +1,6 @@
 package de.marcely.aahook;
 
+import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
 
@@ -26,7 +27,7 @@ final class MapsFullLayout {
 
     private static final String TAG = "AAHook";
     /** Logged by the code that asks which layout a display of some size gets. */
-    private static final String ANCHOR = "SMALL is not supported for SafeAreaUiMode";
+    static final String ANCHOR = "SMALL is not supported for SafeAreaUiMode";
     private static final String FULL = "DEFAULT";
     private static final String CARD = "MEDIUM";
     /** A size in dp that gets the full layout wherever the size is what decides. */
@@ -47,11 +48,12 @@ final class MapsFullLayout {
                 @Override protected void beforeHookedMethod(MethodHookParam p) {
                     // The method may be a superclass's, shared with other services.
                     Intent intent = (Intent) p.args[0];
-                    if (intent != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-                            && HOST_ID.equals(intent.getIdentifier())) {
-                        install(apk, loader);
-                        MapsFrameRate.install(apk, loader);
+                    boolean ours = intent != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                            && HOST_ID.equals(intent.getIdentifier());
+                    if (SERVICE.equals(p.thisObject.getClass().getName())) {
+                        MapsVoice.setHosted(ours ? (Context) p.thisObject : null);
                     }
+                    if (ours) install((Context) p.thisObject, apk, loader);
                 }
             });
             XposedBridge.log(TAG + ": waiting for our app to host Maps");
@@ -60,11 +62,19 @@ final class MapsFullLayout {
         }
     }
 
-    private static synchronized void install(String apk, ClassLoader loader) {
+    private static synchronized void install(Context maps, String apk, ClassLoader loader) {
         if (installed) return;
         installed = true;
+        MapsCodeScan scan;
         try {
-            DexSearch.Target target = search(apk);
+            scan = MapsCodeScan.of(maps, apk);
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": could not read Maps' code: " + t);
+            return;
+        }
+        MapsFrameRate.install(scan.pacingClass, loader);
+        try {
+            DexSearch.Target target = scan.layout;
             if (target == null) {
                 XposedBridge.log(TAG + ": Maps' layout choice not found; narrow screens stay a card");
                 return;
@@ -94,17 +104,6 @@ final class MapsFullLayout {
 
     private static boolean isLayout(Object value, String name) {
         return value instanceof Enum && name.equals(((Enum<?>) value).name());
-    }
-
-    private static DexSearch.Target search(String apk) throws IOException {
-        try (ZipFile zip = new ZipFile(apk)) {
-            for (int i = 1; ; i++) {
-                ZipEntry entry = zip.getEntry(i == 1 ? "classes.dex" : "classes" + i + ".dex");
-                if (entry == null) return null;
-                DexSearch.Target target = DexSearch.find(read(zip, entry), ANCHOR);
-                if (target != null) return target;
-            }
-        }
     }
 
     static byte[] read(ZipFile zip, ZipEntry entry) throws IOException {

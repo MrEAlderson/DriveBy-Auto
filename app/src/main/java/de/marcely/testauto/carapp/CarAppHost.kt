@@ -56,6 +56,8 @@ class CarAppHost(
         fun onSurfaceCallback(callback: ISurfaceCallback?)
         fun onStartCarApp(intent: Intent)
         fun onNavigationActive(active: Boolean)
+        /** The running app is gone: what it showed no longer answers. A new start may follow. */
+        fun onConnectionLost()
         fun onFinish()
         fun onFailure(message: String, unknownHost: Boolean)
         /** A templated media app handed over its media session (MediaPlaybackManager). */
@@ -71,6 +73,11 @@ class CarAppHost(
     private var deathsBeforeReady = 0
     /** An intent that came before the app could take it. */
     private var waitingIntent: Intent? = null
+    /**
+     * Which connection is the current one. Answers still on their way from an earlier one are
+     * dropped. Like the rest of the connection's state, only changed on the main thread.
+     */
+    @Volatile private var generation = 0
 
     /** Car display configuration given to the app (size, density, night mode). */
     var configuration: Configuration = Configuration(ctx.resources.configuration)
@@ -87,6 +94,7 @@ class CarAppHost(
     }
 
     private fun bind() {
+        main.removeCallbacks(rebind)
         if (bound) return
         val intent = Intent(SERVICE_ACTION).setComponent(component)
         bound = try {
@@ -110,6 +118,9 @@ class CarAppHost(
         listener.onFailure("${component.packageName} did not answer the car connection", false)
     }
 
+    /** After a binding has died: a named one, so that [stop] can call it off. */
+    private val rebind = Runnable { bind() }
+
     private fun cancelTimeouts() {
         main.removeCallbacks(connectTimeout)
         main.removeCallbacks(startTimeout)
@@ -117,10 +128,13 @@ class CarAppHost(
 
     fun stop() {
         cancelTimeouts()
+        main.removeCallbacks(rebind)
         if (ready) {
             call("onAppPause", { a, cb -> a.onAppPause(cb) })
             call("onAppStop", { a, cb -> a.onAppStop(cb) })
         }
+        // Whatever is still to come belongs to the connection that ends here.
+        generation++
         ready = false
         resumed = false
         if (bound) try { ctx.unbindService(connection) } catch (_: Exception) {}
@@ -152,10 +166,12 @@ class CarAppHost(
 
     fun requestTemplate() {
         val m = appManager ?: return
+        val asked = generation
         try {
-            m.getTemplate(callback("getTemplate") { result ->
+            // Unpacked where it arrives, off the main thread: templates can be large.
+            m.getTemplate(callback("getTemplate", onMain = false) { result ->
                 val wrapper = result?.get() as? TemplateWrapper ?: return@callback
-                main.post { listener.onTemplate(wrapper) }
+                main.post { if (asked == generation) listener.onTemplate(wrapper) }
             })
         } catch (e: Exception) {
             Log.w(TAG, "getTemplate", e)
@@ -182,18 +198,35 @@ class CarAppHost(
                 listener.onFailure("${component.packageName} stopped while starting its car screen", false)
                 return
             }
+            val wasReady = ready
+            generation++
             ready = false
             carApp = null
             appManager = null
+            if (wasReady) {
+                // The system may bring it back, but need not: not waited for without end.
+                cancelTimeouts()
+                main.postDelayed(connectTimeout, RECONNECT_TIMEOUT_MS)
+                listener.onConnectionLost()
+            }
         }
 
         override fun onBindingDied(name: ComponentName) {
+            val wasReady = ready
+            val wasResumed = resumed
             stop()
-            if (deathsBeforeReady >= MAX_STARTUP_DEATHS) return
-            main.postDelayed({ bind() }, 1000)
+            if (wasReady) listener.onConnectionLost()
+            else if (++deathsBeforeReady >= MAX_STARTUP_DEATHS) {
+                listener.onFailure("${component.packageName} stopped while starting its car screen", false)
+                return
+            }
+            // The screen is as much on show for the new connection as it was for this one.
+            resumed = wasResumed
+            main.postDelayed(rebind, REBIND_MS)
         }
 
         override fun onNullBinding(name: ComponentName) {
+            stop()
             listener.onFailure("${component.packageName} refused the car connection", false)
         }
     }
@@ -236,27 +269,32 @@ class CarAppHost(
 
     // ---------------------------------------------------------------- host binders served to the app
 
+    /** Passes something the app asked for on to the screen, while the app is connected. */
+    private fun deliver(what: Listener.() -> Unit) {
+        main.post { if (bound) listener.what() }
+    }
+
     private val appHost = object : IAppHost.Stub() {
         override fun invalidate() = main.post { requestTemplate() }.let {}
         override fun showToast(text: CharSequence?, duration: Int) {
-            if (text != null) main.post { listener.onToast(text, duration) }
+            if (text != null) deliver { onToast(text, duration) }
         }
         override fun setSurfaceCallback(callback: ISurfaceCallback?) {
-            main.post { listener.onSurfaceCallback(callback) }
+            deliver { onSurfaceCallback(callback) }
         }
         override fun sendLocation(location: Location?) {}
         override fun showAlert(alert: Bundleable?) {
             val a = try { alert?.get() as? Alert } catch (_: Exception) { null } ?: return
-            main.post { listener.onAlert(a) }
+            deliver { onAlert(a) }
         }
-        override fun dismissAlert(id: Int) = main.post { listener.onDismissAlert(id) }.let {}
+        override fun dismissAlert(id: Int) = deliver { onDismissAlert(id) }
         override fun openMicrophone(request: Bundleable?): Bundleable? = null
         override fun getInterfaceVersion() = IAppHost.VERSION
     }
 
     private val navigationHost = object : INavigationHost.Stub() {
-        override fun navigationStarted() = main.post { listener.onNavigationActive(true) }.let {}
-        override fun navigationEnded() = main.post { listener.onNavigationActive(false) }.let {}
+        override fun navigationStarted() = deliver { onNavigationActive(true) }
+        override fun navigationEnded() = deliver { onNavigationActive(false) }
         override fun updateTrip(trip: Bundleable?) {}
         override fun setVoiceAssistantCapabilities(capabilities: Bundleable?) {}
         override fun getInterfaceVersion() = INavigationHost.VERSION
@@ -277,13 +315,13 @@ class CarAppHost(
     private val mediaPlaybackHost = object : IMediaPlaybackHost.Stub() {
         override fun registerMediaSessionToken(token: Bundleable?) {
             val t = try { token?.get() as? MediaSessionCompat.Token } catch (_: Exception) { null } ?: return
-            main.post { listener.onMediaSession(t) }
+            deliver { onMediaSession(t) }
         }
         override fun getInterfaceVersion() = IMediaPlaybackHost.VERSION
     }
 
     private val carHost = object : ICarHost.Stub() {
-        override fun startCarApp(intent: Intent) = main.post { listener.onStartCarApp(intent) }.let {}
+        override fun startCarApp(intent: Intent) = deliver { onStartCarApp(intent) }
         override fun getHost(type: String?): IBinder? = when (type) {
             "app" -> appHost
             "navigation" -> navigationHost
@@ -291,7 +329,7 @@ class CarAppHost(
             "media_playback" -> mediaPlaybackHost
             else -> null
         }
-        override fun finish() = main.post { listener.onFinish() }.let {}
+        override fun finish() = deliver { onFinish() }
         override fun getInterfaceVersion() = ICarHost.VERSION
     }
 
@@ -304,22 +342,36 @@ class CarAppHost(
     ) {
         val app = carApp ?: return
         try {
-            block(app, callback(name, onSuccess))
+            block(app, callback(name, onSuccess = onSuccess))
         } catch (e: Exception) {
             Log.w(TAG, name, e)
             fail("${component.packageName}: $name failed (${e.javaClass.simpleName})", false)
         }
     }
 
-    private fun callback(name: String, onSuccess: ((Bundleable?) -> Unit)? = null) = object : IOnDoneCallback.Stub() {
+    /**
+     * The answer to a call to the app. [onSuccess] runs on the main thread unless [onMain] says
+     * otherwise, and not at all if the connection it was asked over has ended.
+     */
+    private fun callback(
+        name: String,
+        onMain: Boolean = true,
+        onSuccess: ((Bundleable?) -> Unit)? = null,
+    ) = object : IOnDoneCallback.Stub() {
+        private val asked = generation
+
         override fun onSuccess(response: Bundleable?) {
             if (onSuccess == null) return
-            try {
-                onSuccess(response)
-            } catch (e: Exception) {
-                Log.w(TAG, "$name result", e)
-                fail("${component.packageName}: unreadable $name result (${e.message})", false)
+            val take = Runnable {
+                if (asked != generation) return@Runnable
+                try {
+                    onSuccess(response)
+                } catch (e: Exception) {
+                    Log.w(TAG, "$name result", e)
+                    fail("${component.packageName}: unreadable $name result (${e.message})", false, asked)
+                }
             }
+            if (onMain) main.post(take) else take.run()
         }
 
         override fun onFailure(response: Bundleable?) {
@@ -330,14 +382,15 @@ class CarAppHost(
             if (name in FATAL_CALLS) {
                 // Two ways of saying that it doesn't take us for a car host it trusts.
                 fail(trace.lineSequence().firstOrNull()?.take(300) ?: "$name failed",
-                    trace.contains("Unknown host") || trace.contains("Claimed host package name"))
+                    trace.contains("Unknown host") || trace.contains("Claimed host package name"), asked)
             }
         }
 
         override fun getInterfaceVersion() = IOnDoneCallback.VERSION
     }
 
-    private fun fail(message: String, unknownHost: Boolean) = main.post {
+    private fun fail(message: String, unknownHost: Boolean, asked: Int = generation) = main.post {
+        if (asked != generation) return@post
         cancelTimeouts()
         listener.onFailure(message, unknownHost)
     }
@@ -347,6 +400,8 @@ class CarAppHost(
         private const val MAX_STARTUP_DEATHS = 2
         private const val CONNECT_TIMEOUT_MS = 8000L
         private const val START_TIMEOUT_MS = 20_000L
+        private const val RECONNECT_TIMEOUT_MS = 15_000L
+        private const val REBIND_MS = 1000L
         const val SERVICE_ACTION = "androidx.car.app.CarAppService"
         /**
          * As Android Auto binds: the car app, which has no screen of its own, may do what its host

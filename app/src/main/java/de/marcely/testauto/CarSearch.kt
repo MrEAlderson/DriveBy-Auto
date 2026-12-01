@@ -2,7 +2,10 @@ package de.marcely.testauto
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.SystemClock
 import android.speech.RecognizerIntent
 import android.text.Editable
 import android.text.TextWatcher
@@ -29,6 +32,8 @@ class CarSearch(private val activity: ComponentActivity) {
         private set
 
     private var dictatingFor: Bar? = null
+    /** When (uptime) the dictation screen was asked for. */
+    private var dictatingSince = 0L
 
     // Registered by hand: bars come and go, long after the activity has started.
     private val dictation = activity.activityResultRegistry.register(
@@ -38,7 +43,15 @@ class CarSearch(private val activity: ComponentActivity) {
         val bar = dictatingFor ?: return@register
         dictatingFor = null
         val query = result.data?.takeIf { result.resultCode == Activity.RESULT_OK }
-            ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: return@register
+            ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (query == null) {
+            // An error, or gone sooner than anyone could have closed it: it never got going.
+            val neverStarted = SystemClock.uptimeMillis() - dictatingSince < FAILED_WITHIN_MS
+            // Then the next bar shows the keyboard's button from the start.
+            if (neverStarted) voiceFailed()
+            if (neverStarted || result.resultCode >= Activity.RESULT_FIRST_USER) bar.typeInstead()
+            return@register
+        }
         // Dictation fills the query and submits it, as in Android Auto.
         bar.field.setText(query)
         bar.cancelTyping()
@@ -58,7 +71,7 @@ class CarSearch(private val activity: ComponentActivity) {
         private val typed = Runnable { onType(field.text.toString()) }
 
         init {
-            mic.setOnClickListener { dictate() }
+            prepare()
             field.setOnEditorActionListener { _, actionId, event ->
                 val enter = actionId == EditorInfo.IME_NULL && event?.keyCode == KeyEvent.KEYCODE_ENTER &&
                     event.action == KeyEvent.ACTION_DOWN
@@ -85,28 +98,52 @@ class CarSearch(private val activity: ComponentActivity) {
             field.removeCallbacks(typed)
         }
 
+        /** Whether a search starts with dictation: the setting says so, and there is something to dictate to. */
+        private fun voiceFirst() = CarRail.Settings.searchMode(activity) != CarRail.Settings.SearchMode.TEXT &&
+            isVoiceAvailable(activity)
+
+        /**
+         * Gives the button beside the field its role for the search to come, so that a bar is
+         * never seen with one that then changes. Call before the bar shows.
+         */
+        fun prepare() {
+            if (voiceFirst()) keyboardButton() else micButton()
+        }
+
         /**
          * Starts a search the way the settings say. TEXT: the keyboard, with a mic button for
          * dictating. The voice modes: dictation at once, with a button for typing instead.
+         * Without voice search on this device, every mode is TEXT.
          */
         fun open() {
-            if (CarRail.Settings.searchMode(activity) == CarRail.Settings.SearchMode.TEXT) {
-                micButton()
-                showKeyboard()
-            } else {
-                mic.setImageResource(R.drawable.ic_keyboard)
-                mic.setOnClickListener {
-                    micButton()
-                    showKeyboard()
-                }
-                // For VOICE_WHILE_DRIVING we still jump straight into dictation.
-                dictate()
-            }
+            prepare()
+            // For VOICE_WHILE_DRIVING we still jump straight into dictation.
+            if (voiceFirst()) dictate() else showKeyboard()
         }
 
         private fun micButton() {
-            mic.setImageResource(R.drawable.ic_mic)
-            mic.setOnClickListener { dictate() }
+            mic.setImageResource(R.drawable.ic_mic_outline)
+            mic.contentDescription = activity.getString(R.string.search_voice)
+            mic.setOnClickListener {
+                // Asked for by hand: say why the keyboard comes instead.
+                if (!dictate()) Toast.makeText(activity, R.string.voice_unavailable, Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        private fun keyboardButton() {
+            mic.setImageResource(R.drawable.ic_keyboard)
+            mic.contentDescription = activity.getString(R.string.search_keyboard)
+            mic.setOnClickListener {
+                micButton()
+                showKeyboard()
+            }
+        }
+
+        /** Dictation didn't work out: on with the keyboard. */
+        internal fun typeInstead() {
+            micButton()
+            // Coming back from another screen, the window can't take the keyboard at once.
+            field.postDelayed({ if (field.isShown) showKeyboard() }, KEYBOARD_RETURN_MS)
         }
 
         private fun showKeyboard() {
@@ -121,21 +158,47 @@ class CarSearch(private val activity: ComponentActivity) {
 
         private fun keyboard() = activity.getSystemService(InputMethodManager::class.java)
 
-        fun dictate() {
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            try {
-                dictatingFor = this
-                isDictating = true
-                dictation.launch(intent)
-            } catch (_: ActivityNotFoundException) {
+        /** False if there is no voice search to start; the keyboard is up then. */
+        fun dictate(): Boolean {
+            if (isVoiceAvailable(activity)) {
+                try {
+                    dictatingFor = this
+                    isDictating = true
+                    dictatingSince = SystemClock.uptimeMillis()
+                    dictation.launch(speechIntent())
+                    return true
+                } catch (_: ActivityNotFoundException) {
+                    voiceFailed()
+                } catch (_: SecurityException) {
+                    voiceFailed()
+                }
+                dictatingFor = null
                 isDictating = false
-                Toast.makeText(activity, R.string.voice_unavailable, Toast.LENGTH_SHORT).show()
             }
+            micButton()
+            showKeyboard()
+            return false
         }
     }
 
-    private companion object {
-        const val TYPING_PAUSE_MS = 300L
+    companion object {
+        private const val TYPING_PAUSE_MS = 300L
+        private const val FAILED_WITHIN_MS = 700L
+        private const val KEYBOARD_RETURN_MS = 250L
+
+        /** The recognizer that is listed turned out not to start. */
+        private var broken = false
+
+        fun speechIntent() = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+
+        /** Whether the phone has a voice search to open, as far as can be told without opening it. */
+        fun isVoiceAvailable(ctx: Context) = !broken &&
+            ctx.packageManager.resolveActivity(speechIntent(), PackageManager.MATCH_DEFAULT_ONLY) != null
+
+        /** Opening it failed: not offered first again while this process lives. */
+        fun voiceFailed() {
+            broken = true
+        }
     }
 }

@@ -98,12 +98,21 @@ object AndroidAutoInstaller {
                 AlertDialog.Builder(activity)
                     .setTitle(R.string.aa_confirm_title)
                     .setMessage(activity.getString(R.string.aa_confirm_body, b.version, b.parts.size, b.cert.take(16)))
-                    .setPositiveButton(R.string.aa_install_normal) { _, _ -> Thread { ApkInstaller.session(activity, PACKAGE, b.parts) }.start() }
+                    .setPositiveButton(R.string.aa_install_normal) { _, _ -> Thread { installNormally(activity, b.parts) }.start() }
                     .setNeutralButton(R.string.aa_install_root) { _, _ -> Thread { report(activity, ApkInstaller.root(PACKAGE, b.parts, "com.android.vending")) }.start() }
                     .setNegativeButton(android.R.string.cancel, null)
                     .show()
             }
         }.start()
+    }
+
+    private fun installNormally(activity: Activity, parts: List<File>) {
+        try {
+            ApkInstaller.session(activity, PACKAGE, parts)
+        } catch (e: Exception) {
+            android.util.Log.w("AAInstaller", "install failed", e)
+            report(activity, e.message ?: e.toString())
+        }
     }
 
     private fun report(activity: Activity, error: String?) = activity.runOnUiThread {

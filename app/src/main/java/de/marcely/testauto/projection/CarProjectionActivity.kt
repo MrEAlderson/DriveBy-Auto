@@ -1,12 +1,19 @@
 package de.marcely.testauto.projection
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.Outline
 import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
+import android.speech.RecognizerIntent
 import android.view.Gravity
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -18,16 +25,20 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.isVisible
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import de.marcely.testauto.AndroidAutoInstaller
 import de.marcely.testauto.ArtLoader
 import de.marcely.testauto.carPillButton
 import de.marcely.testauto.CarRail
+import de.marcely.testauto.CarSearch
 import de.marcely.testauto.CarSession
 import de.marcely.testauto.MediaAccent
 import de.marcely.testauto.MediaApp
@@ -48,6 +59,7 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
     private lateinit var errorBox: LinearLayout
     private lateinit var errorPage: ScrollView
     private var awaitingAndroidAuto = false
+    private var listensForVoice = false
     private var host: ProjectionHost? = null
     private lateinit var rail: CarRail
     private var started = false
@@ -59,8 +71,59 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
     /** The surface went away and Maps starts anew when it is back: covered again. */
     private var startsOver = false
     private val reveal = Runnable { splash?.dismiss() }
+    /** Maps was bound but never told us it started. */
+    private val startTimeout = Runnable {
+        dropHost()
+        showError(getString(R.string.proj_no_answer))
+    }
+    /** How often in a row the connection was lost and taken up again. */
+    private var reconnects = 0
+    /** When (uptime) the latest projection started drawing, 0 while none has. */
+    private var drawingSince = 0L
+    private var reconnect: Runnable? = null
+    /** The size the surface is changing to. */
+    private var newWidth = 0
+    private var newHeight = 0
+    /** Maps' car display has a fixed size per session: a new one, once the size has settled. */
+    private val applySize = Runnable {
+        if (started && host != null && (newWidth != hostWidth || newHeight != hostHeight)) {
+            dropHost()
+            startProjection(CarProjection.mapsComponent(this) ?: return@Runnable, newWidth, newHeight)
+        }
+    }
     /** What this screen shows, for telling a reload from a fresh opening. */
     private var app: MediaApp? = null
+
+    private val voice = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val query = r.data?.takeIf { r.resultCode == Activity.RESULT_OK }
+            ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            ?: return@registerForActivityResult
+        // The way into Maps' car screen is the destination it starts with. With the surface gone
+        // meanwhile, the projection that starts once it is back takes it.
+        Navigation.send(MediaApp.MAPS_PACKAGE, "google.navigation:q=" + Uri.encode(query))
+        restartForDestination()
+    }
+
+    /** The mic in Maps' car screen was tapped: :aahook passes on what Maps asks Android Auto for. */
+    private val voiceRequests = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = startVoice()
+    }
+
+    /** Listens for Maps. Without voice search on this phone, typing in Maps remains. */
+    private fun startVoice() {
+        if (CarSearch.isVoiceAvailable(this)) {
+            try {
+                voice.launch(CarSearch.speechIntent()
+                    .putExtra(RecognizerIntent.EXTRA_PROMPT, getString(R.string.voice_prompt_destination)))
+                return
+            } catch (_: ActivityNotFoundException) {
+                CarSearch.voiceFailed()
+            } catch (_: SecurityException) {
+                CarSearch.voiceFailed()
+            }
+        }
+        Toast.makeText(this, R.string.voice_unavailable_maps, Toast.LENGTH_LONG).show()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         de.marcely.testauto.CarRail.Settings.applyTheme(this)
@@ -144,20 +207,24 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
             }
 
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-                // Rotation (portrait <-> landscape) or rail toggling resizes the surface. Maps' car
-                // display has a fixed size per projection session, so start a new one at the new size.
-                if (started && (width != hostWidth || height != hostHeight) && width > 0 && height > 0) {
-                    host?.stop()
-                    host = null
-                    startProjection(component, width, height)
+                // Rotation (portrait <-> landscape), split screen or rail toggling resizes the
+                // surface, often in several steps.
+                if (width <= 0 || height <= 0) return
+                newWidth = width
+                newHeight = height
+                surfaceView.removeCallbacks(applySize)
+                if (started && (width != hostWidth || height != hostHeight)) {
+                    // One still waiting to reconnect takes the size that is current then.
+                    surfaceView.postDelayed(applySize, RESIZE_SETTLE_MS)
                 }
             }
 
             override fun surfaceDestroyed(holder: SurfaceHolder) {
                 surfaceView.removeCallbacks(reveal)
+                surfaceView.removeCallbacks(applySize)
                 startsOver = true
-                host?.stop()
-                host = null
+                dropHost()
+                reconnects = 0
                 started = false
             }
         })
@@ -171,18 +238,29 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
         val destination = Navigation.take(MediaApp.MAPS_PACKAGE)
         val start = if (destination == null) Intent()
             else Intent(Intent.ACTION_VIEW, Uri.parse(Navigation.forMaps(destination))).setComponent(component)
+        errorPage.isVisible = false
+        drawingSince = 0
+        surfaceView.postDelayed(startTimeout, START_TIMEOUT_MS)
         host = ProjectionHost(this, component, this).also {
             it.start(surfaceView.holder.surface, width, height, resources.displayMetrics.densityDpi,
                 CarRail.Settings.isNight(this), start)
         }
     }
 
+    /** Ends the projection under way, along with whatever was waiting for it. */
+    private fun dropHost() {
+        surfaceView.removeCallbacks(startTimeout)
+        reconnect?.let(surfaceView::removeCallbacks)
+        reconnect = null
+        host?.stop()
+        host = null
+    }
+
     /** Starts Maps again while it is on show, to hand it a destination. */
     private fun restartForDestination() {
-        val running = host ?: return
+        if (host == null) return
         val component = CarProjection.mapsComponent(this) ?: return
-        running.stop()
-        host = null
+        dropHost()
         startProjection(component, hostWidth, hostHeight)
     }
 
@@ -221,9 +299,15 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
         }
         applyTheme()
         host?.resume()
+        // Only while on show: nothing else should be able to open the voice search.
+        ContextCompat.registerReceiver(this, voiceRequests, IntentFilter(ACTION_MAPS_VOICE_SEARCH),
+            ContextCompat.RECEIVER_EXPORTED)
+        listensForVoice = true
     }
 
     override fun onPause() {
+        if (listensForVoice) unregisterReceiver(voiceRequests)
+        listensForVoice = false
         host?.pause()
         super.onPause()
     }
@@ -234,8 +318,10 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
     }
 
     override fun onDestroy() {
-        host?.stop()
-        host = null
+        if (::surfaceView.isInitialized) {
+            surfaceView.removeCallbacks(applySize)
+            dropHost()
+        }
         super.onDestroy()
     }
 
@@ -246,13 +332,39 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
 
     // ---- ProjectionHost.Listener ----
 
-    override fun onStarted() = runOnUiThread {
+    override fun onStarted() {
+        surfaceView.removeCallbacks(startTimeout)
+        drawingSince = SystemClock.uptimeMillis()
         // Maps needs a moment for its first frame.
         surfaceView.removeCallbacks(reveal)
         surfaceView.postDelayed(reveal, FIRST_FRAME_MS)
     }
 
-    override fun onError(message: String) = runOnUiThread { showError(message) }
+    override fun onError(message: String) {
+        surfaceView.removeCallbacks(startTimeout)
+        showError(message)
+    }
+
+    /** Maps was updated, stopped or killed: connected anew after a moment, a few times over. */
+    override fun onConnectionLost() {
+        // One that drew for a good while makes this a new problem; one that dies at once doesn't.
+        if (drawingSince != 0L && SystemClock.uptimeMillis() - drawingSince > STEADY_MS) reconnects = 0
+        dropHost()
+        if (reconnects >= RECONNECT_DELAYS_MS.size) {
+            showError(getString(R.string.proj_lost))
+            return
+        }
+        cover()
+        mapsIcon?.let { splash?.setIcon(it) }
+        val again = Runnable {
+            reconnect = null
+            val component = CarProjection.mapsComponent(this)
+            if (component == null) showError(getString(R.string.proj_lost))
+            else if (surfaceView.holder.surface.isValid) startProjection(component, surfaceView.width, surfaceView.height)
+        }
+        reconnect = again
+        surfaceView.postDelayed(again, RECONNECT_DELAYS_MS[reconnects++])
+    }
 
     /** Maps without Android Auto: why that matters depends on which one was chosen. */
     private fun showInstallPrompt() {
@@ -350,5 +462,12 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
     companion object {
         private const val EXTRA_SKIP_AA_CHECK = "skip_aa_check"
         private const val FIRST_FRAME_MS = 1500L
+        /** Generous: Maps may be starting from nothing, with the module reading its code. */
+        private const val START_TIMEOUT_MS = 45_000L
+        private const val RESIZE_SETTLE_MS = 300L
+        private const val STEADY_MS = 30_000L
+        private val RECONNECT_DELAYS_MS = longArrayOf(1_000, 3_000, 8_000)
+        /** Matches MapsVoice in :aahook. */
+        private const val ACTION_MAPS_VOICE_SEARCH = "de.marcely.testauto.action.MAPS_VOICE_SEARCH"
     }
 }

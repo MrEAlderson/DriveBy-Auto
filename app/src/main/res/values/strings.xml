@@ -12,6 +12,8 @@
     <string name="nav_subtitle">Driving mode</string>
     <string name="proj_subtitle">Android Auto (projected)</string>
     <string name="proj_failed">Couldn\'t host Maps\' car screen.\n%1$s\n\nThis needs the AA Spoof module enabled and scoped to Maps.</string>
+    <string name="proj_no_answer">Maps didn\'t answer</string>
+    <string name="proj_lost">The connection to Maps was lost</string>
     <string name="proj_no_maps">Google Maps isn\'t installed, or it has no projection service.</string>
     <string name="proj_open_maps">Open Maps</string>
     <string name="access_title">Notification access</string>
@@ -39,6 +41,8 @@
     <string name="voice">Voice search</string>
     <string name="voice_unavailable">Voice search is not available on this device.</string>
     <string name="voice_prompt">What do you want to play?</string>
+    <string name="voice_prompt_destination">Where do you want to go?</string>
+    <string name="voice_unavailable_maps">Voice search is not available on this device. Type your search instead.</string>
     <string name="switch_source">Change app</string>
     <string name="now_playing">Now playing</string>
     <string name="browse">Browse</string>
@@ -56,6 +60,7 @@
     <string name="cal_unlock_root">Switch on (root)</string>
     <string name="cal_unlocking">Adding %1$s to the module scope…</string>
     <string name="cal_unlock_failed">Root access was denied or the module manager CLI is missing. Add %1$s to the AA Spoof scope in Vector manually.</string>
+    <string name="cal_start_refused">%1$s may not open that from the car screen.</string>
     <string name="open_app_plain">Open app</string>
     <string name="messaging">Messaging</string>
     <string name="msg_need_access">Allow notification access so new messages can be shown, read aloud and answered here.</string>
@@ -66,6 +71,7 @@
     <string name="msg_reply_sent">Reply sent</string>
     <string name="msg_reply_hint">Type a reply</string>
     <string name="msg_says">%1$s says: %2$s</string>
+    <string name="msg_tts_failed">Can\'t read aloud: check the text-to-speech engine in the system settings.</string>
     <string name="settings">Settings</string>
     <string name="car_app_subtitle">Android Auto app · %1$s</string>
     <string name="setting_navigation_app_title">Standard navigation app</string>
@@ -128,6 +134,7 @@
     <string name="alpha_jump_digits">123</string>
     <string name="search_results_title">"Search results for '%1$s'"</string>
     <string name="search_voice">Search by voice</string>
+    <string name="search_keyboard">Type instead</string>
     <string name="alpha_jump_label">A\n•\nZ</string>
     <string name="alpha_jump_short">A–Z</string>
     <string name="tabs_overflow">More</string>

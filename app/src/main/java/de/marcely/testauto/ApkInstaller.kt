@@ -11,7 +11,6 @@ import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
 import java.io.File
-import java.util.concurrent.TimeUnit
 
 /** Installs APKs through the system installer, or silently with root (`pm install`). */
 object ApkInstaller {
@@ -76,10 +75,8 @@ object ApkInstaller {
     }
 
     private fun su(cmd: String): String = try {
-        val p = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
-        val text = p.inputStream.bufferedReader().readText()
-        p.waitFor(120, TimeUnit.SECONDS)
-        text
+        val result = RootShell.run(cmd, 120)
+        if (result.code == RootShell.TIMED_OUT) result.output + "Error: root command timed out" else result.output
     } catch (e: Exception) {
         e.toString()
     }

@@ -17,6 +17,7 @@ import de.marcely.testauto.projection.CarProjectionActivity
 class CarMediaApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        CrashLog.install(this)
         AppCompatDelegate.setDefaultNightMode(CarRail.Settings.appTheme(this).nightMode)
         registerActivityLifecycleCallbacks(CarSession.keepEntry)
         registerActivityLifecycleCallbacks(closeCarScreens)
@@ -57,11 +58,21 @@ class CarMediaApp : Application() {
     /** Pinned shortcuts follow apps that were renamed or got another icon meanwhile. */
     private fun syncShortcuts() = Thread {
         // Throws while the user is locked or when the launcher limits updates; the next start retries.
-        try { Shortcuts.sync(this, MediaApp.discover(this)) } catch (_: IllegalStateException) {}
+        try {
+            Shortcuts.sync(this, MediaApp.discover(this))
+        } catch (e: Exception) {
+            android.util.Log.w("CarMediaApp", "can't sync the shortcuts", e)
+        }
     }.start()
 
     private fun checkModule(activity: Activity) = Thread {
-        if (SpoofModule.state(this) != SpoofModule.State.OUTDATED) return@Thread
+        val outdated = try {
+            SpoofModule.state(this) == SpoofModule.State.OUTDATED
+        } catch (e: Exception) {
+            android.util.Log.w("CarMediaApp", "can't check the module", e)
+            false
+        }
+        if (!outdated) return@Thread
         activity.runOnUiThread {
             if (activity !is MainActivity) {
                 // Don't cover a car screen with a dialog.

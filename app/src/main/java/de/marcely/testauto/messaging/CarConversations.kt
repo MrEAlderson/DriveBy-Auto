@@ -5,7 +5,6 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.speech.RecognizerIntent
-import android.speech.tts.TextToSpeech
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -57,9 +56,8 @@ class CarConversations(
     private val d = activity.resources.displayMetrics.density
     private fun px(v: Int) = (v * d).toInt()
     private val emphasized = PathInterpolator(0.05f, 0.7f, 0.1f, 1f)
-    private var tts: TextToSpeech? = null
-    private var ttsReady = false
-    private var pendingSpeech: String? = null
+    private val speaker by lazy { Speaker(activity) { toast(activity.getString(R.string.msg_tts_failed)) } }
+    private var destroyed = false
     private var pendingReply: Conversation? = null
     private var panel: View? = null
     private var headsUp: View? = null
@@ -98,11 +96,11 @@ class CarConversations(
     }
 
     fun destroy() {
-        tts?.shutdown()
-        tts = null
+        destroyed = true
+        speaker.shutdown()
     }
 
-    fun stopSpeech() = tts?.stop()
+    fun stopSpeech() = speaker.stop()
 
     /** A card [dp] wide, narrower where the screen is. */
     private fun cardWidth(dp: Int) =
@@ -185,7 +183,7 @@ class CarConversations(
     }
 
     fun close(animate: Boolean = true) {
-        tts?.stop()
+        stopSpeech()
         val v = panel ?: return
         panel = null
         if (!animate) { overlay.removeView(v); return }
@@ -241,27 +239,12 @@ class CarConversations(
     // ---------------------------------------------------------------- speech
 
     fun readAloud(c: Conversation) {
+        if (destroyed) return
         val msgs = c.unread.ifEmpty { c.messages.takeLast(1) }
         if (msgs.isEmpty()) return
         val speech = msgs.joinToString(". ") { m -> activity.getString(R.string.msg_says, m.sender ?: c.title, m.text) }
-        speak(speech)
-        if (c.unread.isNotEmpty()) c.markRead()
-    }
-
-    private fun speak(text: String) {
-        val engine = tts
-        if (engine != null && ttsReady) {
-            engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "car-msg")
-            return
-        }
-        pendingSpeech = text
-        if (engine == null) {
-            tts = TextToSpeech(activity) { status ->
-                ttsReady = status == TextToSpeech.SUCCESS
-                if (ttsReady) pendingSpeech?.let { tts?.speak(it, TextToSpeech.QUEUE_FLUSH, null, "car-msg") }
-                pendingSpeech = null
-            }
-        }
+        // Read only once heard: not where speaking fails or is cut short.
+        speaker.speak(speech) { if (c.unread.isNotEmpty()) c.markRead() }
     }
 
     fun reply(c: Conversation) {

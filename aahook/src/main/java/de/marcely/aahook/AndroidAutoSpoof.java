@@ -216,6 +216,12 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
                     p.setResult(c);
                 }
             }
+            @Override protected void afterHookedMethod(MethodHookParam p) {
+                // The genuine one too: its voice search reaches nobody while we host Maps.
+                if (CAR_UI_ENTRY.equals(p.args[0]) && p.getResult() instanceof Class) {
+                    MapsVoice.hook((Class<?>) p.getResult());
+                }
+            }
         });
         XposedBridge.log(TAG + ": projection permission + CarUiEntry hooks installed in Maps");
     }
@@ -577,7 +583,8 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
             try {
                 XposedBridge.hookMethod(method, new XC_MethodHook() {
                     @Override protected void beforeHookedMethod(MethodHookParam p) {
-                        if (p.args != null && p.args.length > 0 && !GEARHEAD.equals(p.args[0])) {
+                        if (p.args != null && p.args.length > 1 && !GEARHEAD.equals(p.args[0])
+                                && isOurClient(p.thisObject, p.args[0], p.args[1])) {
                             p.args[0] = GEARHEAD;
                         }
                     }
@@ -587,6 +594,16 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
                 XposedBridge.log(TAG + ": onGetRoot hook failed on " + cls.getName() + " for " + packageName + ": " + t);
             }
         }
+    }
+
+    /**
+     * Whether an onGetRoot call comes from our app. Everyone else (the system's media controls,
+     * Bluetooth, a head unit's launcher) must reach the media app under their own names.
+     */
+    private boolean isOurClient(Object service, Object clientPackage, Object clientUid) {
+        if (OUR_APP.equals(clientPackage)) return true;
+        return clientUid instanceof Integer && service instanceof android.content.Context
+                && isOurUid(((android.content.Context) service).getPackageManager(), (Integer) clientUid);
     }
 
     private void installOnGetRootFallback(final LoadPackageParam lp) {

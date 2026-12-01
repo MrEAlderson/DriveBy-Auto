@@ -235,7 +235,7 @@ class PlaybackPanel(
         for (row in listOf(actionsRow, controls)) {
             row.layoutParams = (row.layoutParams as LinearLayout.LayoutParams).apply { topMargin = controlsGap }
         }
-        source.layoutParams = (source.layoutParams as LinearLayout.LayoutParams).apply { marginStart = res.getDimensionPixelSize(R.dimen.np_source_margin) }
+        source.layoutParams = (source.layoutParams as LinearLayout.LayoutParams).apply { marginStart = res.getDimensionPixelSize(R.dimen.np_player_source_margin) }
         headerTitle.layoutParams = (headerTitle.layoutParams as LinearLayout.LayoutParams).apply { marginStart = res.getDimensionPixelSize(R.dimen.np_header_title_margin) }
         headerTitle.setTextSize(TypedValue.COMPLEX_UNIT_PX, res.getDimension(R.dimen.np_title_text))
         title.setTextSize(TypedValue.COMPLEX_UNIT_PX, res.getDimension(R.dimen.np_title_text))

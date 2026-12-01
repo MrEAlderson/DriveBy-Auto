@@ -18,6 +18,7 @@ import android.view.InputEvent
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.MotionEvent
+import de.marcely.testauto.LaunchRules
 import java.lang.reflect.Method
 import kotlin.system.exitProcess
 
@@ -34,6 +35,8 @@ object RootHelper {
     private const val TAG = "TestAutoRoot"
     /** `am` run as root names this package too. */
     private const val SHELL_PACKAGE = "com.android.shell"
+    private const val URI_GRANTS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
 
     private const val ATTACH_TIMEOUT_MS = 30_000L
 
@@ -71,7 +74,7 @@ object RootHelper {
                         val display = data.readInt()
                         val ownTask = data.readInt() == 1
                         val intent = if (data.readInt() == RootProtocol.KIND_PENDING_INTENT) {
-                            intentOf(PendingIntent.CREATOR.createFromParcel(data))
+                            allowedIntentOf(PendingIntent.CREATOR.createFromParcel(data))
                         } else Intent.CREATOR.createFromParcel(data)
                         val started = intent != null && start(intent, display, clientUid / 100000, ownTask)
                         reply?.writeInt(if (started) 1 else 0)
@@ -149,12 +152,29 @@ object RootHelper {
 
     // ---------------------------------------------------------------- activities
 
+    /**
+     * What [pending] would start, if root may start it ([LaunchRules.rootMayStart]). Refused, the
+     * app sends it the usual way, with the rights of whoever made it.
+     */
+    private fun allowedIntentOf(pending: PendingIntent): Intent? {
+        val intent = intentOf(pending) ?: return null
+        val allowed = LaunchRules.rootMayStart(intent.component?.packageName, intent.`package`,
+            intent.selector != null, pending.creatorPackage)
+        if (!allowed) Log.w(TAG, "not starting as root what ${pending.creatorPackage} aims elsewhere")
+        return intent.takeIf { allowed }
+    }
+
     /** What a [PendingIntent] would start, if that is an activity. */
     private fun intentOf(pending: PendingIntent): Intent? =
         PendingIntent::class.java.getMethod("getIntent").invoke(pending) as Intent?
 
     private fun start(intent: Intent, display: Int, user: Int, ownTask: Boolean): Boolean {
-        val launch = Intent(intent).addFlags(
+        val launch = Intent(intent).apply {
+            // Root may grant access to anything: nothing it starts gets to ask for that.
+            flags = flags and URI_GRANTS.inv()
+            clipData = null
+            selector = null
+        }.addFlags(
             Intent.FLAG_ACTIVITY_NEW_TASK or
                 // A task of its own: one the app has open elsewhere would come up there instead.
                 (if (ownTask) Intent.FLAG_ACTIVITY_MULTIPLE_TASK else 0) or

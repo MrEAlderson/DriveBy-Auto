@@ -33,3 +33,34 @@ google-services.json
 
 # Android Profiling
 *.hprof
+
+# Release builds from Android Studio's "Generate Signed App Bundle or APK" (APK, R8 mapping)
+/app/release/
+/aahook/release/
+/carstub/release/
+mapping.txt
+
+# APKs of other apps (e.g. Android Auto downloads) and code pulled out of them
+*.apks
+*.apkm
+*.xapk
+*.dex
+
+# Signing keys and other secrets
+*.p12
+*.pfx
+*.pem
+*.key
+*.pepk
+keystore.properties
+signing.properties
+secrets.properties
+.env
+.env.*
+
+# Local tool settings, crash dumps, OS files
+.claude/settings.local.json
+hs_err_pid*
+replay_pid*
+.DS_Store
+Thumbs.db

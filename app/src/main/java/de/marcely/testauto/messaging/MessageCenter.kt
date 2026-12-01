@@ -96,6 +96,8 @@ object MessageCenter {
 
     internal fun onDisconnected() {
         connected = false
+        // Screens say that messages aren't coming in.
+        notifyListeners(null)
     }
 
     internal fun onPosted(sbn: StatusBarNotification) {
@@ -114,7 +116,15 @@ object MessageCenter {
 
     private fun notifyListeners(incoming: Conversation?) = main.post { listeners.toList().forEach { it.onConversationsChanged(incoming) } }
 
-    private fun parse(sbn: StatusBarNotification): Conversation? {
+    /** Another app made this notification: one that can't be read is left out. */
+    private fun parse(sbn: StatusBarNotification): Conversation? = try {
+        read(sbn)
+    } catch (e: Exception) {
+        android.util.Log.w("MessageCenter", "can't read a notification of ${sbn.packageName}", e)
+        null
+    }
+
+    private fun read(sbn: StatusBarNotification): Conversation? {
         val n = sbn.notification ?: return null
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return null
         val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n) ?: return null

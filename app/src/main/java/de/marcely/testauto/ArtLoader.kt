@@ -157,8 +157,14 @@ object ArtLoader {
         fade.startTransition(FADE_MS)
     }
 
-    /** Runs [work] off the main thread. */
-    fun background(work: () -> Unit) = local.execute(work)
+    /** Runs [work] off the main thread. What it throws is logged: uncaught, it would end the app. */
+    fun background(work: () -> Unit) = local.execute {
+        try {
+            work()
+        } catch (e: Throwable) {
+            android.util.Log.e("ArtLoader", "background work failed", e)
+        }
+    }
 
     /** The last picture made for each slot, to show while it is made again. */
     private val lastMade = ConcurrentHashMap<String, Bitmap>()

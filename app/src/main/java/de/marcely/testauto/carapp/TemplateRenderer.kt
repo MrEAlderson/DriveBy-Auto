@@ -450,7 +450,7 @@ class TemplateRenderer(
         }
         addProgressively(col, rows, FIRST_ROWS) { _, r ->
             card.row(r, appIcon, r.actions.map { actionView(it, toolbar = true) }).also { v ->
-                r.onClickDelegate?.let { click -> v.setOnClickListener { click.sendClick(callbacks.done()) } }
+                r.onClickDelegate?.let { click -> v.setOnClickListener { sendToApp { click.sendClick(callbacks.done()) } } }
                 if (!r.isEnabled) { v.alpha = 0.4f; v.isEnabled = false; v.setOnClickListener(null) }
                 if (!v.hasOnClickListeners()) v.background = null
             }
@@ -591,6 +591,9 @@ class TemplateRenderer(
         }
     }
 
+    /** How long the placeholder waits for an app's search results. */
+    private val SEARCH_PATIENCE_MS = 8000L
+
     /** The media library's search bar over the app's results. */
     private fun search(t: SearchTemplate): View {
         val res = ctx.resources
@@ -627,8 +630,39 @@ class TemplateRenderer(
 
     private fun bindSearch(bar: CarSearch.Bar, t: SearchTemplate) {
         val delegate = t.searchCallbackDelegate
-        bar.onType = { delegate.sendSearchTextChanged(it, callbacks.done()) }
-        bar.onSubmit = { delegate.sendSearchSubmitted(it, callbacks.done()) }
+        bar.onType = {
+            if (it.isNotBlank()) awaitResults(bar)
+            sendToApp { delegate.sendSearchTextChanged(it, callbacks.done()) }
+        }
+        bar.onSubmit = {
+            awaitResults(bar)
+            sendToApp { delegate.sendSearchSubmitted(it, callbacks.done()) }
+        }
+    }
+
+    /** Bodies of search screens that have nothing to show. */
+    private val noResults = java.util.Collections.newSetFromMap(java.util.WeakHashMap<View, Boolean>())
+
+    /**
+     * With nothing under [bar] yet, the loading placeholder stands there until the app answers.
+     * Results already there stay until new ones take their place.
+     */
+    private fun awaitResults(bar: CarSearch.Bar) {
+        // The bar lies in the page's toolbar.
+        val page = bar.view.parent?.parent as? LinearLayout ?: return
+        val old = body(page)
+        if (old === page || old !in noResults) return
+        val position = page.indexOfChild(old)
+        val waiting = spinner()
+        page.removeViewAt(position)
+        page.addView(waiting, position, lp(-1, 0, 1f))
+        // Some apps don't answer where nothing changes.
+        waiting.postDelayed({
+            if (waiting.parent !== page) return@postDelayed
+            val at = page.indexOfChild(waiting)
+            page.removeViewAt(at)
+            page.addView(old, at, lp(-1, 0, 1f))
+        }, SEARCH_PATIENCE_MS)
     }
 
     private fun searchResults(t: SearchTemplate): View {
@@ -636,7 +670,8 @@ class TemplateRenderer(
         return when {
             t.isLoading -> spinner()
             items != null -> lazyList(LazyRows().apply { add(listEntries(items)) })
-            else -> View(ctx)
+                .also { if (items.items.isEmpty()) noResults += it }
+            else -> View(ctx).also { noResults += it }
         }
     }
 
@@ -650,12 +685,18 @@ class TemplateRenderer(
         val old = body(page)
         val parent = old.parent as? LinearLayout ?: return false
         // While the app is still looking, what is there stays.
-        if (t.isLoading && !isLoading(old)) return true
+        if (t.isLoading && !isLoading(old) && old !in noResults) return true
+        // The first results come in softly; later ones, as the user types, just replace them.
+        val arriving = !t.isLoading && (isLoading(old) || old in noResults)
         val position = parent.indexOfChild(old)
         val scrolled = scrollState(page)
         val fresh = whenBuilt { searchResults(t) }
         parent.removeViewAt(position)
         parent.addView(fresh, position, lp(-1, 0, 1f))
+        if (arriving) {
+            fresh.alpha = 0f
+            fresh.animate().alpha(1f).setDuration(CarMotion.IN_MS * 2).start()
+        }
         if (scrolled != null) restoreScroll(page, scrolled)
         return true
     }
@@ -695,7 +736,9 @@ class TemplateRenderer(
                         tab.icon.tint?.let { tint -> it.imageTintList = ColorStateList.valueOf(CarModel.color(tint)) }
                         CarModel.icon(it, tab.icon, appIcon)
                     }) {
-                    val tell = { t.tabCallbackDelegate.sendTabSelected(tab.contentId, callbacks.done()) }
+                    val tell: () -> Unit = {
+                        sendToApp { t.tabCallbackDelegate.sendTabSelected(tab.contentId, callbacks.done()) }
+                    }
                     if (inFolder) callbacks.leaveFolder(tab.contentId) { tell() }
                     else if (!added.isSelected) {
                         CarTabs.select(strip, added)
@@ -847,9 +890,15 @@ class TemplateRenderer(
                     addTextChangedListener(object : TextWatcher {
                         override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                         override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                        override fun afterTextChanged(s: Editable?) { m.inputCallbackDelegate.sendInputTextChanged(s.toString(), callbacks.done()) }
+                        override fun afterTextChanged(s: Editable?) {
+                            sendToApp { m.inputCallbackDelegate.sendInputTextChanged(s.toString(), callbacks.done()) }
+                        }
                     })
-                    setOnEditorActionListener { v, _, _ -> m.inputCallbackDelegate.sendInputSubmitted(v.text.toString(), callbacks.done()); hideKeyboard(v); true }
+                    setOnEditorActionListener { v, _, _ ->
+                        sendToApp { m.inputCallbackDelegate.sendInputSubmitted(v.text.toString(), callbacks.done()) }
+                        hideKeyboard(v)
+                        true
+                    }
                 }
                 body.addView(field, lp(-1, px(56)).apply { topMargin = px(16) })
                 CarModel.text(ctx, m.errorMessage)?.let { body.addView(textView(it, 15f, 0xFFF28B82.toInt()), lp(-2, -2).apply { topMargin = px(6) }) }
@@ -885,7 +934,7 @@ class TemplateRenderer(
         val place = rows.add(listOf(entry { spinner().apply { layoutParams = lp(-1, px(96)) } }))
         val screen = building?.also { it.waiting++ }
         val compact = compactHeaders
-        delegate.requestItemRange(0, size - 1, object : OnDoneCallback {
+        val answer = object : OnDoneCallback {
             override fun onSuccess(response: Bundleable?) {
                 val items = try { response?.get() as? List<*> } catch (_: Exception) { null } ?: return
                 activity.runOnUiThread {
@@ -896,11 +945,12 @@ class TemplateRenderer(
                     } finally {
                         compactHeaders = outer
                     }
-                    section.onItemVisibilityChangedDelegate?.sendItemVisibilityChanged(0, size - 1, callbacks.done())
+                    sendToApp { section.onItemVisibilityChangedDelegate?.sendItemVisibilityChanged(0, size - 1, callbacks.done()) }
                     screen?.arrived()
                 }
             }
-        })
+        }
+        sendToApp { delegate.requestItemRange(0, size - 1, answer) }
     }
 
     private fun sectionEntries(section: Section<*>, items: List<*>): List<() -> View> {
@@ -1039,7 +1089,7 @@ class TemplateRenderer(
         } }
         card.addView(line, lp(-1, -2))
         if (b.belowActions.isNotEmpty()) card.addView(actionButtons(b.belowActions, center = false).apply { setPadding(0, px(8), 0, 0) })
-        b.onClickDelegate?.let { click -> card.setOnClickListener { click.sendClick(callbacks.done()) } }
+        b.onClickDelegate?.let { click -> card.setOnClickListener { sendToApp { click.sendClick(callbacks.done()) } } }
         return card
     }
 
@@ -1162,7 +1212,7 @@ class TemplateRenderer(
     }
 
     private fun notifyVisible(list: ItemList, count: Int) {
-        if (count > 0) list.onItemVisibilityChangedDelegate?.sendItemVisibilityChanged(0, count - 1, callbacks.done())
+        if (count > 0) sendToApp { list.onItemVisibilityChangedDelegate?.sendItemVisibilityChanged(0, count - 1, callbacks.done()) }
     }
 
     private fun row(r: Row, list: ItemList?, index: Int, radio: Boolean? = null): View {
@@ -1227,7 +1277,9 @@ class TemplateRenderer(
             v.addView(SwitchCompat(ctx).apply {
                 isChecked = toggle.isChecked
                 isEnabled = toggle.isEnabled
-                setOnCheckedChangeListener { _, checked -> toggle.onCheckedChangeDelegate.sendCheckedChange(checked, callbacks.done()) }
+                setOnCheckedChangeListener { _, checked ->
+                    sendToApp { toggle.onCheckedChangeDelegate.sendCheckedChange(checked, callbacks.done()) }
+                }
             }, lp(-2, -2).apply { marginStart = px(12) })
             if (r.onClickDelegate == null) v.setOnClickListener { (v.getChildAt(v.childCount - 1) as SwitchCompat).toggle() }
         }
@@ -1238,8 +1290,8 @@ class TemplateRenderer(
         }
         val click = r.onClickDelegate
         when {
-            selectable -> v.setOnClickListener { list!!.onSelectedDelegate!!.sendSelected(index, callbacks.done()) }
-            click != null -> v.setOnClickListener { click.sendClick(callbacks.done()) }
+            selectable -> v.setOnClickListener { sendToApp { list!!.onSelectedDelegate!!.sendSelected(index, callbacks.done()) } }
+            click != null -> v.setOnClickListener { sendToApp { click.sendClick(callbacks.done()) } }
         }
         if (!r.isEnabled) { v.alpha = 0.4f; v.isEnabled = false; v.setOnClickListener(null) }
         if (!v.hasOnClickListeners()) v.background = null
@@ -1319,7 +1371,7 @@ class TemplateRenderer(
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(px(8), 0, px(8), px(14))
             g.onClickDelegate?.let { click ->
-                setOnClickListener { click.sendClick(callbacks.done()) }
+                setOnClickListener { sendToApp { click.sendClick(callbacks.done()) } }
                 foreground = ctx.getDrawable(R.drawable.bg_list_row)
             }
         }
@@ -1402,7 +1454,7 @@ class TemplateRenderer(
         // Cells carry 8dp of padding: 16dp gaps, and 24dp from the panel's edge to the art.
         val v = column().apply {
             setPadding(px(8), 0, px(8), px(16))
-            g.onClickDelegate?.let { click -> setOnClickListener { click.sendClick(callbacks.done()) } }
+            g.onClickDelegate?.let { click -> setOnClickListener { sendToApp { click.sendClick(callbacks.done()) } } }
         }
         val box = FrameLayout(ctx)
         if (g.isLoading) {
@@ -1488,7 +1540,10 @@ class TemplateRenderer(
 
     private fun headerActionView(a: Action): View = when (a.type) {
         Action.TYPE_APP_ICON -> appButton(px(36)).also { it.layoutParams = lp(px(56), px(56)) }
-        Action.TYPE_BACK -> iconButton(R.drawable.ic_back) { a.onClickDelegate?.sendClick(callbacks.done()) ?: callbacks.onBack() }
+        Action.TYPE_BACK -> iconButton(R.drawable.ic_back) {
+            val delegate = a.onClickDelegate
+            if (delegate != null) sendToApp { delegate.sendClick(callbacks.done()) } else callbacks.onBack()
+        }
         else -> actionView(a, toolbar = true)
     }
 
@@ -1496,7 +1551,7 @@ class TemplateRenderer(
         when {
             a.type == Action.TYPE_MEDIA_PLAYBACK && a.onClickDelegate == null -> callbacks.showPlayback()
             a.type == Action.TYPE_BACK && a.onClickDelegate == null -> callbacks.onBack()
-            else -> a.onClickDelegate?.sendClick(callbacks.done())
+            else -> sendToApp { a.onClickDelegate?.sendClick(callbacks.done()) }
         }
     }
 

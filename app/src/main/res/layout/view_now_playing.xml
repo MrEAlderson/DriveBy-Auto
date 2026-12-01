@@ -56,7 +56,7 @@
                 android:id="@+id/np_source"
                 android:layout_width="@dimen/touch"
                 android:layout_height="@dimen/touch"
-                android:layout_marginStart="@dimen/np_source_margin"
+                android:layout_marginStart="@dimen/np_player_source_margin"
                 android:background="@drawable/bg_round_button">
 
                 <de.marcely.testauto.SquareImageView

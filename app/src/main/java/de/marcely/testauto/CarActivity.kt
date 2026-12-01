@@ -346,6 +346,8 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     override fun onDestroy() {
         // Not on stop: what is embedded stays open while the screen is in the background.
         if (::embedded.isInitialized) embedded.close(animate = false)
+        // Lets go of the text-to-speech engine.
+        if (::conversations.isInitialized) conversations.destroy()
         super.onDestroy()
     }
 
@@ -1508,6 +1510,8 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
             if (mode == Mode.BROWSE && adapter.rows.isNotEmpty()) {
                 preSearchRows = sortedBase ?: adapter.rows
             }
+            // Its button is right from the first frame on.
+            bar.prepare()
             searchBar.isVisible = true
             searchField.text = null
             pendingTransition = null
@@ -1560,12 +1564,19 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     private fun searchLive(query: String) {
         if (!searchBar.isVisible) return
         if (query.isBlank()) { showContent(emptyList()); return }
-        conn.search(query, object : MediaBrowserCompat.SearchCallback() {
+        // With nothing to look at yet, the placeholder of a loading page stands in until the
+        // answer. Results already there simply stay until the new ones take their place.
+        if (adapter.itemCount == 0 && !loading.isVisible) showLoading()
+        val started = conn.search(query, object : MediaBrowserCompat.SearchCallback() {
             override fun onSearchResult(q: String, extras: Bundle?, items: MutableList<MediaItem>) {
                 if (!searchBar.isVisible || searchField.text.toString() != q) return
                 showContent(BrowseAdapter.buildRows(items, searchStyle(extras), forceParent = true, groups = false), animate = false)
             }
+            override fun onError(q: String, extras: Bundle?) {
+                if (searchBar.isVisible && searchField.text.toString() == q) hideLoading()
+            }
         })
+        if (!started) hideLoading()
     }
 
     /** Search results follow only the hints the app gives for the whole result set (list by default). */
@@ -1581,6 +1592,8 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         pendingTransition = 1
         updateToolbar()
         bindTabs()
+        // The results' bar and buttons take over from the search bar softly, not in one frame.
+        easeIn(btnBack, headerTitle, fabs, bottomTabs)
         showLoading()
         val started = conn.search(query, object : MediaBrowserCompat.SearchCallback() {
             override fun onSearchResult(q: String, extras: Bundle?, items: MutableList<MediaItem>) {
@@ -1602,6 +1615,12 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
             conn.controller?.transportControls?.playFromSearch(query, null)
             showMessage(getString(R.string.search_played))
         }
+    }
+
+    private fun easeIn(vararg views: View) = views.filter { it.isVisible }.forEach {
+        it.animate().cancel()
+        it.alpha = 0f
+        it.animate().alpha(1f).setStartDelay(0).setDuration(SEARCH_FADE_MS).start()
     }
 
     /** What the queue page was last drawn from. */
@@ -1660,14 +1679,19 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     }
 
     private fun startVoice() {
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_PROMPT, getString(R.string.voice_prompt))
-        try {
-            voice.launch(intent)
-        } catch (_: ActivityNotFoundException) {
-            Toast.makeText(this, R.string.voice_unavailable, Toast.LENGTH_SHORT).show()
+        if (CarSearch.isVoiceAvailable(this)) {
+            try {
+                voice.launch(CarSearch.speechIntent().putExtra(RecognizerIntent.EXTRA_PROMPT, getString(R.string.voice_prompt)))
+                return
+            } catch (_: ActivityNotFoundException) {
+                CarSearch.voiceFailed()
+            } catch (_: SecurityException) {
+                CarSearch.voiceFailed()
+            }
         }
+        // Typing instead, where there is something to search.
+        if (searchSupported) setSearchVisible(true)
+        else Toast.makeText(this, R.string.voice_unavailable, Toast.LENGTH_SHORT).show()
     }
 
     // ---------------------------------------------------------------- playback view
@@ -1841,7 +1865,20 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         stopAwaiting()
         messageBox.isVisible = false
         clearEntries(if (pendingTransition != null) 0 else null)
+        loading.animate().cancel()
+        loading.alpha = 1f
         loading.isVisible = true
+    }
+
+    /** In a search the placeholder fades out while the results fade in; elsewhere it just goes. */
+    private fun hideLoading(fade: Boolean = mode == Mode.SEARCH || searchBar.isVisible) {
+        loading.animate().cancel()
+        val gone = Runnable {
+            loading.isVisible = false
+            loading.alpha = 1f
+        }
+        if (fade && loading.isVisible) loading.animate().alpha(0f).setDuration(CarMotion.IN_MS).withEndAction(gone).start()
+        else gone.run()
     }
 
     /**
@@ -1858,7 +1895,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     ): Boolean {
         stopAwaiting()
         startup.dismiss()
-        loading.isVisible = false
+        hideLoading()
         messageBox.isVisible = false
         if (!animate) pendingTransition = null
         if (sortedBase != null && sortedKey == pageKey()) {
@@ -1889,7 +1926,8 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         // load), or ones still on their way in, would look like the transition playing again.
         content.itemAnimator = if (refresh && listSettled() && texts(adapter.rows) != texts(rows)) list.animator else null
         val changed = adapter.submit(rows)
-        updateAlphaFab()
+        // The paging column too, not only after the layout: see updateAlphaFab.
+        updatePaging()
         // A list that comes back stays put, unless the page is entered anew (a push).
         if (scrollToTop && !(keptPlace && direction != 1) && (changed || direction != null)) content.scrollToPosition(0)
         content.post { updatePaging() }
@@ -1905,7 +1943,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         stopAwaiting()
         startup.dismiss()
         clearEntries(0)
-        loading.isVisible = false
+        hideLoading(fade = false)
         messageBox.isVisible = true
         messageText.text = text
         for ((btn, a) in listOf(messageAction to action, messageAction2 to action2)) {
@@ -1948,6 +1986,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         /** Pages whose lists stay built: the tabs and a few levels below. */
         const val KEPT_LISTS = 7
         const val REFRESH_FADE_MS = 220L
+        const val SEARCH_FADE_MS = 240L
         /** Over the playback view, under the launcher, the error panel and the banner. */
         const val QUEUE_Z = 0.5f
         const val NO_QUEUE_ID = -1L

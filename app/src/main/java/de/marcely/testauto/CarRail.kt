@@ -158,7 +158,8 @@ class CarRail(
         val context = activity.applicationContext
         ArtLoader.background {
             // The Android apps last: where an app is both, the rail means its car screen.
-            val now = MediaApp.discover(context) + MediaApp.androidApps(context)
+            // A game can be both listed for the car and added by hand: once is enough.
+            val now = (MediaApp.discover(context) + MediaApp.androidApps(context)).distinctBy { it.shortcutId }
             activity.runOnUiThread {
                 found = now
                 if (now == apps) return@runOnUiThread
@@ -192,8 +193,10 @@ class CarRail(
         }
         val allowed = Settings.switcherApps(activity)
         // Android apps were each added by hand: the choice among the car apps doesn't cover them.
-        val visible = if (allowed == null) apps else apps.filter { it.android || it.shortcutId in allowed }
-        shown = if (showingMediaOnly) visible.filter { !it.isNav && !it.messaging } else visible
+        val added = Settings.androidApps(activity)
+        val visible = if (allowed == null) apps
+        else apps.filter { (it.android && it.packageName in added) || it.shortcutId in allowed }
+        shown = if (showingMediaOnly) visible.filter { !it.isNav && !it.messaging && !it.android } else visible
         grid.adapter?.notifyDataSetChanged()
     }
 

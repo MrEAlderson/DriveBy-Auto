@@ -1,7 +1,7 @@
 package de.marcely.testauto.carapp
 
+import de.marcely.testauto.RootShell
 import de.marcely.testauto.SpoofModule
-import java.util.concurrent.TimeUnit
 
 /**
  * Unlocks an app for the car host via root: enables its car service and adds it to the AA Spoof
@@ -34,7 +34,12 @@ object ModuleScope {
             return
         }
         Thread {
-            ensure(pkg)
+            // The screen waits for this: it goes on whatever happens here.
+            try {
+                ensure(pkg)
+            } catch (e: Exception) {
+                android.util.Log.w("ModuleScope", "can't ensure $pkg", e)
+            }
             main.post { then() }
         }.start()
     }
@@ -44,6 +49,7 @@ object ModuleScope {
      * found disabled, gets enabled), without touching it if nothing is missing. Only a changed app
      * is force-stopped, so a running app the module is already injected into keeps playing.
      */
+    @Synchronized // One at a time: two screens must not stop the same app over each other.
     fun ensure(pkg: String, disabledService: String? = null): Result {
         val service = disabledService
         synchronized(ensured) { if (pkg in ensured && service == null) return Result.ALREADY }
@@ -69,6 +75,7 @@ object ModuleScope {
      * Prepares [pkg] for our car host unconditionally: switches its car service on (apps keep it
      * disabled until Android Auto is installed), adds it to the module scope, and restarts it.
      */
+    @Synchronized
     fun prepare(pkg: String, service: String?): Boolean {
         checkNames(pkg, service)
         val enable = service?.let { "pm enable '$pkg/$it' >/dev/null; " } ?: ""
@@ -82,6 +89,7 @@ object ModuleScope {
      * Enables the (just installed) module for [ownPackage] and Maps, and stops the apps in its scope
      * so they load its current build the next time they start. [ownPackage] itself isn't stopped.
      */
+    @Synchronized
     fun activate(ownPackage: String): Boolean {
         checkNames(ownPackage, null)
         val inScope = "$CLI scope ls $MODULE | awk -v p='$ownPackage' '\$1==p{f=1} END{exit !f}'"
@@ -105,9 +113,7 @@ object ModuleScope {
 
     /** Runs [cmd] as root and returns its exit code, or -1 if root is unavailable. */
     private fun run(cmd: String): Int = try {
-        val p = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
-        p.inputStream.bufferedReader().readText()
-        if (p.waitFor(30, TimeUnit.SECONDS)) p.exitValue() else { p.destroy(); -1 }
+        RootShell.run(cmd, 30).code
     } catch (_: Exception) {
         -1
     }

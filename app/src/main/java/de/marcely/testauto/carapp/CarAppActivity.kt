@@ -5,7 +5,9 @@ package de.marcely.testauto.carapp
 import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -65,6 +67,7 @@ import com.google.android.material.button.MaterialButton
 import de.marcely.testauto.ArtLoader
 import de.marcely.testauto.CarBanner
 import de.marcely.testauto.CarMotion
+import de.marcely.testauto.LaunchRules
 import de.marcely.testauto.CarRail
 import de.marcely.testauto.CarScale
 import de.marcely.testauto.CarSession
@@ -348,6 +351,13 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         // The next connection brings new screens; what is shown can't be kept for them. It
         // goes now: back on screen it would show as it was, maybe drawn for the other
         // orientation, for as long as building its successor takes.
+        clearScreens()
+        startsOver = true
+        bindMediaController(null)
+    }
+
+    /** Takes away everything the app has shown, and what was kept of it. */
+    private fun clearScreens() {
         forgetScreens()
         finishTabSwitch()
         templateHost.removeAllViews()
@@ -356,8 +366,28 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         current = null
         currentDepth = 0
         drawnFor = null
-        startsOver = true
+    }
+
+    /**
+     * The app's process is gone. Its screens go too: their taps would reach nobody, and the same
+     * template sent again would leave them in place.
+     */
+    override fun onConnectionLost() {
+        clearScreens()
+        removeEntriesCover()
+        deferred = null
+        underneath = null
+        quietUntil = 0
+        awaitedUntil = 0
+        returningUntil = 0
+        playerDepth = null
+        surfaceCallback = null
+        surface.isVisible = false
+        removeAlertView()
+        hidePlaybackOverlay()
         bindMediaController(null)
+        splash?.dismiss()
+        showConnectingDelayed(0)
     }
 
     override fun onStop() {
@@ -516,6 +546,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
                 // From underneath: the sheet slides away from over it.
                 showPrevious(previous)
                 sink(leaving, previous.second, sheet, ownBackground = playing)
+                expectReturn()
             }
         }
         host.back()
@@ -820,10 +851,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
             }
             templateHost.flingAway(leaving) { templateHost.removeView(leaving) }
             if (previous == null) { current = null; currentDepth--; drawnFor = null; dropWaiting() }
-            if (steps > 1) {
-                returningTo = currentDepth
-                returningUntil = SystemClock.uptimeMillis() + RETURN_PATIENCE_MS
-            }
+            expectReturn()
             // The app goes back a screen at a time.
             repeat(steps) { host.back() }
         }
@@ -919,7 +947,8 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
             showPrevious(previous, 1)
             fadeTabs(previous.second, ready = true)
         }
-        if (steps > 1) {
+        if (previous != null) expectReturn()
+        else if (steps > 1) {
             returningTo = 1
             returningUntil = SystemClock.uptimeMillis() + RETURN_PATIENCE_MS
         }
@@ -933,9 +962,20 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         }
     }
 
-    /** On the way back over several screens at once, until (uptime): those between are skipped. */
+    /**
+     * On the way back, until (uptime): screens deeper than the one gone back to are skipped.
+     * Those are the ones between when going several at once, and any the app sent before it
+     * heard of the way back. Shown, they would reopen what was just closed: the playback view,
+     * swiped away right after the screen over it, came back and had to be swiped again.
+     */
     private var returningTo = 0
     private var returningUntil = 0L
+
+    /** The screen now showing is where going back leads; the app has yet to get there. */
+    private fun expectReturn() {
+        returningTo = currentDepth
+        returningUntil = SystemClock.uptimeMillis() + RETURN_PATIENCE_MS
+    }
 
     private fun show(wrapper: TemplateWrapper) {
         if (templateHost.isBusy) { deferred = wrapper; return }
@@ -1074,7 +1114,13 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         } else {
             val before = previous?.template
             // Going deeper the new screen may be a sheet; going back, the one that leaves.
-            val up = if (old != null && depth > currentDepth) sheetFor(before, template, depth) else null
+            // Search results take over from the search in a fade, with nothing sliding.
+            val results = before is SearchTemplate && template !is MediaPlaybackTemplate && depth > currentDepth
+            if (results) renderer.headersOf(view).forEach {
+                it.alpha = 0f
+                it.animate().alpha(1f).setDuration(SEARCH_FADE_MS).start()
+            }
+            val up = if (old != null && depth > currentDepth && !results) sheetFor(before, template, depth) else null
             val down = if (old != null && before != null && depth < currentDepth) sheetFor(template, before, currentDepth)
                 else null
             when {
@@ -1226,7 +1272,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
                 val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, (12 * d).toInt(), 0, 0) }
                 alert.actions.forEach { a ->
                     row.addView(pillButton(CarModel.text(context, a.title) ?: "") {
-                        a.onClickDelegate?.sendClick(done())
+                        sendToApp { a.onClickDelegate?.sendClick(done()) }
                         removeAlertView()
                     }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = (12 * d).toInt() })
                 }
@@ -1248,7 +1294,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
     }
 
     private fun dismissAlert(alert: Alert, reason: Int) {
-        alert.callbackDelegate?.sendCancel(reason, done())
+        sendToApp { alert.callbackDelegate?.sendCancel(reason, done()) }
         removeAlertView()
     }
 
@@ -1265,27 +1311,59 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
 
     override fun onStartCarApp(intent: Intent) {
         val destination = intent.data?.toString()
-        if (Navigation.isRequest(intent.action, destination)) {
-            navigate(destination)
-            return
+        when (LaunchRules.carAppStart(intent.action, destination, intent.component?.packageName,
+            intent.`package`, app.packageName)
+        ) {
+            LaunchRules.CarAppStart.NAVIGATE -> navigate(destination)
+            // An intent of our own with nothing but the number. Never by way of root.
+            LaunchRules.CarAppStart.DIAL -> startOutside(Intent(Intent.ACTION_DIAL, intent.data))
+            LaunchRules.CarAppStart.OWN_APP -> startOwnScreen(intent)
+            LaunchRules.CarAppStart.REFUSED -> refuseStart(intent)
         }
-        val target = when (intent.action) {
-            Intent.ACTION_DIAL, Intent.ACTION_CALL -> Intent(Intent.ACTION_DIAL, intent.data)
-            else -> intent
+    }
+
+    /** A screen of the car app's own, asked for with [intent]: shown inside this one where that works. */
+    private fun startOwnScreen(intent: Intent) {
+        val target = ownActivity(intent) ?: return refuseStart(intent)
+        // Embedded already, there is no room for another screen inside.
+        if (embedded) startOutside(target)
+        else inside.show(app.label, LaunchTarget.Explicit(target, ownTask = false)) { startOutside(target) }
+    }
+
+    /**
+     * [intent] aimed at the activity of the car app that it means, or null if that is none. What
+     * could lead elsewhere or hand out access is left behind: selector, clip data and flags.
+     */
+    private fun ownActivity(intent: Intent): Intent? = try {
+        val clean = Intent(intent).apply {
+            selector = null
+            clipData = null
+            flags = 0
+            setPackage(null)
         }
-        val open = {
-            try {
-                startActivity(Intent(target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            } catch (_: Exception) {
-                onToast(getString(R.string.shortcut_app_missing), Toast.LENGTH_SHORT)
-            }
+        val component = clean.component
+            ?: packageManager.resolveActivity(Intent(clean).setPackage(app.packageName), 0)
+                ?.activityInfo?.let { ComponentName(it.packageName, it.name) }
+        component
+            ?.takeIf { packageManager.getActivityInfo(it, 0).packageName == app.packageName }
+            ?.let { clean.setComponent(it) }
+    } catch (_: PackageManager.NameNotFoundException) {
+        null
+    }
+
+    private fun startOutside(target: Intent) {
+        try {
+            startActivity(Intent(target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {
+            onToast(getString(R.string.shortcut_app_missing), Toast.LENGTH_SHORT)
         }
-        // Embedded already, there is no room for another screen inside; and without a screen to
-        // show for it there is nothing to embed.
-        val other = target.resolveActivity(packageManager)
-        if (embedded || other == null) open()
-        else inside.show(AppIdentity.label(this, other.packageName) ?: app.label,
-            LaunchTarget.Explicit(target, ownTask = false)) { open() }
+    }
+
+    private fun refuseStart(intent: Intent) {
+        // Not its data, which may say where the user is going or whom they know.
+        android.util.Log.w("CarAppActivity", "${app.packageName} may not start " +
+            "${intent.component?.flattenToShortString() ?: intent.action}")
+        onToast(getString(R.string.cal_start_refused, app.label), Toast.LENGTH_SHORT)
     }
 
     /** To the standard navigation app's car screen. While there is none, the drawer asks for it. */
@@ -1475,7 +1553,8 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         drawnFor = null
         host.stop()
         host.start()
-        host.resume()
+        // Otherwise onResume does it.
+        if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) host.resume()
     }
 
     private var autoUnlockTried = false
@@ -1485,9 +1564,18 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         Thread {
             val ok = ModuleScope.prepare(app.packageName, app.serviceClass)
             runOnUiThread {
-                if (ok) restartHost()
-                else showStatus(getString(R.string.cal_unlock_failed, app.label), progress = false,
-                    actions = listOf(getString(R.string.retry) to { restartHost() }))
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                if (!ok) {
+                    showStatus(getString(R.string.cal_unlock_failed, app.label), progress = false,
+                        actions = listOf(getString(R.string.retry) to { restartHost() }))
+                } else if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+                    restartHost()
+                } else {
+                    // Out of sight: onStart connects. The app was restarted, so the old line goes.
+                    host.stop()
+                    clearScreens()
+                    showConnectingDelayed()
+                }
             }
         }.start()
     }
@@ -1506,13 +1594,14 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
     private val HOLD_NEW_SPINNER_MS = 300L
     private val BURST_MS = 32L
     private val RETURN_PATIENCE_MS = 1500L
+    private val SEARCH_FADE_MS = 240L
     /** The longest a screen waits for the last of its rows before it is shown without them. */
     private val BUILD_PATIENCE_MS = 350L
 
-    private fun showConnectingDelayed() {
+    private fun showConnectingDelayed(delay: Long = CONNECTING_DELAY_MS) {
         statusBox.removeCallbacks(showConnecting)
         statusBox.isVisible = false
-        statusBox.postDelayed(showConnecting, CONNECTING_DELAY_MS)
+        statusBox.postDelayed(showConnecting, delay)
     }
 
     private fun showStatus(text: String, progress: Boolean, actions: List<Pair<String, () -> Unit>> = emptyList()) {
@@ -1548,12 +1637,15 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         },
         canReply = true,
         bindIcon = { v -> item.icon?.let { CarModel.icon(v, it, appIcon) } },
-        markRead = { item.conversationCallbackDelegate.sendMarkAsRead(done()) },
+        markRead = { sendToApp { item.conversationCallbackDelegate.sendMarkAsRead(done()) } },
         reply = { text, cb ->
-            item.conversationCallbackDelegate.sendTextReply(text, object : OnDoneCallback {
-                override fun onSuccess(response: Bundleable?) = cb(true)
-                override fun onFailure(response: Bundleable) = cb(false)
-            })
+            val sent = sendToApp {
+                item.conversationCallbackDelegate.sendTextReply(text, object : OnDoneCallback {
+                    override fun onSuccess(response: Bundleable?) = cb(true)
+                    override fun onFailure(response: Bundleable) = cb(false)
+                })
+            }
+            if (!sent) cb(false)
         },
     ))
 

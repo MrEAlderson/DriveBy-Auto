@@ -26,6 +26,7 @@
     <dimen name="np_side">24dp</dimen>
     <dimen name="np_bar_height">88dp</dimen>
     <dimen name="np_source_margin">8dp</dimen>
+    <dimen name="np_player_source_margin">@dimen/np_source_margin</dimen>
     <dimen name="np_header_title_margin">8dp</dimen>
     <dimen name="np_bar_end">16dp</dimen>
     <!-- Held upright it is worked by thumb: larger targets, further from the bottom edge. -->

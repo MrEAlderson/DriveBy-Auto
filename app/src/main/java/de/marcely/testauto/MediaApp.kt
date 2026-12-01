@@ -3,6 +3,7 @@ package de.marcely.testauto
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 
@@ -11,7 +12,8 @@ import android.net.Uri
  * - a media app exposing a [android.service.media.MediaBrowserService] ([CarActivity]);
  * - a Car App Library app exposing `androidx.car.app.CarAppService` (messaging, navigation, POI,
  *   charging, parking, IoT, weather…), hosted by [carapp.CarAppActivity];
- * - Google Maps, whose projected screen is hosted by [projection.CarProjectionActivity].
+ * - Google Maps, whose projected screen is hosted by [projection.CarProjectionActivity];
+ * - a game made for parked cars, which runs as it is ([AndroidAppActivity]).
  * Besides these there are the ordinary apps the user put into the app switcher ([androidApps]),
  * which run on a virtual display ([AndroidAppActivity]).
  * There is no per-app code.
@@ -68,11 +70,23 @@ data class MediaApp(
         const val CATEGORY_MEDIA = CATEGORY_PREFIX + "MEDIA"
         private const val CATEGORY_SETTINGS = CATEGORY_PREFIX + "SETTINGS"
         private const val CATEGORY_FEATURE_CLUSTER = "androidx.car.app.category.FEATURE_CLUSTER"
+        private const val CATEGORY_CAR_LAUNCHER = "android.intent.category.CAR_LAUNCHER"
 
         /** Apps the user asked for are sorted to the top; matching by label keeps patched builds working. */
         private val FEATURED = listOf("spotify", "youtube music", "soundcloud", "maps", "whatsapp")
 
         const val MAPS_PACKAGE = "com.google.android.apps.maps"
+
+        /**
+         * Android Auto itself and the system's car plumbing. They declare the services and entries
+         * car apps do, but have no car screen that could be shown here: never listed.
+         */
+        private val HIDDEN = setOf(
+            AndroidAutoInstaller.PACKAGE,           // Android Auto, or the stand-in for it
+            "com.google.android.projection.bumblebee", // its variant for phone screens
+            "com.google.android.gms",               // Google Play services
+            "com.android.bluetooth",                // the media library of a Bluetooth source
+        )
 
         /** Projection apps whose real AA screen we host (package -> driving-mode fallback deep link). */
         private val NAV_APPS = mapOf(
@@ -91,23 +105,26 @@ data class MediaApp(
 
         private fun carServices(ctx: Context): List<CarService> {
             val pm = ctx.packageManager
+            val declared = CarDeclarations(pm)
             // Apps often ship their car service disabled until Android Auto shows up; list those too.
             return pm.queryIntentServices(Intent(ACTION_CAR_APP), PackageManager.GET_RESOLVED_FILTER or PackageManager.MATCH_DISABLED_COMPONENTS)
                 .mapNotNull { ri ->
                     val si = ri.serviceInfo ?: return@mapNotNull null
-                    if (!si.exported || si.packageName == ctx.packageName) return@mapNotNull null
+                    if (!si.exported || si.packageName == ctx.packageName || si.packageName in HIDDEN) return@mapNotNull null
                     val cats = ri.filter?.categoriesIterator()?.asSequence()?.toList().orEmpty()
                     val category = cats.firstOrNull { it.startsWith(CATEGORY_PREFIX) && it != CATEGORY_FEATURE_CLUSTER }
                         ?: (CATEGORY_PREFIX + "OTHER")
                     CarService(si.packageName, si.name, category)
                 }
+                .filter { declared.has(it.packageName, USES_TEMPLATE) }
         }
 
-        /** Every app on the device Android Auto could show: media, templated car apps, and Maps. */
+        /** Every app on the device Android Auto would show: media, templated car apps, messengers, and Maps. */
         fun discover(ctx: Context): List<MediaApp> {
             val pm = ctx.packageManager
             val cal = carServices(ctx)
             val labels = AppIdentity.Labels(ctx)
+            val declared = CarDeclarations(pm)
             // Optionally show media apps through their own templated car screens instead.
             val templatedMedia = if (CarRail.Settings.templatedMedia(ctx))
                 cal.filter { it.category == CATEGORY_MEDIA }.map { it.packageName }.toSet() else emptySet()
@@ -116,6 +133,8 @@ data class MediaApp(
                 .asSequence()
                 .mapNotNull { it.serviceInfo }
                 .filter { it.exported && it.packageName != ctx.packageName && it.packageName !in templatedMedia }
+                .filter { it.packageName !in HIDDEN }
+                .filter { declared.has(it.packageName, USES_MEDIA) }
                 .distinctBy { it.packageName }
                 .map {
                     MediaApp(it.packageName, it.name, labels[it.packageName],
@@ -139,9 +158,29 @@ data class MediaApp(
             // Messengers that support Android Auto only through notifications (no car app service).
             val taken = (media + nav + templated).map { it.packageName }.toSet()
             val messengers = notificationMessengers(ctx, labels).filter { it.packageName !in taken }
-            return (media + nav + templated + messengers)
+            val listed = taken + messengers.map { it.packageName }
+            val games = parkedGames(ctx, labels).filter { it.packageName !in listed }
+            return (media + nav + templated + messengers + games)
                 .sortedWith(compareBy<MediaApp> { featuredRank(pm, it) }.thenBy { it.label.lowercase() })
         }
+
+        /**
+         * Games made for the car's screen: Android Auto runs the app itself while parked. They
+         * declare no descriptor, only a car launcher entry and that they are a game (the one kind
+         * of parked app Android Auto takes).
+         */
+        private fun parkedGames(ctx: Context, labels: AppIdentity.Labels): List<MediaApp> =
+            ctx.packageManager
+                .queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(CATEGORY_CAR_LAUNCHER), 0)
+                .asSequence()
+                .map { it.activityInfo.applicationInfo }
+                .filter { it.category == ApplicationInfo.CATEGORY_GAME }
+                .map { it.packageName }
+                .distinct()
+                // It is opened by its ordinary launcher entry.
+                .filter { it != ctx.packageName && it !in HIDDEN && ctx.packageManager.getLaunchIntentForPackage(it) != null }
+                .map { MediaApp(it, "", labels[it], android = true) }
+                .toList()
 
         /** The Android apps the user put into the app switcher, if that is switched on. */
         fun androidApps(ctx: Context): List<MediaApp> {
@@ -159,13 +198,32 @@ data class MediaApp(
                 .asSequence()
                 .map { it.activityInfo.packageName }
                 .distinct()
-                .filter { it != ctx.packageName && !it.startsWith(ctx.packageName + ".car.") }
+                .filter { it != ctx.packageName && !it.startsWith(ctx.packageName + ".car.") && it !in HIDDEN }
                 .map { MediaApp(it, "", labels[it], android = true) }
                 .sortedBy { it.label.lowercase() }
                 .toList()
         }
 
         private const val CAR_APP_META = "com.google.android.gms.car.application"
+        private const val USES_MEDIA = "media"
+        private const val USES_TEMPLATE = "template"
+        private const val USES_NOTIFICATION = "notification"
+
+        /**
+         * What each app declares to Android Auto. A car service alone is not enough for it to list an
+         * app: libraries bring media services into games, and other apps use them for their own ends.
+         */
+        private class CarDeclarations(private val pm: PackageManager) {
+            private val uses = HashMap<String, Set<String>>()
+
+            fun has(pkg: String, name: String): Boolean = name in uses.getOrPut(pkg) {
+                try {
+                    carUses(pm, pm.getApplicationInfo(pkg, PackageManager.GET_META_DATA))
+                } catch (_: PackageManager.NameNotFoundException) {
+                    emptySet()
+                }
+            }
+        }
 
         /** Launchable apps whose Android Auto descriptor declares `<uses name="notification"/>`. */
         private fun notificationMessengers(ctx: Context, labels: AppIdentity.Labels): List<MediaApp> {
@@ -174,10 +232,10 @@ data class MediaApp(
                 .asSequence()
                 .map { it.activityInfo.packageName }
                 .distinct()
-                .filter { it != ctx.packageName }
+                .filter { it != ctx.packageName && it !in HIDDEN }
                 .mapNotNull { pkg ->
                     val ai = try { pm.getApplicationInfo(pkg, PackageManager.GET_META_DATA) } catch (_: Exception) { return@mapNotNull null }
-                    if ("notification" !in carUses(pm, ai)) return@mapNotNull null
+                    if (USES_NOTIFICATION !in carUses(pm, ai)) return@mapNotNull null
                     MediaApp(pkg, "", labels[pkg], messaging = true)
                 }
                 .toList()
@@ -223,8 +281,7 @@ data class MediaApp(
             }
             data.getQueryParameter("cal")?.let { category ->
                 val svc = data.getQueryParameter("svc") ?: return null
-                val ok = pm.queryIntentServices(Intent(ACTION_CAR_APP).setPackage(pkg), PackageManager.MATCH_DISABLED_COMPONENTS)
-                    .any { it.serviceInfo?.name == svc }
+                val ok = carServices(ctx).any { it.packageName == pkg && it.name == svc }
                 if (!ok) return null
                 val label = AppIdentity.label(ctx, pkg) ?: pkg
                 return MediaApp(pkg, svc, label, carAppCategory = category)
@@ -273,6 +330,7 @@ data class MediaApp(
 
         /** The classic media-library screen of [pkg], if it exposes a media browser service. */
         fun classicMedia(ctx: Context, pkg: String): MediaApp? {
+            if (!CarDeclarations(ctx.packageManager).has(pkg, USES_MEDIA)) return null
             val svc = ctx.packageManager.queryIntentServices(Intent(ACTION_BROWSE).setPackage(pkg), PackageManager.MATCH_DISABLED_COMPONENTS)
                 .firstOrNull { it.serviceInfo?.exported == true }?.serviceInfo ?: return null
             val settings = carServices(ctx).firstOrNull { it.packageName == pkg && it.category == CATEGORY_SETTINGS }?.name

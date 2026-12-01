@@ -38,6 +38,7 @@ class MediaConnection(
     private var browser: MediaBrowserCompat? = null
     private var started = false
     private var retries = 0
+    private var timeouts = 0            // attempts in a row that were met with silence
     private var spoofing = false        // this attempt presents us as Android Auto
     private var spoofDisabled = false   // Android Auto identity was refused; stay as ourselves
 
@@ -66,6 +67,7 @@ class MediaConnection(
         override fun onConnected() {
             val b = browser ?: return
             retries = 0
+            timeouts = 0
             try {
                 setController(MediaControllerCompat(ctx, b.sessionToken))
             } catch (_: Exception) {
@@ -85,18 +87,18 @@ class MediaConnection(
             // would still accept us as ourselves for controls — retry once under our real identity.
             if (spoofing && !spoofDisabled) {
                 spoofDisabled = true
-                browser?.let { b -> try { b.disconnect() } catch (_: Exception) {} }
-                browser = null
+                timeouts = 0
+                dropBrowser()
                 connectBrowser()
                 return
             }
             // Either the app rejected us (returned a null root), the service could not be bound,
             // or it never answered.
-            browser?.let { b -> try { b.disconnect() } catch (_: Exception) {} }
-            browser = null
+            dropBrowser()
             attachActiveSession()
             listener.onBrowseUnavailable()
-            if (retries < 1) scheduleReconnect() // one retry covers a cold start of the media app
+            // A media app may still be starting, as everything is when the head unit has just woken.
+            if (retries < FAILED_RETRIES) scheduleReconnect()
         }
     }
 
@@ -104,6 +106,7 @@ class MediaConnection(
         if (started) return
         started = true
         retries = 0
+        timeouts = 0
         spoofDisabled = false
         registerSessionsListener()
         // The module only spoofs inside apps in its scope. Add this app on first use (root), so any
@@ -120,8 +123,7 @@ class MediaConnection(
         started = false
         main.removeCallbacksAndMessages(null)
         unregisterSessionsListener()
-        browser?.let { b -> try { b.disconnect() } catch (_: Exception) {} }
-        browser = null
+        dropBrowser()
         setController(null)
     }
 
@@ -181,10 +183,30 @@ class MediaConnection(
         }
         // connect() is a one-way binder call: if the service throws inside it (e.g. "Package/uid
         // mismatch" when the AA Spoof module isn't injected into that app), no callback ever
-        // arrives. Treat silence as a failure so we fall back instead of loading forever.
+        // arrives. Silence has to end somewhere, so that we fall back instead of loading forever.
         main.postDelayed({
-            if (started && browser === attempt && !attempt.isConnected) connectionCallback.onConnectionFailed()
-        }, CONNECT_TIMEOUT_MS)
+            if (started && browser === attempt && !attempt.isConnected) onConnectTimeout()
+        }, CONNECT_TIMEOUTS_MS[timeouts.coerceAtMost(CONNECT_TIMEOUTS_MS.lastIndex)])
+    }
+
+    /**
+     * Silence is no refusal: a slow cold start looks the same. So the first time the same identity
+     * gets another, longer try, and only then does it count as a failure.
+     */
+    private fun onConnectTimeout() {
+        // Once we are down to our own name, the app has had its time to start.
+        if (!spoofDisabled && ++timeouts < CONNECT_TIMEOUTS_MS.size) {
+            dropBrowser()
+            connectBrowser()
+        } else {
+            timeouts = 0
+            connectionCallback.onConnectionFailed()
+        }
+    }
+
+    private fun dropBrowser() {
+        browser?.let { b -> try { b.disconnect() } catch (_: Exception) {} }
+        browser = null
     }
 
     private fun scheduleReconnect() {
@@ -193,8 +215,7 @@ class MediaConnection(
         retries++
         main.postDelayed({
             if (!started) return@postDelayed
-            browser?.let { b -> try { b.disconnect() } catch (_: Exception) {} }
-            browser = null
+            dropBrowser()
             connectBrowser()
         }, delay)
     }
@@ -236,8 +257,10 @@ class MediaConnection(
     }
 
     private companion object {
-        /** Long enough for a cold start of the media app's process. */
-        const val CONNECT_TIMEOUT_MS = 6000L
+        /** How long each attempt in a row may stay unanswered; the last is for a slow cold start. */
+        val CONNECT_TIMEOUTS_MS = longArrayOf(6_000, 14_000)
+        /** How often a refused or failed connection is tried again, ever further apart. */
+        const val FAILED_RETRIES = 3
     }
 
     private fun sessionManager() = ctx.getSystemService(MediaSessionManager::class.java)
