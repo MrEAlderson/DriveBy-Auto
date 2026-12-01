@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
+import de.marcely.testauto.projection.CarProjection
 
 /**
  * An Android Auto-capable app on this phone, in one of the forms Android Auto supports:
@@ -88,10 +89,8 @@ data class MediaApp(
             "com.android.bluetooth",                // the media library of a Bluetooth source
         )
 
-        /** Projection apps whose real AA screen we host (package -> driving-mode fallback deep link). */
-        private val NAV_APPS = mapOf(
-            MAPS_PACKAGE to "google.navigation:/?free_nav=1",
-        )
+        /** Maps' driving mode, as a deep link. */
+        private const val MAPS_DRIVE_LINK = "google.navigation:/?free_nav=1"
 
         /** By the name the app declares, so renaming it doesn't move it. */
         private fun featuredRank(pm: PackageManager, app: MediaApp): Int {
@@ -144,9 +143,9 @@ data class MediaApp(
                 }
                 .toList()
             val mediaPkgs = media.map { it.packageName }.toSet()
-            val nav = NAV_APPS.entries.mapNotNull { (pkg, link) ->
-                try { pm.getApplicationInfo(pkg, 0) } catch (_: Exception) { return@mapNotNull null }
-                MediaApp(pkg, "", labels[pkg], navDeepLink = link, projection = pkg == MAPS_PACKAGE)
+            // Projection apps whose real AA screen we host: every installed copy of Maps.
+            val nav = CarProjection.mapsPackages(ctx).map {
+                MediaApp(it, "", labels[it], navDeepLink = MAPS_DRIVE_LINK, projection = true)
             }
             val navPkgs = nav.map { it.packageName }.toSet()
             // Media apps keep the media UI (like Android Auto); settings screens hang off them.
@@ -271,10 +270,12 @@ data class MediaApp(
             if (data.scheme != URI_SCHEME || data.host != URI_HOST) return null
             val pkg = data.pathSegments.firstOrNull() ?: return null
             val pm = ctx.packageManager
-            if (pkg == MAPS_PACKAGE && data.getQueryParameter("svc").isNullOrEmpty() &&
-                data.getQueryParameter("and") != "1" && data.getQueryParameter("msg") != "1") {
+            if (data.getQueryParameter("svc").isNullOrEmpty() &&
+                data.getQueryParameter("and") != "1" && data.getQueryParameter("msg") != "1" &&
+                // The stock name counts without a car screen too: its screen says what is missing.
+                (pkg == MAPS_PACKAGE || CarProjection.mapsComponent(ctx, pkg) != null)) {
                 val label = AppIdentity.label(ctx, pkg) ?: return null
-                return MediaApp(pkg, "", label, navDeepLink = NAV_APPS[pkg], projection = true)
+                return MediaApp(pkg, "", label, navDeepLink = MAPS_DRIVE_LINK, projection = true)
             }
             if (data.getQueryParameter("and") == "1") {
                 if (pm.getLaunchIntentForPackage(pkg) == null) return null

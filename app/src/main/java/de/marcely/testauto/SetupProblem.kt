@@ -32,7 +32,11 @@ class SetupProblem(
 
         private fun androidAutoMissing(activity: Activity, appLabel: CharSequence) = SetupProblem(
             activity.getString(
-                if (AndroidAutoInstaller.isStubInstalled(activity)) R.string.problem_aa_stub else R.string.problem_aa_missing,
+                when {
+                    AndroidAutoInstaller.isHidden(activity) -> R.string.problem_aa_hidden
+                    AndroidAutoInstaller.isStubInstalled(activity) -> R.string.problem_aa_stub
+                    else -> R.string.problem_aa_missing
+                },
                 appLabel,
             ),
             listOf(

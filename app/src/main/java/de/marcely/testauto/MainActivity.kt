@@ -189,6 +189,10 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btn_aa_apk).setOnClickListener {
             launchSafely(this) { pickApk.launch(AndroidAutoInstaller.pickIntent()) }
         }
+        findViewById<Button>(R.id.btn_aa_spoof).setOnClickListener {
+            CarRail.Settings.setAaMode(this, CarRail.Settings.AaMode.SPOOF)
+            refreshAaMode()
+        }
         findViewById<Button>(R.id.btn_access).setOnClickListener {
             startSafely(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         }
@@ -547,8 +551,8 @@ class MainActivity : AppCompatActivity() {
                 ArtLoader.appIcon(row.findViewById<ImageView>(R.id.pick_icon), app.packageName, size)
                 row.findViewById<CheckBox>(R.id.pick_check).isChecked = checked[position]
                 val button = row.findViewById<Button>(R.id.pick_dpi)
-                // Only an added app has a dpi to choose.
-                button.isVisible = checked[position]
+                // Only an added app has a dpi to choose, and only one that follows it.
+                button.isVisible = checked[position] && !FytMedia.shows(context, app.packageName)
                 button.text = densities[position].label(context)
                 button.contentDescription = getString(R.string.app_dpi_button, app.label, button.text)
                 button.setOnClickListener {
@@ -646,6 +650,8 @@ class MainActivity : AppCompatActivity() {
             addAction(Intent.ACTION_PACKAGE_ADDED)
             addAction(Intent.ACTION_PACKAGE_REMOVED)
             addAction(Intent.ACTION_PACKAGE_CHANGED)
+            // Android Auto's system stub gets updated in place, which only announces this.
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
             addDataScheme("package")
         })
         refresh()
@@ -660,6 +666,7 @@ class MainActivity : AppCompatActivity() {
     /** Also on the way back from the root manager, Vector or an installer. */
     override fun onResume() {
         super.onResume()
+        refreshAaMode()
         refreshNavigationAppRow()
         checkSetup()
     }
@@ -721,7 +728,18 @@ class MainActivity : AppCompatActivity() {
 
         val aaInstalled = AndroidAutoInstaller.isInstalled(this)
         aaCard.isVisible = real && !aaInstalled
-        aaBody.setText(if (AndroidAutoInstaller.isStubInstalled(this)) R.string.aa_stub_installed else R.string.aa_missing_body)
+        val hidden = !aaInstalled && AndroidAutoInstaller.isHidden(this)
+        findViewById<TextView>(R.id.aa_title).setText(if (hidden) R.string.aa_hidden_title else R.string.aa_missing_title)
+        aaBody.setText(when {
+            hidden -> R.string.aa_hidden_body
+            AndroidAutoInstaller.isStubInstalled(this) -> R.string.aa_stub_installed
+            else -> R.string.aa_missing_body
+        })
+        // Installing it again can't fix a hidden one.
+        findViewById<View>(R.id.btn_aa_store).isVisible = !hidden
+        findViewById<View>(R.id.btn_aa_apk).isVisible = !hidden
+        // The real one can't be used while it is hidden; the spoof can.
+        findViewById<View>(R.id.btn_aa_spoof).isVisible = hidden
 
         val module = SpoofModule.state(this)
         aaStatus.isVisible = if (real) aaInstalled else module == SpoofModule.State.READY

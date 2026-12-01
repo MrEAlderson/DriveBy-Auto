@@ -278,7 +278,7 @@ class PlaybackPanel(
         }
         // Portrait: a short title keeps the room of a long one, so nothing moves between tracks.
         // (It sits at the bottom of that room, next to the artist.)
-        title.minLines = if (portrait) 2 else 0
+        arrangeText(endMargin = 0, minLines = if (portrait) 2 else 0, maxLines = 2)
         title.gravity = if (portrait) Gravity.BOTTOM else Gravity.TOP
         // Likewise the actions row, whether or not the track has custom actions.
         actionsRow.minimumHeight = if (portrait) res.getDimensionPixelSize(R.dimen.np_slot) else 0
@@ -320,25 +320,62 @@ class PlaybackPanel(
 
     /**
      * Portrait: the art takes as much of the space above the text as it can (up to most of the
-     * width between the side margins) and is centred in it, instead of a fixed size with a gap below.
+     * width between the side margins) and is centred in it, instead of a fixed size with a gap
+     * below. On a squat screen (a split-screen pane) that space leaves it only a small picture or
+     * none: there it stands beside title and artist, and the progress bar keeps the full width.
      */
     private fun fitPortraitArt() {
+        if (seekRow.height == 0) return
         val top = (14 * d).toInt()
-        val gapBelow = (20 * d).toInt()
-        val free = column.top + info.top - top - gapBelow
-        val maxW = body.width - 2 * res.getDimensionPixelSize(R.dimen.np_side)
-        // On a squat screen there may be no room left for it: better none than over the title.
-        val size = minOf((maxW * PORTRAIT_ART).toInt(), free).let { if (it < 64 * d) 0 else it }
-        val margin = top + ((free - size) / 2).coerceAtLeast(0)
+        val side = res.getDimensionPixelSize(R.dimen.np_side)
+        val maxW = body.width - 2 * side
+        // The column sits on the bottom edge, so the progress bar stays put however the text wraps.
+        val barTop = column.top + info.top + seekRow.top
+        // What title and artist need stacked, where the title always has two lines. Not read off
+        // the current layout, which differs beside the art: the choice must not depend on itself.
+        val textHeight = seekRow.top - title.height + 2 * title.lineHeight
+        val free = barTop - textHeight - top - (20 * d).toInt()
+        val stacked = minOf((maxW * PORTRAIT_ART).toInt(), free)
+        // Beside the text: down to just above the progress bar, leaving the text a readable width.
+        val gap = (20 * d).toInt()
+        val beside = minOf(barTop - top - (8 * d).toInt(), (maxW * PORTRAIT_ART_BESIDE).toInt(),
+            maxW - gap - (BESIDE_TEXT_MIN * d).toInt())
+        if (stacked < maxW * PORTRAIT_ART_STACKED_MIN && beside >= 96 * d && beside > stacked) {
+            insetText(0)
+            arrangeText(endMargin = beside + gap, minLines = 2, maxLines = if (barTop - top >= textHeight + title.lineHeight) 3 else 2)
+            placeArt(beside, top + (barTop - (8 * d).toInt() - top - beside) / 2, Gravity.TOP or Gravity.END, side)
+            return
+        }
+        // No room for it either way: better none than over the title.
+        val size = stacked.let { if (it < 64 * d) 0 else it }
         // Title and progress bar line up with the art. (The title always has two lines here, so
         // the width doesn't change its height, nor with it the room for the art.)
+        arrangeText(endMargin = 0, minLines = 2, maxLines = 2)
         insetText(if (size == 0) 0 else (maxW - size).coerceAtLeast(0) / 2)
+        placeArt(size, top + ((free - size) / 2).coerceAtLeast(0), Gravity.TOP or Gravity.CENTER_HORIZONTAL, 0)
+    }
+
+    private fun placeArt(size: Int, topMargin: Int, gravity: Int, endMargin: Int) {
         val lp = art.layoutParams as FrameLayout.LayoutParams
-        if (lp.width == size && lp.topMargin == margin) return
+        if (lp.width == size && lp.topMargin == topMargin && lp.gravity == gravity && lp.marginEnd == endMargin) return
         lp.width = size
         lp.height = size
-        lp.topMargin = margin
+        lp.topMargin = topMargin
+        lp.gravity = gravity
+        lp.marginEnd = endMargin
         art.layoutParams = lp
+    }
+
+    /** Title and artist, without the progress bar: [endMargin] keeps them clear of art beside them. */
+    private fun arrangeText(endMargin: Int, minLines: Int, maxLines: Int) {
+        if (title.minLines != minLines) title.minLines = minLines
+        if (title.maxLines != maxLines) title.maxLines = maxLines
+        for (view in listOf(title, subtitle.parent as View)) {
+            val lp = view.layoutParams as LinearLayout.LayoutParams
+            if (lp.marginEnd == endMargin) continue
+            lp.marginEnd = endMargin
+            view.layoutParams = lp
+        }
     }
 
     private fun insetText(inset: Int) {
@@ -1142,10 +1179,16 @@ class PlaybackPanel(
             Thread(r, "queue-reader").apply { isDaemon = true }
         }
         private const val ART_TAG = "PlaybackArt"
-        /** Portrait: the share of the width the cover takes at most. */
         /** A cut-off header title showing no more letters than this is hidden. */
         private const val STUBBY_TITLE = 5
+        /** Portrait: the share of the width the cover takes at most. */
         private const val PORTRAIT_ART = 0.86f
+        /** Portrait: a stacked cover smaller than this share of the width goes beside the text. */
+        private const val PORTRAIT_ART_STACKED_MIN = 0.5f
+        /** Beside the text: the share of the width the cover takes at most. */
+        private const val PORTRAIT_ART_BESIDE = 0.5f
+        /** Beside the cover: the width in dp the title keeps at least. */
+        private const val BESIDE_TEXT_MIN = 150
         /** Dragged beyond this share of its width the cover skips when let go. */
         private const val SWIPE_SHARE = 0.3f
         /** How long after a swipe a track change still counts as the swipe's doing. */

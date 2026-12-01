@@ -5,5 +5,9 @@
     <string-array name="xposed_scope">
         <item>de.marcely.testauto</item>
         <item>com.google.android.apps.maps</item>
+        <!-- Morphe's patched Maps. -->
+        <item>org.ungoogled.android.apps.maps.microg</item>
+        <!-- FYT head units: larger radio and Bluetooth music controls (FytMediaLayout). -->
+        <item>com.syu.music</item>
     </string-array>
 </resources>

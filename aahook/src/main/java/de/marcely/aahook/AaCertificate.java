@@ -48,6 +48,23 @@ final class AaCertificate {
     private AaCertificate() {}
 
     /**
+     * Whether [cert] (as PackageManager.hasSigningCertificate takes it: raw X.509 for type 0, its
+     * SHA-256 for type 1) is Android Auto's certificate.
+     */
+    static boolean matches(byte[] cert, int type) {
+        if (cert == null) return false;
+        try {
+            if (type == 1) {
+                return java.util.Arrays.equals(cert,
+                        java.security.MessageDigest.getInstance("SHA-256").digest(AA_CERT));
+            }
+            return java.util.Arrays.equals(cert, AA_CERT);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /**
      * Replaces the certificates of a (cloned) PackageInfo with Android Auto's real certificate, so
      * every signer the caller inspects — PackageInfo.signatures and SigningInfo's current signers
      * and history — reports Android Auto's identity (hash and X.509 re-encoding alike).

@@ -20,53 +20,16 @@
         android:layout_weight="1"
         android:background="@drawable/bg_media_panel">
 
-        <LinearLayout
+        <FrameLayout
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:orientation="vertical">
+            android:layout_height="match_parent">
 
-            <LinearLayout
-                android:id="@+id/banner_bar"
-                android:layout_width="match_parent"
-                android:layout_height="@dimen/np_bar_height"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingStart="@dimen/app_bar_start"
-                android:paddingEnd="@dimen/app_bar_end">
-
-                <FrameLayout
-                    android:id="@+id/btn_app"
-                    android:layout_width="@dimen/touch"
-                    android:layout_height="@dimen/touch"
-                    android:background="@drawable/bg_round_button"
-                    android:contentDescription="@string/apps">
-
-                    <de.marcely.testauto.SquareImageView
-                        android:id="@+id/app_icon"
-                        android:layout_width="@dimen/app_header_icon"
-                        android:layout_height="@dimen/app_header_icon"
-                        android:layout_gravity="center"
-                        android:importantForAccessibility="no"
-                        android:scaleType="centerCrop"
-                        app:circle="true" />
-                </FrameLayout>
-
-                <TextView
-                    android:id="@+id/header_title"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="@dimen/np_source_margin"
-                    android:layout_weight="1"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:textColor="@color/car_text"
-                    android:textSize="@dimen/np_title_text" />
-            </LinearLayout>
-
+            <!-- Below the banner; for some apps behind it (see FytMedia). -->
             <FrameLayout
+                android:id="@+id/app_content"
                 android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1">
+                android:layout_height="match_parent"
+                android:layout_marginTop="@dimen/np_bar_height">
 
                 <!-- The virtual display goes in here. -->
                 <FrameLayout
@@ -118,7 +81,69 @@
                         android:text="@string/open_app_plain" />
                 </LinearLayout>
             </FrameLayout>
-        </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/banner_bar"
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/np_bar_height"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="@dimen/app_bar_start"
+                android:paddingEnd="@dimen/app_bar_end">
+
+                <FrameLayout
+                    android:id="@+id/btn_app"
+                    android:layout_width="@dimen/touch"
+                    android:layout_height="@dimen/touch"
+                    android:background="@drawable/bg_round_button"
+                    android:contentDescription="@string/apps">
+
+                    <de.marcely.testauto.SquareImageView
+                        android:id="@+id/app_icon"
+                        android:layout_width="@dimen/app_header_icon"
+                        android:layout_height="@dimen/app_header_icon"
+                        android:layout_gravity="center"
+                        android:importantForAccessibility="no"
+                        android:scaleType="centerCrop"
+                        app:circle="true" />
+                </FrameLayout>
+
+                <TextView
+                    android:id="@+id/header_title"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/np_source_margin"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/car_text"
+                    android:textSize="@dimen/np_title_text" />
+            </LinearLayout>
+
+            <!-- On Bluetooth music of a FYT head unit: its list of paired devices. -->
+            <!-- Filled and named, so that it is plainly something to press; in the colours of
+                 the head unit's own buttons, as in the popup it opens. -->
+            <Button
+                android:id="@+id/btn_bluetooth_devices"
+                style="@style/CarPillButton"
+                android:layout_width="wrap_content"
+                android:layout_height="@dimen/touch"
+                android:layout_gravity="top|end"
+                android:contentDescription="@string/bluetooth_devices"
+                android:insetTop="4dp"
+                android:insetBottom="4dp"
+                android:paddingStart="18dp"
+                android:paddingEnd="22dp"
+                android:text="@string/bluetooth_devices_button"
+                android:textColor="@color/car_text"
+                android:textStyle="bold"
+                android:visibility="gone"
+                app:backgroundTint="@color/fyt_button"
+                app:icon="@drawable/ic_devices"
+                app:iconPadding="10dp"
+                app:iconSize="26dp"
+                app:iconTint="@color/car_text" />
+        </FrameLayout>
 
         <include layout="@layout/view_launcher" />
     </FrameLayout>

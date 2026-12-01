@@ -2,6 +2,7 @@ package de.marcely.testauto.carapp
 
 import de.marcely.testauto.RootShell
 import de.marcely.testauto.SpoofModule
+import de.marcely.testauto.projection.CarProjection
 
 /**
  * Unlocks an app for the car host via root: enables its car service and adds it to the AA Spoof
@@ -12,7 +13,11 @@ import de.marcely.testauto.SpoofModule
 object ModuleScope {
     private const val MODULE = SpoofModule.PACKAGE
     private const val CLI = "/data/adb/lspd/cli"
-    private const val MAPS = "com.google.android.apps.maps"
+    /** Prints the packages of the installed copies of Maps, as [CarProjection.mapsPackages] finds. */
+    private const val LIST_MAPS = "cmd package query-services --brief -a android.intent.action.MAIN " +
+        "-c ${CarProjection.CATEGORY_PROJECTION} | " +
+        "sed -n 's|^ *\\([A-Za-z0-9_.]*\\)/${CarProjection.MAPS_SERVICE}\$|\\1|p'"
+    private const val FYT_MEDIA = "com.syu.music"
     private const val EXIT_ALREADY = 10
 
     enum class Result { ALREADY, CHANGED, FAILED }
@@ -99,7 +104,9 @@ object ModuleScope {
             "$CLI scope add $MODULE $ownPackage/0 >/dev/null 2>&1; " +
             "$inScope && break; sleep 1; done; " +
             "$inScope || exit 1; " +
-            "pm path $MAPS >/dev/null 2>&1 && $CLI scope add $MODULE $MAPS/0 >/dev/null 2>&1; " +
+            "for p in \$($LIST_MAPS); do $CLI scope add $MODULE \$p/0 >/dev/null 2>&1; done; " +
+            // On FYT head units the module also enlarges their media app's screens in our pane.
+            "pm path $FYT_MEDIA >/dev/null 2>&1 && $CLI scope add $MODULE $FYT_MEDIA/0 >/dev/null 2>&1; " +
             // Only real app packages (with a dot): the scope may also hold "system" or "android".
             "for p in \$($CLI scope ls $MODULE | awk '\$1 ~ /^[A-Za-z0-9_]+[.][A-Za-z0-9_.]+\$/{print \$1}'); do " +
             "[ \$p = $ownPackage ] || am force-stop \$p; done; exit 0"

@@ -11,6 +11,8 @@
     <color name="car_text3">#80FFFFFF</color>
     <color name="car_accent">#FF8AB4F8</color>
     <color name="car_scrim">#B8000000</color>
+    <!-- Sampled from the buttons of a FYT head unit's own screens (FytMedia). -->
+    <color name="fyt_button">#FF3B434C</color>
     <!-- Sampled from Android Auto 18.1 (YT Music): app area panel, selected tab pill, search FAB. -->
     <color name="car_panel">#FF232529</color>
     <color name="car_tab_selected">#FF3B4757</color>

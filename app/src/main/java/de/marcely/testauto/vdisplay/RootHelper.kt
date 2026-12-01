@@ -4,6 +4,7 @@ package de.marcely.testauto.vdisplay
 
 import android.app.ActivityOptions
 import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Intent
 import android.os.Binder
 import android.os.Bundle
@@ -13,6 +14,7 @@ import android.os.Looper
 import android.os.Parcel
 import android.os.SystemClock
 import android.util.Log
+import android.view.Display
 import android.view.InputDevice
 import android.view.InputEvent
 import android.view.KeyCharacterMap
@@ -41,11 +43,18 @@ object RootHelper {
     private const val ATTACH_TIMEOUT_MS = 30_000L
 
     @Volatile private var clientUid = -1
+    @Volatile private var appPackage = ""
+
+    /** How often a hand-off is looked for: what passes it on may be there only briefly. */
+    private const val HAND_OFF_POLL_MS = 30L
+    /** How long a window has to stay in front to count as where the hand-off ended. */
+    private const val HAND_OFF_SETTLED_MS = 600L
 
     /** Arguments: the app's package, and the token that proves the broadcast is ours. */
     @JvmStatic
     fun main(args: Array<String>) {
         val (pkg, token) = args
+        appPackage = pkg
         @Suppress("DEPRECATION")
         Looper.prepareMainLooper()
         try {
@@ -73,10 +82,17 @@ object RootHelper {
                     RootProtocol.START -> {
                         val display = data.readInt()
                         val ownTask = data.readInt() == 1
+                        val follow = data.readInt() == 1
                         val intent = if (data.readInt() == RootProtocol.KIND_PENDING_INTENT) {
                             allowedIntentOf(PendingIntent.CREATOR.createFromParcel(data))
                         } else Intent.CREATOR.createFromParcel(data)
+                        // What the default display held before: only what comes after is followed.
+                        val before = if (follow) tasksBefore() else null
                         val started = intent != null && start(intent, display, clientUid / 100000, ownTask)
+                        if (started && before != null) {
+                            val launched = intent?.component?.packageName ?: intent?.`package`
+                            Thread { followHandOff(display, launched, before) }.start()
+                        }
                         reply?.writeInt(if (started) 1 else 0)
                     }
                     RootProtocol.MOTION -> {
@@ -201,19 +217,85 @@ object RootHelper {
         return result >= 0
     }
 
-    private fun tasksOn(display: Int): Int {
-        val service = try {
-            Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null)!!
-        } catch (_: ClassNotFoundException) {
-            activityManager() // Android 9
-        }
+    private fun taskService(): Any = try {
+        Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null)!!
+    } catch (_: ClassNotFoundException) {
+        activityManager() // Android 9
+    }
+
+    /** A task as the system lists it. */
+    private data class Task(val id: Int, val top: ComponentName)
+
+    /** The tasks with something in them on a display, the one in front first. */
+    private fun tasks(display: Int): List<Task> {
+        val service = taskService()
         val onDisplay = service.javaClass.methods.firstOrNull {
             it.name == "getAllRootTaskInfosOnDisplay" || it.name == "getAllStackInfosOnDisplay"
         }
         val infos = if (onDisplay != null) onDisplay.invoke(service, display) as List<*>
         else (method(service, "getAllStackInfos").invoke(service) as List<*>)
             .filter { it != null && it.javaClass.getField("displayId").getInt(it) == display }
-        return infos.count { it != null && it.javaClass.getField("topActivity").get(it) != null }
+        return infos.mapNotNull { info ->
+            if (info == null) return@mapNotNull null
+            val top = info.javaClass.getField("topActivity").get(info) as ComponentName? ?: return@mapNotNull null
+            val id = try {
+                info.javaClass.getField("taskId")
+            } catch (_: NoSuchFieldException) {
+                info.javaClass.getField("stackId") // Android 9
+            }.getInt(info)
+            Task(id, top)
+        }
+    }
+
+    private fun tasksOn(display: Int): Int = tasks(display).size
+
+    // ---------------------------------------------------------------- hand-offs
+
+    private fun tasksBefore(): List<Task>? = try {
+        tasks(Display.DEFAULT_DISPLAY)
+    } catch (e: Exception) {
+        Log.w(TAG, "can't list tasks: no hand-off is followed", e)
+        null
+    }
+
+    /**
+     * Some apps only pass on to another one: a head unit's radio app has its media app show the
+     * radio. That one's window opens on the default display, not on [display]. So if [display]
+     * is left empty and a window has come to the front there, it is moved over: one which wasn't
+     * there [before], or one of an app seen taking part.
+     */
+    private fun followHandOff(display: Int, launched: String?, before: List<Task>) {
+        val known = before.map { it.id }.toSet()
+        val inFront = before.firstOrNull()?.id
+        val takingPart = HashSet<String>()
+        launched?.let(takingPart::add)
+        val end = SystemClock.uptimeMillis() + RootProtocol.HAND_OFF_MS
+        var candidate: Task? = null
+        var since = 0L
+        try {
+            while (SystemClock.uptimeMillis() < end) {
+                Thread.sleep(HAND_OFF_POLL_MS)
+                val there = tasks(Display.DEFAULT_DISPLAY)
+                there.filter { it.id !in known }.forEach { takingPart.add(it.top.packageName) }
+                val front = there.firstOrNull()?.takeIf {
+                    it.top.packageName != appPackage &&
+                        (it.id !in known || it.id != inFront && it.top.packageName in takingPart)
+                }
+                if (front == null || tasksOn(display) > 0) {
+                    candidate = null
+                } else if (front != candidate) {
+                    candidate = front
+                    since = SystemClock.uptimeMillis()
+                } else if (SystemClock.uptimeMillis() - since >= HAND_OFF_SETTLED_MS) {
+                    val service = taskService()
+                    method(service, "moveRootTaskToDisplay", "moveStackToDisplay").invoke(service, front.id, display)
+                    Log.i(TAG, "followed $launched to ${front.top}: moved onto display $display")
+                    return
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "could not follow $launched onto display $display", e)
+        }
     }
 
     // ---------------------------------------------------------------- input

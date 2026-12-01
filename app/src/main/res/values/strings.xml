@@ -66,6 +66,8 @@
     <string name="cal_microphone_denied">Voice input needs the microphone. Allow it for this app in Android\'s settings.</string>
     <string name="cal_start_refused">%1$s may not open that from the car screen.</string>
     <string name="open_app_plain">Open app</string>
+    <string name="bluetooth_devices">Manage Bluetooth devices</string>
+    <string name="bluetooth_devices_button">Devices</string>
     <string name="messaging">Messaging</string>
     <string name="msg_need_access">Allow notification access so new messages can be shown, read aloud and answered here.</string>
     <string name="msg_none">No new messages from %1$s.</string>
@@ -229,6 +231,10 @@
     <string name="aa_mode_real_body">Uses the installed Android Auto; required for Google Maps. Needs root and Vector. Some apps (e.g. Maps, Spotify) also need AA Spoof.</string>
     <string name="aa_installed_version">Android Auto %1$s is installed.</string>
     <string name="aa_missing_title">Android Auto is not installed</string>
+    <string name="aa_hidden_title">Android Auto is installed but hidden</string>
+    <string name="aa_hidden_body">The system keeps hiding Android Auto from apps, so it can\'t be used here, and installing it again won\'t change that.\n\nA common cause is a supervised Google account (Family Link): Google restricts some apps there, and the parent\'s app limits can\'t allow them. Stopping the supervision, or using an account that isn\'t supervised, fixes it.\n\nThe spoof works without the real Android Auto.</string>
+    <string name="problem_aa_hidden">%1$s can\'t be shown because the system hides Android Auto from apps.\n\nIt is installed, but hidden, so it can\'t be started. A common cause is a supervised Google account (Family Link). Stop the supervision or use an account that isn\'t supervised, or use the spoof instead.</string>
+    <string name="problem_aa_hidden_maps">Google Maps can\'t be shown because the system hides Android Auto from apps.\n\nIt is installed, but hidden, so it can\'t be started. A common cause is a supervised Google account (Family Link). Stop the supervision or use an account that isn\'t supervised.</string>
     <string name="aa_missing_body">Required for this option.</string>
     <string name="spoof_ready">AA Spoof %1$s is active.</string>
     <string name="spoof_install">Install AA Spoof</string>
@@ -266,7 +272,6 @@
     <string name="problem_maps_spoof">Google Maps doesn\'t work with the spoof alone.\n\nYou chose \"Spoof\", but Maps draws its car screen with the real Android Auto\'s own code. Install Android Auto below; Car Media then switches to \"Real Android Auto\".</string>
 
     <!-- Root and Vector: without them, car screens stay closed -->
-    <string name="gate_checking">Checking root and Vector…</string>
     <string name="gate_check_again">Check again</string>
     <string name="gate_fix_root">Fix with root</string>
     <string name="gate_no_root_title">Root is required</string>

@@ -47,6 +47,7 @@ import de.marcely.testauto.Navigation
 import de.marcely.testauto.R
 import de.marcely.testauto.SetupProblem
 import de.marcely.testauto.StartupSplash
+import de.marcely.testauto.carapp.ModuleScope
 
 /**
  * Hosts Google Maps' real Android Auto car screen inside this app. A [SurfaceView] provides the
@@ -89,11 +90,13 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
     private val applySize = Runnable {
         if (started && host != null && (newWidth != hostWidth || newHeight != hostHeight)) {
             dropHost()
-            startProjection(CarProjection.mapsComponent(this) ?: return@Runnable, newWidth, newHeight)
+            startProjection(CarProjection.mapsComponent(this, mapsPackage) ?: return@Runnable, newWidth, newHeight)
         }
     }
     /** What this screen shows, for telling a reload from a fresh opening. */
     private var app: MediaApp? = null
+    /** The copy of Maps this screen hosts. */
+    private lateinit var mapsPackage: String
 
     private val voice = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val query = r.data?.takeIf { r.resultCode == Activity.RESULT_OK }
@@ -101,7 +104,7 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
             ?: return@registerForActivityResult
         // The way into Maps' car screen is the destination it starts with. With the surface gone
         // meanwhile, the projection that starts once it is back takes it.
-        Navigation.send(MediaApp.MAPS_PACKAGE, "google.navigation:q=" + Uri.encode(query))
+        Navigation.send(mapsPackage, "google.navigation:q=" + Uri.encode(query))
         restartForDestination()
     }
 
@@ -111,7 +114,7 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
             // Any app can send this. From Android 14 on the sender can be told, which :aahook
             // has Maps allow; before that there is no way to.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
-                sentFromPackage != MediaApp.MAPS_PACKAGE
+                sentFromPackage != mapsPackage
             ) {
                 android.util.Log.w("CarProjectionActivity", "voice search asked for by $sentFromPackage: ignored")
                 return
@@ -166,14 +169,15 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
         root.addView(errorPage, FrameLayout.LayoutParams(-1, -1))
 
         app = MediaApp.fromIntent(this, intent)
+        mapsPackage = app?.packageName ?: intent.data?.pathSegments?.firstOrNull() ?: MediaApp.MAPS_PACKAGE
         val reload = app?.let { CarSession.isReload(this, it, savedInstanceState) } ?: (savedInstanceState != null)
 
         // Android Auto's rail sits beside the projected display; Maps renders into the rest.
         de.marcely.testauto.CarScale.setContentView(this, R.layout.activity_projection)
         findViewById<FrameLayout>(R.id.projection_area).addView(root, 0, FrameLayout.LayoutParams(-1, -1))
-        rail = CarRail(this, findViewById(R.id.root), MediaApp.MAPS_PACKAGE, onMic = null)
+        rail = CarRail(this, findViewById(R.id.root), mapsPackage, onMic = null, recentSlot = "nav")
         if (!reload) cover()
-        ArtLoader.appIcon(this, MediaApp.MAPS_PACKAGE, px(88)) { icon ->
+        ArtLoader.appIcon(this, mapsPackage, px(88)) { icon ->
             mapsIcon = icon
             icon?.let { splash?.setIcon(it) }
         }
@@ -192,7 +196,7 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
             }
         })
 
-        val component = CarProjection.mapsComponent(this)
+        val component = CarProjection.mapsComponent(this, mapsPackage)
         if (component == null) {
             // Not a matter of the Android Auto setup.
             showWarning(getString(R.string.proj_no_maps), emptyList())
@@ -239,6 +243,12 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
                 started = false
             }
         })
+        // Maps takes us only with the module in it, and a copy installed after the module was
+        // activated isn't in its scope yet. Until it is, there is no surface to start it on.
+        surfaceView.isVisible = false
+        ModuleScope.ensureThen(this, mapsPackage) {
+            if (!isDestroyed) surfaceView.isVisible = true
+        }
     }
 
     private fun startProjection(component: ComponentName, width: Int, height: Int) {
@@ -246,7 +256,7 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
         hostWidth = width
         hostHeight = height
         // Maps' car screen takes a destination only as what it is started with.
-        val destination = Navigation.take(MediaApp.MAPS_PACKAGE)
+        val destination = Navigation.take(mapsPackage)
         val start = if (destination == null) Intent()
             else Intent(Intent.ACTION_VIEW, Uri.parse(Navigation.forMaps(destination))).setComponent(component)
         errorPage.isVisible = false
@@ -270,7 +280,7 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
     /** Starts Maps again while it is on show, to hand it a destination. */
     private fun restartForDestination() {
         if (host == null) return
-        val component = CarProjection.mapsComponent(this) ?: return
+        val component = CarProjection.mapsComponent(this, mapsPackage) ?: return
         dropHost()
         startProjection(component, hostWidth, hostHeight)
     }
@@ -279,7 +289,7 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
         super.onNewIntent(intent)
         CarSession.takeIntent(this, intent)
         // Out of sight there is no projection: the one starting later takes the destination.
-        if (host != null && Navigation.isWaiting(MediaApp.MAPS_PACKAGE)) restartForDestination()
+        if (host != null && Navigation.isWaiting(mapsPackage)) restartForDestination()
     }
 
     override fun onStart() {
@@ -370,7 +380,7 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
         mapsIcon?.let { splash?.setIcon(it) }
         val again = Runnable {
             reconnect = null
-            val component = CarProjection.mapsComponent(this)
+            val component = CarProjection.mapsComponent(this, mapsPackage)
             if (component == null) showError(getString(R.string.proj_lost))
             else if (surfaceView.holder.surface.isValid) startProjection(component, surfaceView.width, surfaceView.height)
         }
@@ -384,6 +394,7 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
         val spoof = CarRail.Settings.aaMode(this) == CarRail.Settings.AaMode.SPOOF
         val message = when {
             spoof -> R.string.problem_maps_spoof
+            AndroidAutoInstaller.isHidden(this) -> R.string.problem_aa_hidden_maps
             AndroidAutoInstaller.isStubInstalled(this) -> R.string.problem_aa_stub_maps
             else -> R.string.problem_aa_missing_maps
         }
@@ -435,7 +446,7 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
             outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: Outline) = outline.setOval(0, 0, view.width, view.height)
             }
-            ArtLoader.appIcon(this@CarProjectionActivity, MediaApp.MAPS_PACKAGE, px(72)) { setImageDrawable(
+            ArtLoader.appIcon(this@CarProjectionActivity, mapsPackage, px(72)) { setImageDrawable(
                 it?.let { bitmap -> BitmapDrawable(resources, bitmap) }) }
         }, LinearLayout.LayoutParams(px(72), px(72)))
         errorBox.addView(TextView(this).apply {
@@ -455,7 +466,7 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
     private fun cover() {
         splash?.cancel()
         splash = StartupSplash(findViewById(R.id.startup),
-            MediaAccent.forApp(this, MediaApp.MAPS_PACKAGE).strong)
+            MediaAccent.forApp(this, mapsPackage).strong)
         mapsIcon?.let { splash?.setIcon(it) }
     }
 
@@ -469,7 +480,7 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
     }
 
     private fun openMaps() =
-        packageManager.getLaunchIntentForPackage("com.google.android.apps.maps")?.let { startActivity(it) }
+        packageManager.getLaunchIntentForPackage(mapsPackage)?.let { startActivity(it) }
 
     companion object {
         private const val EXTRA_SKIP_AA_CHECK = "skip_aa_check"

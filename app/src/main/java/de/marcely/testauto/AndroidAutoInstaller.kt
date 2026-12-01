@@ -57,6 +57,16 @@ object AndroidAutoInstaller {
         false
     }
 
+    /**
+     * The full app is installed but the system hides it from this user (some ROMs do, and Play
+     * Store can set it), so no other app can find or start it. Installing again changes nothing.
+     */
+    fun isHidden(ctx: Context): Boolean = !isInstalled(ctx) && try {
+        !isStub(ctx.packageManager.getPackageInfo(PACKAGE, PackageManager.MATCH_UNINSTALLED_PACKAGES))
+    } catch (_: PackageManager.NameNotFoundException) {
+        false
+    }
+
     fun installedVersion(ctx: Context): String = installed(ctx)?.versionName ?: "?"
 
     private fun isStub(pi: PackageInfo) = pi.versionName?.contains("stub", ignoreCase = true) == true
@@ -197,8 +207,10 @@ object AndroidAutoInstaller {
         var cert: String? = null
         // The base APK must be Android Auto, signed with one of Android Auto's certificates.
         val base = parts.firstOrNull { !it.name.startsWith("split_") } ?: return ctx.getString(R.string.aa_bad_file)
+        // For APK files, Android 13 only reads the certificates if the old GET_SIGNATURES flag is
+        // set too; with GET_SIGNING_CERTIFICATES alone, every file looks unsigned.
         @Suppress("DEPRECATION")
-        val info = pm.getPackageArchiveInfo(base.path, PackageManager.GET_SIGNING_CERTIFICATES)
+        val info = pm.getPackageArchiveInfo(base.path, PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES)
             ?: return ctx.getString(R.string.aa_bad_file).also { android.util.Log.w("AAInstaller", "unparseable base ${base.name}") }
         val digests = certDigests(info)
         if (info.packageName != PACKAGE || digests.none { it in AA_CERTS }) {

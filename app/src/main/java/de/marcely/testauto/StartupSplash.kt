@@ -18,12 +18,20 @@ import androidx.core.view.isVisible
  * Only if that takes a while, a thin bar appears below. The screen is built underneath, and the
  * cover fades away once there is something to see.
  */
-class StartupSplash(private val root: View, accent: Int, show: Boolean = true) {
+class StartupSplash(
+    private val root: View,
+    accent: Int,
+    show: Boolean = true,
+    /** Stays until told to go, however long that takes. */
+    patient: Boolean = false,
+) {
     private val icon: ImageView = root.findViewById(R.id.startup_icon)
     private val progress: ProgressBar = root.findViewById(R.id.startup_progress)
     private val shownAt = SystemClock.uptimeMillis()
     private var breathing: ObjectAnimator? = null
     private var leaving = false
+    /** Taking over from a splash screen just shown: its icon is there already, so it doesn't enter. */
+    private val continuing = show && SystemClock.uptimeMillis() - handedOverAt < HAND_OVER_MS
 
     private val showProgress = Runnable { progress.animate().alpha(1f).setDuration(FADE_MS).start() }
     private val leave = Runnable { fadeAway() }
@@ -34,6 +42,7 @@ class StartupSplash(private val root: View, accent: Int, show: Boolean = true) {
     private val settled = Runnable { dismiss() }
 
     init {
+        handedOverAt = -HAND_OVER_MS
         // The same views serve again when a screen starts over.
         root.animate().cancel()
         root.alpha = 1f
@@ -44,13 +53,18 @@ class StartupSplash(private val root: View, accent: Int, show: Boolean = true) {
         root.isVisible = show
         if (show) {
             root.postDelayed(showProgress, PROGRESS_AFTER_MS)
-            root.postDelayed(giveUp, MAX_MS)
+            if (!patient) root.postDelayed(giveUp, MAX_MS)
         } else leaving = true
     }
 
     fun setIcon(bitmap: Bitmap) {
         icon.setImageBitmap(bitmap)
         if (leaving || breathing != null || icon.alpha > 0f) return
+        if (continuing) {
+            icon.alpha = 1f
+            breathe()
+            return
+        }
         icon.scaleX = ENTER_SCALE
         icon.scaleY = ENTER_SCALE
         icon.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(ENTER_MS)
@@ -110,16 +124,24 @@ class StartupSplash(private val root: View, accent: Int, show: Boolean = true) {
         }.start()
     }
 
-    private companion object {
-        const val MIN_MS = 500L
-        const val MAX_MS = 10_000L
-        const val PROGRESS_AFTER_MS = 200L
-        const val SETTLE_MS = 500L
-        const val ENTER_MS = 350L
-        const val FADE_MS = 250L
-        const val EXIT_MS = 220L
-        const val BREATH_MS = 900L
-        const val ENTER_SCALE = 0.85f
-        const val BREATH_SCALE = 1.05f
+    companion object {
+        private const val HAND_OVER_MS = 2_000L
+        private var handedOverAt = -HAND_OVER_MS
+
+        /** For a screen about to open another one, whose splash screen carries on from its own. */
+        fun handOver() {
+            handedOverAt = SystemClock.uptimeMillis()
+        }
+
+        private const val MIN_MS = 500L
+        private const val MAX_MS = 10_000L
+        private const val PROGRESS_AFTER_MS = 200L
+        private const val SETTLE_MS = 500L
+        private const val ENTER_MS = 350L
+        private const val FADE_MS = 250L
+        private const val EXIT_MS = 220L
+        private const val BREATH_MS = 900L
+        private const val ENTER_SCALE = 0.85f
+        private const val BREATH_SCALE = 1.05f
     }
 }

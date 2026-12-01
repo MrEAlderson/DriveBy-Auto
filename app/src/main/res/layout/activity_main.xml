@@ -118,6 +118,7 @@
                         android:padding="@dimen/ui_card_padding">
 
                         <TextView
+                            android:id="@+id/aa_title"
                             style="@style/Ui.Title"
                             android:text="@string/aa_missing_title" />
 
@@ -126,6 +127,13 @@
                             android:layout_marginBottom="8dp"
                             android:id="@+id/aa_body"
                             android:text="@string/aa_missing_body" />
+                        <Button
+                            android:id="@+id/btn_aa_spoof"
+                            style="@style/Ui.Button"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:visibility="gone"
+                            android:text="@string/problem_use_spoof" />
                         <Button
                             android:id="@+id/btn_aa_store"
                             style="@style/Ui.Button"

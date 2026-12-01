@@ -3,6 +3,7 @@ package de.marcely.testauto.carapp
 import android.content.Context
 import androidx.core.content.pm.PackageInfoCompat
 import de.marcely.testauto.MediaApp
+import de.marcely.testauto.SpoofModule
 
 /**
  * Media apps whose own templated car screen failed to start here (e.g. YouTube Music builds that
@@ -12,12 +13,32 @@ import de.marcely.testauto.MediaApp
 object CalFallback {
     private const val PREFS = "cal_fallback"
 
+    // No "pkg/class" key looks like this (those hold a slash).
+    private const val KEY_MODULE_STAMP = "module_stamp"
+
+    /**
+     * A failure may have been the module's (not the app's): once it is updated or reinstalled,
+     * everything marked broken gets another try.
+     */
+    private fun resetOnModuleUpdate(ctx: Context) {
+        val stamp = try {
+            ctx.packageManager.getPackageInfo(SpoofModule.PACKAGE, 0).lastUpdateTime
+        } catch (_: Exception) {
+            return
+        }
+        val p = prefs(ctx)
+        if (p.getLong(KEY_MODULE_STAMP, -1) == stamp) return
+        p.edit().clear().putLong(KEY_MODULE_STAMP, stamp).apply()
+    }
+
     fun isBroken(ctx: Context, app: MediaApp): Boolean {
+        resetOnModuleUpdate(ctx)
         val version = version(ctx, app.packageName) ?: return false
         return prefs(ctx).getLong(key(app), -1) == version
     }
 
     fun markBroken(ctx: Context, app: MediaApp) {
+        resetOnModuleUpdate(ctx)
         val version = version(ctx, app.packageName) ?: return
         prefs(ctx).edit().putLong(key(app), version).apply()
     }

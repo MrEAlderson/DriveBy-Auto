@@ -4,10 +4,12 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.os.Parcel
 import android.view.Surface
+import de.marcely.testauto.MediaApp
 
 /**
  * Constants and parcel builders for the private `com.google.android.gms.car.ICarProjection`
@@ -44,23 +46,31 @@ internal object CarProjection {
     const val DISPLAY_ID = 0
     const val REGION_ID = 0
 
-    private const val MAPS_PACKAGE = "com.google.android.apps.maps"
-    private const val MAPS_SERVICE = "com.google.android.apps.gmm.car.GmmCarProjectionService"
-    private const val CATEGORY_PROJECTION = "com.google.android.gms.car.category.CATEGORY_PROJECTION"
+    const val MAPS_SERVICE = "com.google.android.apps.gmm.car.GmmCarProjectionService"
+    const val CATEGORY_PROJECTION = "com.google.android.gms.car.category.CATEGORY_PROJECTION"
 
-    /** Resolves Maps' projection service component, or null if Maps isn't installed / lacks it. */
-    fun mapsComponent(ctx: Context): ComponentName? {
-        val pm = ctx.packageManager
-        val known = ComponentName(MAPS_PACKAGE, MAPS_SERVICE)
-        try {
-            pm.getServiceInfo(known, 0)
-            return known
-        } catch (_: Exception) {
-            // Fall back to scanning Maps' services for the projection category.
+    /**
+     * The installed copies of Maps with a car screen, the stock one first. They are told by their
+     * projection service: patched builds rename the package but keep the class.
+     */
+    fun mapsPackages(ctx: Context): List<String> {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(CATEGORY_PROJECTION)
+        return ctx.packageManager.queryIntentServices(intent, 0)
+            .mapNotNull { it.serviceInfo }
+            .filter { it.name == MAPS_SERVICE && it.exported }
+            .map { it.packageName }
+            .sortedBy { it != MediaApp.MAPS_PACKAGE }
+    }
+
+    /** The projection service of the Maps installed as [pkg], or null if it has none. */
+    fun mapsComponent(ctx: Context, pkg: String): ComponentName? {
+        val component = ComponentName(pkg, MAPS_SERVICE)
+        return try {
+            ctx.packageManager.getServiceInfo(component, 0)
+            component
+        } catch (_: PackageManager.NameNotFoundException) {
+            null
         }
-        val intent = Intent().setPackage(MAPS_PACKAGE).addCategory(CATEGORY_PROJECTION)
-        val svc = pm.queryIntentServices(intent, 0).firstOrNull()?.serviceInfo
-        return svc?.let { ComponentName(it.packageName, it.name) }
     }
 
     /**

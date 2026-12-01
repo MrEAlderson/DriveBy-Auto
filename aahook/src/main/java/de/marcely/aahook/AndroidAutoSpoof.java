@@ -78,9 +78,14 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
             }
             return;
         }
+        // The head unit's own media app is no car app: only its screens in our pane are enlarged.
+        if (FytMediaLayout.PACKAGE.equals(lp.packageName)) {
+            FytMediaLayout.install();
+            return;
+        }
         // Both media apps and Maps must see us as Android Auto; Maps also probes that AA is installed.
         installIdentitySpoof(lp);
-        if (MAPS.equals(lp.packageName)) {
+        if (isMaps(lp)) {
             // Maps: clear the CAPTURE_VIDEO_OUTPUT wall so our app can host its projected car screen.
             installProjectionPermission(lp);
             installServiceInterception(lp);
@@ -92,6 +97,12 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
     }
 
     // ---------------------------------------------------------------- Maps projection permission
+
+    /** Maps, stock or patched: a patched build renames the package but keeps the service class. */
+    private static boolean isMaps(LoadPackageParam lp) {
+        return MAPS.equals(lp.packageName)
+                || XposedHelpers.findClassIfExists(MapsFullLayout.SERVICE, lp.classLoader) != null;
+    }
 
     /**
      * Google Maps checks, inside its own process and on every projection transaction, that the host
@@ -189,7 +200,7 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
                         && !realAaInstalled()) {
                     try {
                         int id = ((android.content.res.Resources) p.thisObject)
-                                .getIdentifier(name, (String) p.args[1], MAPS);
+                                .getIdentifier(name, (String) p.args[1], lp.packageName);
                         if (id != 0) p.setResult(id);
                     } catch (Throwable ignored) {
                     }
@@ -329,6 +340,25 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
                 if (MEDIA_CONTENT_CONTROL.equals(p.args[0])
                         && (GEARHEAD.equals(p.args[1]) || OUR_APP.equals(p.args[1]))) {
                     p.setResult(PackageManager.PERMISSION_GRANTED);
+                }
+            }
+        });
+
+        // hasSigningCertificate(pkg|uid, cert, type): apps check their car host's key with this
+        // (not only via PackageInfo), so answer for the fabricated Android Auto / our uid too.
+        hook(apm, "hasSigningCertificate", String.class, byte[].class, int.class, new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam p) {
+                if (!isAndroidAuto(p.args[0])) return;
+                if (isReallyInstalled((PackageManager) p.thisObject, (String) p.args[0])) return;
+                if (AaCertificate.matches((byte[]) p.args[1], (Integer) p.args[2])) p.setResult(true);
+            }
+        });
+        hook(apm, "hasSigningCertificate", int.class, byte[].class, int.class, new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam p) {
+                if (realAaInstalled()) return;
+                if (isOurUid((PackageManager) p.thisObject, (Integer) p.args[0])
+                        && AaCertificate.matches((byte[]) p.args[1], (Integer) p.args[2])) {
+                    p.setResult(true);
                 }
             }
         });

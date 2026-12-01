@@ -33,7 +33,7 @@ class CarRail(
     private val currentPackage: String,
     private val onMic: (() -> Unit)?,
     /** Which recent slot this screen occupies: "nav", "media" or null (not shown as recent). */
-    recentSlot: String? = if (currentPackage == MediaApp.MAPS_PACKAGE) "nav" else "media",
+    recentSlot: String? = "media",
     /** The screen is shown inside another one, which has the rail already. */
     private val hidden: Boolean = false,
     /** [currentPackage] is shown as an Android app, not through its car screen. */
@@ -197,7 +197,11 @@ class CarRail(
         val added = Settings.androidApps(activity)
         val visible = if (allowed == null) apps
         else apps.filter { (it.android && it.packageName in added) || it.shortcutId in allowed }
-        shown = if (showingMediaOnly) visible.filter { !it.isNav && !it.messaging && !it.android } else visible
+        // Nor does asking for media sources leave them out: without the rail, a media screen
+        // has no other way to them. Games nobody added stay out of it.
+        val addedShown = if (Settings.androidAppsEnabled(activity)) added else emptySet()
+        shown = if (!showingMediaOnly) visible
+        else visible.filter { if (it.android) it.packageName in addedShown else !it.isNav && !it.messaging }
         grid.adapter?.notifyDataSetChanged()
     }
 
@@ -273,7 +277,8 @@ class CarRail(
         railApps.removeAllViews()
         val size = activity.resources.getDimensionPixelSize(R.dimen.rail_app)
         val icon = (size * 0.72f).toInt()
-        for ((slot, pkg) in Recents.get(activity, currentPackage)) {
+        val firstMaps = apps.firstOrNull { it.projection }?.packageName ?: MediaApp.MAPS_PACKAGE
+        for ((slot, pkg) in Recents.get(activity, currentPackage, firstMaps)) {
             val candidates = apps.filter { it.packageName == pkg }
             val app = (if (slot == "nav") candidates.firstOrNull { it.isNav } else candidates.firstOrNull { !it.isCarApp && !it.isNav })
                 ?: candidates.firstOrNull() ?: continue
@@ -387,9 +392,10 @@ class CarRail(
             prefs(ctx).edit().putString(slot, pkg).apply()
         }
 
-        fun get(ctx: Context, current: String): List<Pair<String, String>> {
+        /** [defaultNav] stands in the navigation slot until one has been used. */
+        fun get(ctx: Context, current: String, defaultNav: String): List<Pair<String, String>> {
             val p = prefs(ctx)
-            val nav = p.getString("nav", null) ?: MediaApp.MAPS_PACKAGE
+            val nav = p.getString("nav", null) ?: defaultNav
             val media = p.getString("media", null)
             return listOfNotNull("nav" to nav, media?.let { "media" to it }).ifEmpty { listOf("media" to current) }
         }

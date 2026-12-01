@@ -91,10 +91,16 @@ object RootBridge {
         return attached
     }
 
-    /** Starts [target] on a display of ours. Blocks: not for the main thread. */
-    fun start(target: LaunchTarget, displayId: Int): Boolean = request(RootProtocol.START) {
+    /**
+     * Starts [target] on a display of ours. Blocks: not for the main thread.
+     *
+     * @param followHandOff should what is started leave the display empty and another window open
+     *   on the default one instead, that one is moved onto the display.
+     */
+    fun start(target: LaunchTarget, displayId: Int, followHandOff: Boolean = false): Boolean = request(RootProtocol.START) {
         writeInt(displayId)
         writeInt(if (target is LaunchTarget.Explicit && !target.ownTask) 0 else 1)
+        writeInt(if (followHandOff) 1 else 0)
         when (target) {
             is LaunchTarget.Explicit -> {
                 writeInt(RootProtocol.KIND_INTENT)

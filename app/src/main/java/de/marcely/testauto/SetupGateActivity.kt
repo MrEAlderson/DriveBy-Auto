@@ -2,10 +2,12 @@ package de.marcely.testauto
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Bitmap
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
@@ -16,6 +18,11 @@ import androidx.appcompat.app.AppCompatActivity
  */
 class SetupGateActivity : AppCompatActivity() {
     private lateinit var box: LinearLayout
+    private lateinit var splashView: View
+    private var splash: StartupSplash? = null
+    /** The app whose screen this stands in for, if it can still be told. */
+    private var app: MediaApp? = null
+    private var icon: Bitmap? = null
     private var generation = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -26,11 +33,26 @@ class SetupGateActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             setPadding(px(32), px(32), px(32), px(32))
         }
-        setContentView(ScrollView(this).apply {
+        // Scaled like the car screen, so its splash screen carries on from this one in place.
+        val content = CarScale.setContentView(this, R.layout.view_startup)
+        splashView = content.getChildAt(0)
+        content.removeView(splashView)
+        val frame = FrameLayout(this)
+        frame.addView(ScrollView(this).apply {
             isFillViewport = true
             fitsSystemWindows = true
             addView(box, -1, -2)
-        })
+        }, -1, -1)
+        frame.addView(splashView, -1, -1)
+        content.addView(frame, -1, -1)
+        app = MediaApp.fromIntent(this, target())
+        app?.let {
+            ArtLoader.appIcon(this, it.packageName, px(88)) { loaded ->
+                if (loaded == null) return@appIcon
+                icon = loaded
+                splash?.setIcon(loaded)
+            }
+        }
     }
 
     /** Also on the way back from the root manager or Vector, where it may have been fixed. */
@@ -41,8 +63,10 @@ class SetupGateActivity : AppCompatActivity() {
 
     private fun checkAgain() {
         box.removeAllViews()
-        box.addView(ProgressBar(this))
-        add(text(getString(R.string.gate_checking), 18f))
+        splash?.cancel()
+        val accent = app?.let { MediaAccent.forApp(this, it.packageName).strong } ?: getColor(R.color.car_accent)
+        // The check may take longer than a splash screen otherwise waits.
+        splash = StartupSplash(splashView, accent, patient = true).also { shown -> icon?.let(shown::setIcon) }
         val mine = ++generation
         SystemCheck.check(this) { state ->
             if (mine != generation || isFinishing || isDestroyed) return@check
@@ -51,7 +75,8 @@ class SetupGateActivity : AppCompatActivity() {
     }
 
     private fun show(state: SystemCheck.State) {
-        box.removeAllViews()
+        splash?.cancel()
+        splash = null
         box.addView(text(getString(state.title), 24f))
         add(text(getString(state.body), 18f))
         val fix = SystemCheck.fix(this, state)
@@ -60,16 +85,19 @@ class SetupGateActivity : AppCompatActivity() {
     }
 
     private fun open() {
-        @Suppress("DEPRECATION")
-        val target = intent.getParcelableExtra<Intent>(EXTRA_TARGET)
+        val target = target()
         // Only ever one of our own screens.
         if (target?.component?.packageName == packageName) {
-            startActivity(target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            StartupSplash.handOver()
+            startActivity(target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
         }
         finish()
     }
 
-    private fun add(view: android.view.View) =
+    @Suppress("DEPRECATION")
+    private fun target(): Intent? = intent.getParcelableExtra(EXTRA_TARGET)
+
+    private fun add(view: View) =
         box.addView(view, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(16) })
 
     private fun text(value: String, size: Float) = TextView(this).apply {

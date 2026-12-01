@@ -1,12 +1,17 @@
 package de.marcely.testauto
 
 import android.app.ActivityManager
+import android.app.ActivityOptions
+import android.content.Intent
+import android.view.Display
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -16,8 +21,11 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.isVisible
+import androidx.lifecycle.Lifecycle
 import de.marcely.testauto.vdisplay.LaunchTarget
+import de.marcely.testauto.vdisplay.ShrinkingLayout
 import de.marcely.testauto.vdisplay.VirtualDisplayView
+import kotlin.math.roundToInt
 
 /**
  * An ordinary Android app the user put into the app switcher, running on a virtual display below
@@ -34,6 +42,11 @@ class AndroidAppActivity : AppCompatActivity() {
     private lateinit var loading: View
     private lateinit var messageBox: View
     private var shownIcon: android.graphics.Bitmap? = null
+    /** The app is [FytMedia]'s screen: scaled to fit, with the banner over its menu. */
+    private var fytMedia = false
+    /** Whether the screen is taken back should it be found gone; see [takeScreenBack]. */
+    private var mayTakeBack = true
+    private var takeBackOnResume = false
 
     private val showLoading = Runnable { loading.isVisible = true }
 
@@ -62,6 +75,9 @@ class AndroidAppActivity : AppCompatActivity() {
         displayHost = findViewById(R.id.display_host)
         loading = findViewById(R.id.loading)
         messageBox = findViewById(R.id.message_box)
+        fytMedia = FytMedia.shows(this, app.packageName)
+        if (fytMedia) layBannerOverApp()
+        if (fytMedia && app.packageName == FytMedia.BLUETOOTH_PACKAGE) offerBluetoothDevices()
         rail = CarRail(this, findViewById(R.id.root), app.packageName, onMic = null, recentSlot = null,
             currentIsAndroidApp = true)
         bindBanner()
@@ -139,6 +155,99 @@ class AndroidAppActivity : AppCompatActivity() {
             title.setOnClickListener(null)
             title.isClickable = false
         }
+        // The banner stands for the app's own menu: no touch on it may get through to that,
+        // and all of it opens the switcher.
+        if (fytMedia) findViewById<View>(R.id.banner_bar).setOnClickListener { rail.showLauncher(mediaOnly = false) }
+    }
+
+    /**
+     * The app gets the whole area, and the banner lies on its menu button: only as large as it
+     * takes to cover that, so that what the app has beside it stays usable.
+     */
+    private fun layBannerOverApp() {
+        val content = findViewById<View>(R.id.app_content)
+        (content.layoutParams as ViewGroup.MarginLayoutParams).topMargin = 0
+        val title = findViewById<TextView>(R.id.header_title)
+        title.layoutParams = (title.layoutParams as LinearLayout.LayoutParams).apply {
+            width = ViewGroup.LayoutParams.WRAP_CONTENT
+            weight = 0f
+        }
+        // Its size follows from how far the display is scaled down.
+        content.addOnLayoutChangeListener { v, left, _, right, _, _, _, _, _ ->
+            val scale = maxOf(1f, FytMedia.WIDTH / maxOf(1, right - left).toFloat())
+            fun px(displayPixels: Int) = (displayPixels / scale).roundToInt()
+            val banner = findViewById<View>(R.id.banner_bar)
+            val params = banner.layoutParams as ViewGroup.MarginLayoutParams
+            // It takes every touch the app's button would, from the edge down. What shows of
+            // it is less, and centred on that button.
+            val height = px(FytMedia.MENU_BOTTOM)
+            val above = px(2 * FytMedia.MENU_Y - FytMedia.SHADE_BOTTOM)
+            val below = px(FytMedia.MENU_BOTTOM - FytMedia.SHADE_BOTTOM)
+            if (params.height == height) return@addOnLayoutChangeListener
+            // Changing it inside this layout pass would not take effect until the next one.
+            v.post {
+                params.width = ViewGroup.LayoutParams.WRAP_CONTENT
+                params.height = height
+                banner.minimumWidth = px(FytMedia.BANNER_MIN_WIDTH)
+                // No room past the name: what the app has beside its button starts close by.
+                banner.setPaddingRelative(banner.paddingStart, above, 0, below)
+                banner.layoutParams = params
+                shadeAbove = above
+                shadeBelow = below
+                shadeBanner()
+            }
+        }
+    }
+
+    /** A button at the top right, level with the banner, for the head unit's Bluetooth popup. */
+    private fun offerBluetoothDevices() {
+        if (packageManager.resolveActivity(FytMedia.bluetoothDevices(), 0) == null) return
+        val button = findViewById<View>(R.id.btn_bluetooth_devices)
+        button.isVisible = true
+        button.setOnClickListener {
+            try {
+                // On the car's whole screen: the popup is too wide for this pane.
+                startActivity(FytMedia.bluetoothDevices().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY).toBundle())
+            } catch (e: RuntimeException) {
+                // Gone, or not open to other apps.
+                android.util.Log.w("AndroidAppActivity", "can't open the Bluetooth devices", e)
+                Toast.makeText(this, R.string.shortcut_app_missing, Toast.LENGTH_SHORT).show()
+            }
+        }
+        val bar = findViewById<View>(R.id.banner_bar)
+        findViewById<View>(R.id.app_content).addOnLayoutChangeListener { v, left, _, right, _, _, _, _, _ ->
+            // Level with the app's menu button, as the banner is, and as far in as its icon.
+            val scale = maxOf(1f, FytMedia.WIDTH / maxOf(1, right - left).toFloat())
+            val params = button.layoutParams as ViewGroup.MarginLayoutParams
+            val top = maxOf(0, (FytMedia.MENU_Y / scale).roundToInt() - params.height / 2)
+            val end = bar.paddingStart
+            if (params.topMargin == top && params.marginEnd == end) return@addOnLayoutChangeListener
+            v.post {
+                params.topMargin = top
+                params.marginEnd = end
+                button.layoutParams = params
+            }
+        }
+    }
+
+    /** How far inside the banner its shade begins, from the top and from the bottom. */
+    private var shadeAbove = 0
+    private var shadeBelow = 0
+    /** The app shows: until then there is nothing for the banner to cover. */
+    private var appDrawn = false
+
+    /** Round-ended: on a screen of the app with another background, it looks meant to be there. */
+    private fun shadeBanner() {
+        val banner = findViewById<View>(R.id.banner_bar)
+        val padding = intArrayOf(banner.paddingStart, banner.paddingTop, banner.paddingEnd, banner.paddingBottom)
+        banner.background = if (!appDrawn) null else android.graphics.drawable.InsetDrawable(
+            android.graphics.drawable.GradientDrawable().apply {
+                setColor(FytMedia.BACKGROUND)
+                cornerRadius = FytMedia.SHADE_BOTTOM.toFloat()
+            }, 0, shadeAbove, 0, shadeBelow)
+        // A drawable brings padding of its own.
+        banner.setPaddingRelative(padding[0], padding[1], padding[2], padding[3])
     }
 
     /** The app's current name and icon. */
@@ -169,6 +278,8 @@ class AndroidAppActivity : AppCompatActivity() {
         }
         val view = VirtualDisplayView(this)
         applyDensity(view)
+        // For an app that only passes on to another. FytMedia's screen is opened itself.
+        view.followHandOff = !fytMedia
         view.onFailed = { noRoot ->
             if (display === view) {
                 closeDisplay()
@@ -178,24 +289,61 @@ class AndroidAppActivity : AppCompatActivity() {
         view.onEmpty = {
             if (display === view) {
                 closeDisplay()
-                showMessage(getString(R.string.android_app_closed, app.label))
+                if (fytMedia && mayTakeBack) takeScreenBack()
+                else showMessage(getString(R.string.android_app_closed, app.label))
             }
         }
         view.onFrame = {
             if (display === view) {
                 loading.removeCallbacks(showLoading)
                 loading.isVisible = false
+                // Every frame comes through here: the shade is only made for the first.
+                if (fytMedia && !appDrawn) {
+                    appDrawn = true
+                    shadeBanner()
+                }
             }
         }
         display = view
-        displayHost.addView(view, FrameLayout.LayoutParams(-1, -1))
+        displayHost.addView(if (fytMedia) ShrinkingLayout(this, view, FytMedia.WIDTH) else view,
+            FrameLayout.LayoutParams(-1, -1))
         // Only where it takes a while: otherwise it would just blink.
         loading.postDelayed(showLoading, SPINNER_DELAY_MS)
+        // The media screen is opened itself, and then told what to show.
+        val screen = if (fytMedia) FytMedia.screen(this) else null
+        val choice = if (fytMedia) FytMedia.sourceChoice(app.packageName) else null
         // As a launcher would: an instance the app has running moves here, none is added.
-        view.launch(LaunchTarget.Explicit(launch, ownTask = false))
+        view.launch(LaunchTarget.Explicit(screen ?: launch, ownTask = false),
+            next = choice?.let { LaunchTarget.Explicit(it, ownTask = false) })
+    }
+
+    /**
+     * [FytMedia] has one screen for all its sources: another of them, opened since, took it
+     * along. This one opens it again, which chooses its own source too. While it isn't in front
+     * that waits, or the two would take it from each other. Only once each time it comes to the
+     * front: a screen that won't stay gets the message.
+     */
+    private fun takeScreenBack() {
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            takeBackOnResume = true
+            return
+        }
+        mayTakeBack = false
+        openApp()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        mayTakeBack = true
+        if (takeBackOnResume) {
+            takeBackOnResume = false
+            takeScreenBack()
+        }
     }
 
     private fun applyDensity(view: VirtualDisplayView) {
+        // The system holds FytMedia's screen at its own density: there is none to choose.
+        if (fytMedia) return
         view.densityFor = CarRail.Settings.androidAppDensity(this, app.packageName)::dpi
     }
 
@@ -205,8 +353,13 @@ class AndroidAppActivity : AppCompatActivity() {
         loading.isVisible = false
         val view = display ?: return
         display = null
+        if (fytMedia) {
+            appDrawn = false
+            shadeBanner()
+        }
         view.release()
-        displayHost.removeView(view)
+        // The view, or what holds it.
+        displayHost.removeAllViews()
     }
 
     private fun showMessage(text: String) {

@@ -32,7 +32,7 @@ final class MapsFullLayout {
     /** A size in dp that gets the full layout wherever the size is what decides. */
     private static final int HUGE = 100_000;
 
-    private static final String SERVICE = "com.google.android.apps.gmm.car.GmmCarProjectionService";
+    static final String SERVICE = "com.google.android.apps.gmm.car.GmmCarProjectionService";
     /** What our app's ProjectionHost binds [SERVICE] with. */
     private static final String HOST_ID = "testauto:projection-host";
 

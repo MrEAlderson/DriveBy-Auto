@@ -913,10 +913,11 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         override fun onChildrenLoaded(parentId: String, children: MutableList<MediaItem>) {
             val root = rootId ?: return
             if (parentId != root) return
+            val entries = withoutSettingsFolder(children)
             // Android Auto 18 (gearhead mdw): browsable root items become tabs. Playable root items,
             // a settings screen, or more than four tabs add its own "More" tab after the first three.
-            val browsable = children.filter { !it.isPlayable }
-            val playable = children.filter { it.isPlayable }
+            val browsable = entries.filter { !it.isPlayable }
+            val playable = entries.filter { it.isPlayable }
             val extra = hasSettings() || playable.isNotEmpty()
             val newTabs: List<MediaItem>
             val more: Boolean
@@ -936,7 +937,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
             if (!tabsChanged && stack.isNotEmpty()) {
                 // A flat root (no tabs, e.g. AIMP) is itself the visible page: redraw it when it's
                 // showing, or Back to it would keep the spinner forever.
-                if (tabs.isEmpty() && stack.last().id == root && mode == Mode.BROWSE) renderPage(stack.last(), children)
+                if (tabs.isEmpty() && stack.last().id == root && mode == Mode.BROWSE) renderPage(stack.last(), entries)
                 updateToolbar()
                 return
             }
@@ -945,7 +946,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
                 if (stack.isEmpty() || stack.first().id == root) {
                     stack.clear()
                     stack.addLast(Page(root, app.label, rootStyle))
-                    renderPage(stack.last(), children)
+                    renderPage(stack.last(), entries)
                 }
             } else {
                 selectTab(selectedTab.coerceIn(0, tabCount() - 1), force = true)
@@ -1074,7 +1075,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         updateToolbar()
         if (id == MORE_ID) { renderMore(); return }
         // Show what we already have at once; the subscription refreshes it.
-        val kept = if (id == rootId && tabs.isEmpty()) rootChildren else pages[id]
+        val kept = if (id == rootId && tabs.isEmpty()) rootChildren?.let(::withoutSettingsFolder) else pages[id]
         if (kept != null) renderPage(page, kept) else showLoading()
         // Apps don't answer a repeated subscription to the same id: drop it so the page reloads.
         val fetching = prefetching.remove(id)
@@ -1127,6 +1128,13 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
 
     private fun hasSettings() = CarRail.Settings.showSettingsTab(this) &&
         (settingsIntent != null || app.settingsService != null)
+
+    /**
+     * Some apps also list their settings as a root folder, for hosts without a settings screen.
+     * Beside our own entry it would be a second "Settings", and would keep ours out of the tabs.
+     */
+    private fun withoutSettingsFolder(children: List<MediaItem>) =
+        if (hasSettings()) children.filter { it.mediaId !in SETTINGS_FOLDER_IDS } else children
 
     private fun openSettings() {
         val title = getString(R.string.settings)
@@ -1988,6 +1996,8 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         const val MAX_TABS = 4
         const val MORE_ID = "testauto:more"
         const val SETTINGS_ID = "testauto:settings"
+        /** Media ids of apps' own settings folders: Morphe's patched YT Music. */
+        val SETTINGS_FOLDER_IDS = setOf("morphe:aa:settings")
         const val KEY_SETTINGS_INTENT = "androidx.media.BrowserRoot.Extras.APPLICATION_PREFERENCES_USING_CAR_APP_LIBRARY_INTENT"
         const val AUTO_OPEN_WINDOW_MS = 5000L
         const val BANNER_MS = 5000L

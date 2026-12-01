@@ -7,6 +7,7 @@ import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -32,6 +33,15 @@ class VirtualDisplayView(context: Context) : TextureView(context), TextureView.S
     /** Everything on the display has closed. */
     var onEmpty: () -> Unit = {}
 
+    /**
+     * Whether an app which passes on to a window on the default display is followed: that window
+     * is moved here ([RootBridge.start]).
+     */
+    var followHandOff = false
+
+    /** Until then the display may stand empty while a hand-off is followed. */
+    private var handOffUntil = 0L
+
     /** The display's dpi, given the one of the view's screen. */
     var densityFor: (screenDpi: Int) -> Int = { it }
         set(value) {
@@ -44,6 +54,7 @@ class VirtualDisplayView(context: Context) : TextureView(context), TextureView.S
     private var display: VirtualDisplay? = null
     private var surface: Surface? = null
     private var pending: LaunchTarget? = null
+    private var pendingNext: LaunchTarget? = null
     private var released = false
     private var hadContent = false
     private var emptyChecks = 0
@@ -68,7 +79,8 @@ class VirtualDisplayView(context: Context) : TextureView(context), TextureView.S
                     }
                     // Twice in a row: between two activities there may briefly be none. Nothing
                     // ever appearing counts too, after longer.
-                    if (emptyChecks >= if (hadContent) 2 else 12) onEmpty()
+                    if (emptyChecks >= (if (hadContent) 2 else 12) &&
+                        SystemClock.uptimeMillis() >= handOffUntil) onEmpty()
                     // Less often while all is well.
                     else watchIn(if (tasks > 0) SETTLED_WATCH_MS else WATCH_MS)
                 }
@@ -92,9 +104,13 @@ class VirtualDisplayView(context: Context) : TextureView(context), TextureView.S
         watchIn(WATCH_MS, visibility == VISIBLE)
     }
 
-    /** Starts [target] on the display, as soon as the view has its size. */
-    fun launch(target: LaunchTarget) {
+    /**
+     * Starts [target] on the display, as soon as the view has its size. Once that is started,
+     * [next] is too, such as to tell it what to show.
+     */
+    fun launch(target: LaunchTarget, next: LaunchTarget? = null) {
         pending = target
+        pendingNext = next
         launchPending()
     }
 
@@ -120,13 +136,19 @@ class VirtualDisplayView(context: Context) : TextureView(context), TextureView.S
         val id = display?.display?.displayId ?: return
         val target = pending ?: return
         pending = null
+        val next = pendingNext
+        pendingNext = null
         val app = context.applicationContext
+        val follow = followHandOff
         worker.execute {
             val connected = RootBridge.connect(app)
-            val started = connected && RootBridge.start(target, id)
+            val started = connected && RootBridge.start(target, id, follow)
+            // Should it fail, what did start still shows.
+            if (started && next != null) RootBridge.start(next, id)
             main.post {
                 if (released) return@post
                 if (started) {
+                    if (follow) handOffUntil = SystemClock.uptimeMillis() + RootProtocol.HAND_OFF_MS
                     onStarted()
                     watching = true
                     watchIn(WATCH_MS)
