@@ -86,6 +86,7 @@ import android.support.v4.media.session.MediaControllerCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import de.marcely.testauto.MediaApp
+import de.marcely.testauto.voice.CarScreen
 import de.marcely.testauto.Navigation
 import de.marcely.testauto.AppIdentity
 import de.marcely.testauto.PlaybackPanel
@@ -106,7 +107,7 @@ import java.util.Date
  * a surface, and handles messaging the way Android Auto does: reading conversations aloud and
  * replying by voice.
  */
-class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRenderer.Callbacks {
+class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRenderer.Callbacks, CarScreen {
 
     private lateinit var app: MediaApp
     private lateinit var host: CarAppHost
@@ -166,6 +167,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
             playback.bindState(state)
             updateEqualizers(templateHost)
             updateEqualizers(fabHost)
+            showPlaybackForVoice()
         }
         override fun onMetadataChanged(metadata: MediaMetadataCompat?) = playback.bindMetadata(metadata)
         override fun onExtrasChanged(extras: Bundle?) = playback.onExtrasChanged(extras)
@@ -190,12 +192,17 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         super.onCreate(savedInstanceState)
         if (de.marcely.testauto.SetupGateActivity.blocks(this)) return
         val resolved = MediaApp.fromIntent(this, intent)
-        if (resolved == null || !resolved.isCarApp) {
+        if (resolved == null) {
             Toast.makeText(this, R.string.shortcut_app_missing, Toast.LENGTH_LONG).show()
             finishAndRemoveTask()
             return
         }
         app = resolved
+        // The car screen asked for isn't there (any more): the media library is what comes back.
+        if (!app.isCarApp) {
+            if (!openClassicMedia()) finishAndRemoveTask()
+            return
+        }
         // This app version's own media car screen failed before: go straight to the classic one.
         if (CalFallback.isBroken(this, app) && openClassicMedia()) return
         if (embedded) withoutTransition()
@@ -427,6 +434,30 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         if (::statusBox.isInitialized) statusBox.removeCallbacks(showConnecting)
         if (::conversations.isInitialized) conversations.destroy()
         super.onDestroy()
+    }
+
+    // ---- voice commands from outside ([CarScreen])
+
+    override val shownApp: MediaApp? get() = if (::host.isInitialized && !embedded) app else null
+    override val isPlayingMedia: Boolean get() = ::playback.isInitialized && playback.isPlaying
+    override val offersSwitcher: Boolean get() = CarRail.Settings.switcherHere(this)
+    override fun switchTo(app: MediaApp) = rail.open(app)
+    override fun takeVoiceDestination() = takeDestination()
+
+    /** Until when (elapsedRealtime) the next thing to play brings up the playback view. */
+    private var voicePlaybackUntil = 0L
+
+    override fun showVoicePlayback() {
+        if (app.carAppCategory != MediaApp.CATEGORY_MEDIA) return
+        voicePlaybackUntil = android.os.SystemClock.elapsedRealtime() + VOICE_PLAYBACK_MS
+        showPlaybackForVoice()
+    }
+
+    private fun showPlaybackForVoice() {
+        if (android.os.SystemClock.elapsedRealtime() >= voicePlaybackUntil || !playback.isPlaying) return
+        voicePlaybackUntil = 0
+        // Not over the app's own player.
+        if (current?.template !is MediaPlaybackTemplate) showPlayback()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -1970,6 +2001,8 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         private const val PLACE_MAP_BACKGROUND = 0xFF1B1D20.toInt()
         private const val REQUEST_LOCATION = 71
         private const val REQUEST_MICROPHONE = 72
+        /** How long after a voice request its result is waited for before the player is left alone. */
+        private const val VOICE_PLAYBACK_MS = 20_000L
         private val WEB_SCHEMES = setOf("http", "https")
     }
 }

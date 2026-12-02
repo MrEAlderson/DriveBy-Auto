@@ -86,6 +86,12 @@
     <string name="navigation_app_ask">Ask when needed</string>
     <string name="navigation_app_choose">Standard navigation app</string>
     <string name="navigation_app_none">No navigation app with a car screen is installed.</string>
+    <string name="setting_voice_commands_title">Assistant commands in car apps</string>
+    <string name="setting_voice_commands_body">When a voice assistant plays or navigates, the car app on screen does it instead of the phone app opening. Needs root.</string>
+    <string name="setting_voice_assistants_title">Other assistant apps</string>
+    <string name="setting_voice_assistants_body">Apps registered as assistants are included already. Add any others.</string>
+    <string name="voice_commands_setup_failed">Couldn\'t set up the voice assistants. Check the AA Spoof module and root.</string>
+    <string name="voice_commands_failed">%1$s couldn\'t be reached to play that.</string>
     <string name="setting_templated_title">Apps\' own car screens for media</string>
     <string name="setting_templated_body">Use an app\'s Android Auto screens (e.g. Spotify) instead of the library view.</string>
     <string name="setting_rail_title">Android Auto sidebar</string>

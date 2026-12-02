@@ -5,8 +5,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.net.Uri
+import dalvik.system.PathClassLoader
 import de.marcely.testauto.projection.CarProjection
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * An Android Auto-capable app on this phone, in one of the forms Android Auto supports:
@@ -102,6 +106,36 @@ data class MediaApp(
         /** A Car App Library service with its main category. */
         private data class CarService(val packageName: String, val name: String, val category: String)
 
+        /** Whether a service's class is there, per installed APK: looking means opening it. */
+        private val shipped = ConcurrentHashMap<String, Boolean>()
+
+        /**
+         * Whether [service] exists at all. Some builds declare a car service, switched off, whose
+         * class they leave out (YouTube Music does): switched on and bound, it crashes the app.
+         * One that is declared switched on is taken at its word.
+         */
+        private fun ships(service: ServiceInfo): Boolean {
+            if (service.enabled) return true
+            val info = service.applicationInfo
+            return shipped.getOrPut("${service.name}@${info.sourceDir}") {
+                try {
+                    // Read from the APKs directly: a context for the other package would tie this
+                    // process to it, and Android would kill it whenever that app changes.
+                    val apks = listOf(info.sourceDir) + info.splitSourceDirs.orEmpty()
+                    // Loading a class runs none of its code.
+                    PathClassLoader(apks.joinToString(File.pathSeparator), Context::class.java.classLoader)
+                        .loadClass(service.name)
+                    true
+                } catch (_: ClassNotFoundException) {
+                    false
+                } catch (e: Throwable) {
+                    // Can't tell: as declared.
+                    android.util.Log.w("MediaApp", "can't look for ${service.name}", e)
+                    true
+                }
+            }
+        }
+
         /** All car services, or only those of [onlyPackage]: looking through every app takes long. */
         private fun carServices(ctx: Context, onlyPackage: String? = null): List<CarService> {
             val pm = ctx.packageManager
@@ -112,6 +146,7 @@ data class MediaApp(
                 .mapNotNull { ri ->
                     val si = ri.serviceInfo ?: return@mapNotNull null
                     if (!si.exported || si.packageName == ctx.packageName || si.packageName in HIDDEN) return@mapNotNull null
+                    if (!ships(si)) return@mapNotNull null
                     val cats = ri.filter?.categoriesIterator()?.asSequence()?.toList().orEmpty()
                     val category = cats.firstOrNull { it.startsWith(CATEGORY_PREFIX) && it != CATEGORY_FEATURE_CLUSTER }
                         ?: (CATEGORY_PREFIX + "OTHER")
@@ -288,7 +323,8 @@ data class MediaApp(
             data.getQueryParameter("cal")?.let { category ->
                 val svc = data.getQueryParameter("svc") ?: return null
                 val ok = carServices(ctx, pkg).any { it.name == svc }
-                if (!ok) return null
+                // A media app whose car screen is gone still has its library.
+                if (!ok) return if (category == CATEGORY_MEDIA) classicMedia(ctx, pkg) else null
                 val label = AppIdentity.label(ctx, pkg) ?: pkg
                 return MediaApp(pkg, svc, label, carAppCategory = category)
             }

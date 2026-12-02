@@ -76,6 +76,32 @@ object ModuleScope {
         return result
     }
 
+    /** Assistants ensured in this process. */
+    private val assistants = HashSet<String>()
+
+    /**
+     * Adds the voice assistants to the module scope. One that was newly added is only killed,
+     * not force-stopped, which would take away its place as the phone's assistant; it comes
+     * back with the module in it.
+     */
+    @Synchronized
+    fun addAssistants(packages: Set<String>): Boolean {
+        val missing = packages.filter { it !in assistants }
+        if (missing.isEmpty()) return true
+        missing.forEach { checkNames(it, null) }
+        val listed = "$CLI scope ls $MODULE | awk -v p=\$p '\$1==p{f=1} END{exit !f}'"
+        val script = "[ -x $CLI ] || exit 1; failed=0; for p in ${missing.joinToString(" ")}; do " +
+            "$listed && continue; $CLI scope add $MODULE \$p/0 >/dev/null 2>&1; " +
+            "$listed || { failed=1; continue; }; ${kill("\$p")}; done; exit \$failed"
+        val ok = run(script) == 0
+        if (ok) assistants += missing
+        return ok
+    }
+
+    /** The shell commands that kill the processes of the package in [variable]. */
+    private fun kill(variable: String) = "for i in \$(ps -A -o PID,NAME | awk -v p=$variable " +
+        "'\$2==p || index(\$2, p\":\")==1 {print \$1}'); do kill \$i; done"
+
     /**
      * Prepares [pkg] for our car host unconditionally: switches its car service on (apps keep it
      * disabled until Android Auto is installed), adds it to the module scope, and restarts it.
@@ -95,8 +121,9 @@ object ModuleScope {
      * so they load its current build the next time they start. [ownPackage] itself isn't stopped.
      */
     @Synchronized
-    fun activate(ownPackage: String): Boolean {
+    fun activate(ownPackage: String, voiceAssistants: Set<String>): Boolean {
         checkNames(ownPackage, null)
+        voiceAssistants.forEach { checkNames(it, null) }
         val inScope = "$CLI scope ls $MODULE | awk -v p='$ownPackage' '\$1==p{f=1} END{exit !f}'"
         val script = "[ -x $CLI ] || exit 1; " +
             // The framework only learns about a new package with some delay.
@@ -109,7 +136,10 @@ object ModuleScope {
             "pm path $FYT_MEDIA >/dev/null 2>&1 && $CLI scope add $MODULE $FYT_MEDIA/0 >/dev/null 2>&1; " +
             // Only real app packages (with a dot): the scope may also hold "system" or "android".
             "for p in \$($CLI scope ls $MODULE | awk '\$1 ~ /^[A-Za-z0-9_]+[.][A-Za-z0-9_.]+\$/{print \$1}'); do " +
-            "[ \$p = $ownPackage ] || am force-stop \$p; done; exit 0"
+            "[ \$p = $ownPackage ] && continue; " +
+            // Force-stopped, an assistant would lose its place as the phone's ([addAssistants]).
+            "case ' ${voiceAssistants.joinToString(" ")} ' in *\" \$p \"*) ${kill("\$p")};; " +
+            "*) am force-stop \$p;; esac; done; exit 0"
         return run(script) == 0
     }
 

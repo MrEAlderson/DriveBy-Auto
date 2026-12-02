@@ -1,5 +1,6 @@
 package de.marcely.testauto
 
+import de.marcely.testauto.voice.Assistants
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -128,7 +129,7 @@ object SpoofModule {
         Thread { activateBlocking(ctx, screen) }.start()
 
     private fun activateBlocking(ctx: Context, screen: WeakReference<Activity>) {
-        val ok = ModuleScope.activate(ctx.packageName)
+        val ok = ModuleScope.activate(ctx.packageName, Assistants.packages(ctx))
         onMain(ctx) {
             if (ok) {
                 restartApp(ctx)

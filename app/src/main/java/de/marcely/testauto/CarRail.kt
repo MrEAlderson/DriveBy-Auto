@@ -196,7 +196,7 @@ class CarRail(
         // Android apps were each added by hand: the choice among the car apps doesn't cover them.
         val added = Settings.androidApps(activity)
         val visible = if (allowed == null) apps
-        else apps.filter { (it.android && it.packageName in added) || it.shortcutId in allowed }
+        else apps.filter { (it.android && it.packageName in added) || Settings.isListed(it, allowed) }
         // Nor does asking for media sources leave them out: without the rail, a media screen
         // has no other way to them. Games nobody added stay out of it.
         val addedShown = if (Settings.androidAppsEnabled(activity)) added else emptySet()
@@ -473,6 +473,13 @@ class CarRail(
         }
         /** Shortcut ids of the apps the switcher lists; null = all apps. */
         fun switcherApps(ctx: Context): Set<String>? = prefs(ctx).getStringSet(KEY_SWITCHER_APPS, null)
+        /**
+         * Whether [app] is among the [listed] ones. A media app is, in whichever of its two forms
+         * it was chosen: the settings and the app's updates change which one there is.
+         */
+        fun isListed(app: MediaApp, listed: Set<String>): Boolean = app.shortcutId in listed ||
+            !app.android && !app.messaging && (app.carAppCategory ?: MediaApp.CATEGORY_MEDIA) == MediaApp.CATEGORY_MEDIA &&
+            listed.any { it == "car:${app.packageName}" || it.startsWith("cal:${app.packageName}/") }
         fun setSwitcherApps(ctx: Context, ids: Set<String>?) =
             prefs(ctx).edit().apply { if (ids == null) remove(KEY_SWITCHER_APPS) else putStringSet(KEY_SWITCHER_APPS, ids) }.apply()
 
@@ -503,6 +510,17 @@ class CarRail(
         fun setNavigationApp(ctx: Context, pkg: String?) = prefs(ctx).edit().apply {
             if (pkg == null) remove(KEY_NAVIGATION_APP) else putString(KEY_NAVIGATION_APP, pkg)
         }.apply()
+
+        private const val KEY_VOICE_COMMANDS = "voice_commands_to_car"
+        /** What a voice assistant asks of an app is done by that app's car screen on show. */
+        fun voiceCommandsToCar(ctx: Context) = prefs(ctx).getBoolean(KEY_VOICE_COMMANDS, false)
+        fun setVoiceCommandsToCar(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_VOICE_COMMANDS, on).apply()
+
+        private const val KEY_VOICE_ASSISTANTS = "voice_assistants"
+        /** Apps the user counts as voice assistants besides those that say so themselves. */
+        fun addedAssistants(ctx: Context): Set<String> = prefs(ctx).getStringSet(KEY_VOICE_ASSISTANTS, null).orEmpty()
+        fun setAddedAssistants(ctx: Context, packages: Set<String>) =
+            prefs(ctx).edit().putStringSet(KEY_VOICE_ASSISTANTS, packages).apply()
 
         const val KEY_TEMPLATED_MEDIA = "templated_media"
         /** Use a media app's own templated car screens (as newer Android Auto does) instead of its library. */

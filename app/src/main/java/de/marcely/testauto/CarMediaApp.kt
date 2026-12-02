@@ -1,5 +1,7 @@
 package de.marcely.testauto
 
+import de.marcely.testauto.voice.CarScreens
+import de.marcely.testauto.voice.Assistants
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
@@ -23,11 +25,13 @@ class CarMediaApp : Application() {
         AppCompatDelegate.setDefaultNightMode(CarRail.Settings.appTheme(this).nightMode)
         registerActivityLifecycleCallbacks(CarSession.keepEntry)
         registerActivityLifecycleCallbacks(closeCarScreens)
+        registerActivityLifecycleCallbacks(CarScreens)
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityResumed(activity: Activity) {
                 unregisterActivityLifecycleCallbacks(this)
                 checkModule(activity)
                 syncShortcuts()
+                Assistants.prepare(this@CarMediaApp, report = false)
             }
             override fun onActivityCreated(activity: Activity, state: Bundle?) {}
             override fun onActivityStarted(activity: Activity) {}

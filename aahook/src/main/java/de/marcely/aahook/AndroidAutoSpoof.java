@@ -86,6 +86,8 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
         // Both media apps and projection apps (Maps, ...) must see us as Android Auto; the latter also
         // probe that it is installed.
         installIdentitySpoof(lp);
+        // Where this is a voice assistant, its commands may be meant for a car screen of ours.
+        VoiceCommands.install();
         java.util.List<String> projection = projectionServices(lp);
         if (!projection.isEmpty()) {
             // A car screen we can host: clear the CAPTURE_VIDEO_OUTPUT wall for our app's uid, and

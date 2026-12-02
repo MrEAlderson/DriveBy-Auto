@@ -309,6 +309,14 @@
                         layout="@layout/item_setting_dropdown" />
 
                     <include
+                        android:id="@+id/set_voice_commands"
+                        layout="@layout/item_setting" />
+
+                    <include
+                        android:id="@+id/set_voice_assistants"
+                        layout="@layout/item_setting_dropdown" />
+
+                    <include
                         android:id="@+id/set_popups"
                         layout="@layout/item_setting" />
 

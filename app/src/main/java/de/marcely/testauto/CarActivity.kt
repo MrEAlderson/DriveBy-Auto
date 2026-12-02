@@ -1,5 +1,6 @@
 package de.marcely.testauto
 
+import de.marcely.testauto.voice.CarScreen
 import android.util.TypedValue
 import android.app.ActivityManager
 import android.app.PendingIntent
@@ -62,7 +63,7 @@ import kotlin.math.max
  * playback view, custom actions fill the skip slots unless the app reserves them, and a
  * STATE_ERROR takes over the whole app area with the app's resolution action.
  */
-class CarActivity : AppCompatActivity(), MediaConnection.Listener {
+class CarActivity : AppCompatActivity(), MediaConnection.Listener, CarScreen {
 
     private data class Page(val id: String, val title: CharSequence, val style: BrowseAdapter.Companion.Style)
 
@@ -312,6 +313,19 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         placeTabs()
         bindTabs()
         updatePaging()
+    }
+
+    // ---- voice commands from outside ([CarScreen])
+
+    override val shownApp: MediaApp? get() = if (::conn.isInitialized) app else null
+    override val isPlayingMedia: Boolean get() = ::playback.isInitialized && playback.isPlaying
+    override val offersSwitcher: Boolean get() = CarRail.Settings.switcherHere(this)
+    override fun switchTo(app: MediaApp) = rail.open(app)
+
+    override fun showVoicePlayback() {
+        openOnPlay = true
+        // Playing already, the next sign of it may be long in coming.
+        if (isPlaying()) updateMediaVisibility()
     }
 
     override fun onNewIntent(intent: Intent) {

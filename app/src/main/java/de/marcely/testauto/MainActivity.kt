@@ -1,5 +1,6 @@
 package de.marcely.testauto
 
+import de.marcely.testauto.voice.Assistants
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -198,6 +199,13 @@ class MainActivity : AppCompatActivity() {
             s.showAzButton(this)) { s.setShowAzButton(this, it) }
 
         setupNavigationAppSetting()
+        setting(R.id.set_voice_commands, R.drawable.ic_mic, R.string.setting_voice_commands_title,
+            R.string.setting_voice_commands_body, s.voiceCommandsToCar(this)) {
+            s.setVoiceCommandsToCar(this, it)
+            showVoiceAssistants()
+            Assistants.prepare(this, report = true)
+        }
+        setupVoiceAssistantsRow()
         setupSearchModeSetting()
         setupVoiceLanguagesSetting()
         setupVoiceTest()
@@ -248,6 +256,41 @@ class MainActivity : AppCompatActivity() {
         setting(id, icon, title, body, CarRail.Settings.patchEnabled(this, patch)) {
             CarRail.Settings.setPatchEnabled(this, patch, it)
         }
+
+    // ── Voice assistants ───────────────────────────────────────────────────
+
+    private fun setupVoiceAssistantsRow() {
+        val row = findViewById<View>(R.id.set_voice_assistants)
+        bindRow(row, R.drawable.ic_apps, R.string.setting_voice_assistants_title, R.string.setting_voice_assistants_body)
+        row.setOnClickListener { chooseVoiceAssistants() }
+        showVoiceAssistants()
+    }
+
+    /** What only matters while assistant commands go to car apps. */
+    private fun showVoiceAssistants() {
+        val row = findViewById<View>(R.id.set_voice_assistants)
+        row.isVisible = CarRail.Settings.voiceCommandsToCar(this)
+        row.findViewById<TextView>(R.id.setting_value).text = chosen(CarRail.Settings.addedAssistants(this).size)
+    }
+
+    /** The apps that could be added: those not found to be assistants anyway. */
+    private fun chooseVoiceAssistants() = choosing({ context ->
+        val detected = Assistants.detected(context)
+        MediaApp.launchableApps(context).filter { it.packageName !in detected }
+    }) { all ->
+        val current = CarRail.Settings.addedAssistants(this)
+        val checked = BooleanArray(all.size) { all[it].packageName in current }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.setting_voice_assistants_title)
+            .setMultiChoiceItems(all.map { it.label }.toTypedArray(), checked) { _, i, on -> checked[i] = on }
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                CarRail.Settings.setAddedAssistants(this, all.filterIndexed { i, _ -> checked[i] }.map { it.packageName }.toSet())
+                showVoiceAssistants()
+                Assistants.prepare(this, report = true)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
 
     // ── Standard navigation app ────────────────────────────────────────────
 
@@ -501,7 +544,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showSwitcherApps(all: List<MediaApp>) {
         val current = CarRail.Settings.switcherApps(this)
-        val checked = BooleanArray(all.size) { current == null || all[it].shortcutId in current }
+        val checked = BooleanArray(all.size) { current == null || CarRail.Settings.isListed(all[it], current) }
         AlertDialog.Builder(this)
             .setTitle(R.string.setting_switcher_dialog)
             .setMultiChoiceItems(all.map { it.label }.toTypedArray(), checked) { _, i, on -> checked[i] = on }

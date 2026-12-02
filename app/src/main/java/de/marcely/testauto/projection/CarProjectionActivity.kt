@@ -55,7 +55,7 @@ import de.marcely.testauto.carapp.ModuleScope
  * back. Requires the :aahook module to be active and scoped to Maps (it clears Maps' permission
  * wall); otherwise onSetup is refused and we explain what is missing.
  */
-class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
+class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener, de.marcely.testauto.voice.CarScreen {
 
     private lateinit var surfaceView: SurfaceView
     private lateinit var errorBox: LinearLayout
@@ -331,6 +331,17 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
         val component = CarProjection.projectionComponent(this, mapsPackage) ?: return
         dropHost()
         startProjection(component, hostWidth, hostHeight)
+    }
+
+    // ---- voice commands from outside ([de.marcely.testauto.voice.CarScreen])
+
+    override val shownApp: MediaApp? get() = if (::rail.isInitialized) app else null
+    override val offersSwitcher: Boolean get() = CarRail.Settings.switcherHere(this)
+    override fun switchTo(app: MediaApp) = rail.open(app)
+
+    override fun takeVoiceDestination() {
+        // Without a projection, the one starting later takes it.
+        if (host != null && Navigation.isWaiting(mapsPackage)) restartForDestination()
     }
 
     override fun onNewIntent(intent: Intent) {

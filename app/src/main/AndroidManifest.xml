@@ -171,6 +171,13 @@
             </intent-filter>
         </activity>
 
+        <!-- :aahook asks here, from inside a voice assistant, whether a car screen takes a command. -->
+        <provider
+            android:name=".voice.VoiceCommandProvider"
+            android:authorities="de.marcely.testauto.commands"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
+
         <receiver
             android:name=".ApkInstaller$ResultReceiver"
             android:exported="false" />
