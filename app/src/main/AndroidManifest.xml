@@ -159,6 +159,7 @@
         <!-- Opened by the separately installed car apps (see CarAppPackages). -->
         <activity
             android:name=".CarLaunchActivity"
+            android:documentLaunchMode="always"
             android:excludeFromRecents="true"
             android:exported="true"
             android:noHistory="true"

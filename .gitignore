@@ -40,6 +40,11 @@ google-services.json
 /carstub/release/
 mapping.txt
 
+# Downloaded and made by the build, too large for git (see app/build.gradle.kts): the model for
+# telling the spoken language
+/app/model-cache/
+/app/model-assets/
+
 # APKs of other apps (e.g. Android Auto downloads) and code pulled out of them
 *.apks
 *.apkm

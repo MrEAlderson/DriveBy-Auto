@@ -91,7 +91,7 @@ internal class CarMicrophone(
             val format = AudioFormat.ENCODING_PCM_16BIT
             val least = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, format)
             val opened = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, rate,
-                AudioFormat.CHANNEL_IN_MONO, format, maxOf(least, BUFFER_BYTES))
+                AudioFormat.CHANNEL_IN_MONO, format, maxOf(least * 4, BUFFER_BYTES))
             record = opened
             opened.startRecording()
             check(opened.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "the microphone did not start" }
@@ -142,6 +142,7 @@ internal class CarMicrophone(
 
         fun feed(out: OutputStream) {
             thread(name = "car-mic") {
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
                 val chunk = ByteArray(CarAudioRecord.AUDIO_CONTENT_BUFFER_SIZE)
                 try {
                     while (true) {
@@ -167,7 +168,8 @@ internal class CarMicrophone(
 
     private companion object {
         const val TAG = "CarMicrophone"
-        const val BUFFER_BYTES = 8192
+        // A second: a host that reads late would otherwise make the recorder drop audio.
+        const val BUFFER_BYTES = 32768
         const val HAND_OVER_MS = 2000L
         const val MAX_RECORDING_MS = 60_000L
     }

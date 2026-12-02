@@ -221,7 +221,26 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (rail.isLauncherShowing) rail.hideLauncher() else finish()
+                when {
+                    rail.isLauncherShowing -> rail.hideLauncher()
+                    // A pane's only screen: closing it leaves the pane black, and nothing opens
+                    // it again. Back belongs to Maps there, as it does for a real car.
+                    CarSession.onVirtualDisplay(this@CarProjectionActivity) -> {
+                        val down = android.os.SystemClock.uptimeMillis()
+                        fun back(action: Int, at: Long) = android.view.KeyEvent(
+                            down, at, action, android.view.KeyEvent.KEYCODE_BACK, 0, 0,
+                            android.view.KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
+                            android.view.KeyEvent.FLAG_FROM_SYSTEM or android.view.KeyEvent.FLAG_VIRTUAL_HARD_KEY,
+                            android.view.InputDevice.SOURCE_KEYBOARD,
+                        )
+                        host?.sendKey(back(android.view.KeyEvent.ACTION_DOWN, down))
+                        // A short press, as a real Back key is: Maps acts on the release.
+                        surfaceView.postDelayed({
+                            host?.sendKey(back(android.view.KeyEvent.ACTION_UP, android.os.SystemClock.uptimeMillis()))
+                        }, 60)
+                    }
+                    else -> finish()
+                }
             }
         })
 

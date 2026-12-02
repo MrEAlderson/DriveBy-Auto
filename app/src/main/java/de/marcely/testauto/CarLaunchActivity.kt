@@ -1,9 +1,11 @@
 package de.marcely.testauto
 
 import android.app.Activity
+import android.app.ActivityOptions
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
+import android.view.Display
 import android.widget.Toast
 
 /**
@@ -19,8 +21,13 @@ import android.widget.Toast
  * happens off the main thread: see-through until then.
  */
 class CarLaunchActivity : Activity() {
+    /** The screen this was started for. Read at once: a shared task may be moved to another later. */
+    private var displayId = Display.DEFAULT_DISPLAY
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        @Suppress("DEPRECATION")
+        displayId = windowManager.defaultDisplay.displayId
         val onVirtualDisplay = CarSession.onVirtualDisplay(this)
         Thread {
             val target = try {
@@ -41,7 +48,12 @@ class CarLaunchActivity : Activity() {
         if (target == null) {
             Toast.makeText(this, R.string.shortcut_app_missing, Toast.LENGTH_LONG).show()
         } else {
-            startActivity(target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            // Pinned to our own screen: with two panes starting together, an app's existing task
+            // would otherwise follow whichever display the launch happened to come from.
+            startActivity(
+                target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle(),
+            )
         }
         finish()
     }

@@ -523,8 +523,10 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         searchBar = findViewById(R.id.search_bar)
         bar = search.bind(searchBar).apply {
             onType = ::searchLive
-            onSubmit = ::runSearch
+            onSubmit = { runSearch(it) }
+            onDictated = { text, others -> runSearch(text, others) }
         }
+        search.biasProvider = ::spokenNames
         searchField = bar.field
         fabs = findViewById(R.id.fabs)
         btnBack = findViewById(R.id.btn_back)
@@ -1607,7 +1609,11 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     /** Search results follow only the hints the app gives for the whole result set (list by default). */
     private fun searchStyle(extras: Bundle?) = BrowseAdapter.Companion.Style(1, 1).overriddenBy(extras)
 
-    private fun runSearch(query: String) {
+    /**
+     * [others]: what else the dictation may have been, tried in turn if the media app finds
+     * nothing for what was understood.
+     */
+    private fun runSearch(query: String, others: List<String> = emptyList()) {
         if (query.isBlank()) return
         setSearchVisible(false)
         mode = Mode.SEARCH
@@ -1624,6 +1630,13 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
             override fun onSearchResult(q: String, extras: Bundle?, items: MutableList<MediaItem>) {
                 if (mode != Mode.SEARCH || q != searchQuery) return
                 searchRows = BrowseAdapter.buildRows(items, searchStyle(extras), forceParent = true)
+                if (items.isEmpty()) {
+                    val next = others.firstOrNull { it.isNotBlank() && !it.equals(q, ignoreCase = true) }
+                    if (next != null) {
+                        runSearch(next, others.filter { it != next })
+                        return
+                    }
+                }
                 if (searchBar.isVisible) return
                 if (items.isEmpty()) showMessage(getString(R.string.no_results)) else showContent(searchRows)
             }
@@ -1703,7 +1716,29 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
         }
     }
 
+    /** What is on the screen and playing, for the recognizer to expect: the voice search is for these. */
+    private fun spokenNames(): List<String> {
+        val names = LinkedHashSet<String>()
+        fun add(text: CharSequence?) {
+            val s = text?.toString()?.trim()
+            if (!s.isNullOrEmpty() && s.length <= MAX_NAME_LENGTH) names += s
+        }
+        playback.queue.forEach { add(it.description.title); add(it.description.subtitle) }
+        for (row in adapter.rows) {
+            when (row) {
+                is BrowseAdapter.Row.Header -> add(row.title)
+                is BrowseAdapter.Row.Item -> {
+                    add(row.item.description.title)
+                    add(row.item.description.subtitle)
+                }
+            }
+            if (names.size >= MAX_NAMES) break
+        }
+        return names.toList()
+    }
+
     private fun startVoice() {
+        search.voiceInput.biasing = spokenNames()
         // Android Auto's style first; the recognizer's own screen where there is no recognizer.
         if (search.voiceInput.start(
                 onResult = ::playFromVoice,
@@ -2002,6 +2037,9 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener {
     }
 
     private companion object {
+        /** What the recognizer is told of the screen: no more names than this, none longer. */
+        const val MAX_NAMES = 100
+        const val MAX_NAME_LENGTH = 60
         const val QUEUE_ID_PREFIX = "queue:"
         const val MAX_TABS = 4
         const val MORE_ID = "testauto:more"

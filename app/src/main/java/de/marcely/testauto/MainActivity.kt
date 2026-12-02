@@ -52,6 +52,8 @@ class MainActivity : AppCompatActivity() {
     /** Apps are being looked up for a dialog: a second tap must not bring a second one. */
     private var gatheringChoices = false
     private val adapter = AppAdapter()
+    /** For trying voice input from the settings, as the car screens listen. */
+    private val voiceTest = VoiceInput(this)
     private lateinit var accessCard: View
     private lateinit var aaCard: View
     private lateinit var aaBody: TextView
@@ -197,6 +199,8 @@ class MainActivity : AppCompatActivity() {
 
         setupNavigationAppSetting()
         setupSearchModeSetting()
+        setupVoiceLanguagesSetting()
+        setupVoiceTest()
         setting(R.id.set_voice_style, R.drawable.ic_mic, R.string.setting_voice_style_title,
             R.string.setting_voice_style_body, s.voiceStyle(this)) { s.setVoiceStyle(this, it) }
         setupTabPositionSetting()
@@ -280,6 +284,100 @@ class MainActivity : AppCompatActivity() {
             .setAdapter(list) { _, i ->
                 CarRail.Settings.setNavigationApp(this, choices[i]?.packageName)
                 refreshNavigationAppRow()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    // ── Voice test ─────────────────────────────────────────────────────────
+
+    private fun setupVoiceTest() {
+        val row = findViewById<View>(R.id.set_voice_test)
+        bindRow(row, R.drawable.ic_mic, R.string.setting_voice_test_title, R.string.setting_voice_test_body)
+        row.findViewById<TextView>(R.id.setting_value).setText(R.string.setting_voice_test_value)
+        row.setOnClickListener {
+            var heard: String? = null
+            val started = voiceTest.start(
+                onResult = { heard = it },
+                onEnd = { _ ->
+                    val text = heard
+                    val message = if (text.isNullOrBlank()) getString(R.string.voice_test_nothing)
+                    else getString(
+                        R.string.voice_test_result, text,
+                        voiceTest.lastLanguage?.let { languageName(it) } ?: "?",
+                        voiceTest.lastWaitMs.takeIf { it >= 0 }?.let { "%.1f s".format(it / 1000f) } ?: "?",
+                    )
+                    AlertDialog.Builder(this)
+                        .setTitle(R.string.setting_voice_test_title)
+                        .setMessage(message)
+                        .setPositiveButton(android.R.string.ok, null)
+                        .show()
+                },
+                freeForm = true,
+            )
+            if (!started) Toast.makeText(this, R.string.voice_test_unavailable, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    // ── Voice languages ────────────────────────────────────────────────────
+
+    private fun setupVoiceLanguagesSetting() {
+        val row = findViewById<View>(R.id.set_voice_languages)
+        bindRow(row, R.drawable.ic_mic, R.string.setting_voice_languages_title, R.string.setting_voice_languages_body)
+        bindVoiceLanguagesValue(row)
+        row.setOnClickListener { showVoiceLanguagesDialog(row) }
+    }
+
+    private fun languageName(tag: String): String =
+        java.util.Locale.forLanguageTag(tag).let { it.getDisplayName(java.util.Locale.getDefault()).replaceFirstChar(Char::uppercase) }
+
+    private fun bindVoiceLanguagesValue(row: View) {
+        val chosen = CarRail.Settings.voiceLanguages(this)
+        row.findViewById<TextView>(R.id.setting_value).text =
+            if (chosen.isEmpty()) getString(R.string.setting_voice_languages_auto)
+            else chosen.joinToString(", ") { java.util.Locale.forLanguageTag(it).language.uppercase() }
+    }
+
+    /**
+     * What Google's recognizer understands. It does not list its online languages (only the
+     * offline packs, a handful), so these are the common ones, with the phone's and the chosen.
+     */
+    private val knownVoiceLanguages = listOf(
+        "en-US", "en-GB", "en-AU", "en-CA", "en-IN", "de-DE", "de-AT", "de-CH", "fr-FR", "fr-CA", "fr-CH",
+        "es-ES", "es-419", "es-US", "it-IT", "pt-BR", "pt-PT", "nl-NL", "nl-BE", "pl-PL", "cs-CZ", "sk-SK",
+        "hu-HU", "ro-RO", "bg-BG", "hr-HR", "sl-SI", "sr-RS", "uk-UA", "ru-RU", "tr-TR", "el-GR", "sv-SE",
+        "da-DK", "nb-NO", "fi-FI", "is-IS", "et-EE", "lv-LV", "lt-LT", "ca-ES", "eu-ES", "gl-ES", "ar-SA",
+        "he-IL", "fa-IR", "hi-IN", "bn-IN", "ta-IN", "te-IN", "th-TH", "vi-VN", "id-ID", "ms-MY", "fil-PH",
+        "zh-CN", "zh-TW", "yue-Hant-HK", "ja-JP", "ko-KR",
+    )
+
+    private fun showVoiceLanguagesDialog(row: View) {
+        val saved = CarRail.Settings.voiceLanguages(this)
+        val phone = android.os.LocaleList.getDefault().let { l -> (0 until l.size()).map { l[it].language } }
+        val supported = saved + knownVoiceLanguages
+        // The ticked first (as saved), then the phone's languages, then the rest by name.
+        val tags = supported.distinct().sortedWith(
+            compareBy<String>(
+                { saved.indexOf(it).let { i -> if (i < 0) Int.MAX_VALUE else i } },
+                { java.util.Locale.forLanguageTag(it).language.let { l -> phone.indexOf(l).let { i -> if (i < 0) Int.MAX_VALUE else i } } },
+            ).thenBy { languageName(it) },
+        )
+        // Nothing chosen yet: one variant of each of the phone's languages is ticked.
+        val seen = HashSet<String>()
+        val checked = BooleanArray(tags.size) { i ->
+            val lang = java.util.Locale.forLanguageTag(tags[i]).language
+            if (saved.isNotEmpty()) tags[i] in saved else lang in phone && seen.add(lang)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.setting_voice_languages_dialog)
+            .setMultiChoiceItems(tags.map(::languageName).toTypedArray(), checked) { _, which, on -> checked[which] = on }
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                CarRail.Settings.setVoiceLanguages(this, tags.filterIndexed { i, _ -> checked[i] })
+                bindVoiceLanguagesValue(row)
+            }
+            .setNeutralButton(R.string.setting_voice_languages_reset) { _, _ ->
+                CarRail.Settings.setVoiceLanguages(this, emptyList())
+                bindVoiceLanguagesValue(row)
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()

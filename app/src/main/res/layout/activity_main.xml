@@ -358,6 +358,14 @@
                     <include
                         android:id="@+id/set_voice_style"
                         layout="@layout/item_setting" />
+
+                    <include
+                        android:id="@+id/set_voice_languages"
+                        layout="@layout/item_setting_dropdown" />
+
+                    <include
+                        android:id="@+id/set_voice_test"
+                        layout="@layout/item_setting_dropdown" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 

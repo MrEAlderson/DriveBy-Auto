@@ -225,6 +225,17 @@
 
     <string name="setting_voice_style_title">Android Auto voice screen</string>
     <string name="setting_voice_style_body">Listening looks and sounds like Android Auto. Off: the phone\'s own voice search screen.</string>
+    <string name="setting_voice_languages_title">Voice languages</string>
+    <string name="setting_voice_languages_body">Languages understood when you speak. Which one you speak is recognised on the phone; listening starts in the one used last.</string>
+    <string name="setting_voice_test_title">Test voice input</string>
+    <string name="setting_voice_test_body">Speak, and see what was understood, in which language, and how long it took.</string>
+    <string name="setting_voice_test_value">Try</string>
+    <string name="voice_test_result">\"%1$s\"\n\nLanguage: %2$s\nReady %3$s after you stopped speaking</string>
+    <string name="voice_test_nothing">Nothing was understood.</string>
+    <string name="voice_test_unavailable">Voice input isn\'t available: the Android Auto voice screen is off, or the phone has no speech recognizer.</string>
+    <string name="setting_voice_languages_auto">Phone\'s languages</string>
+    <string name="setting_voice_languages_dialog">Languages for voice input</string>
+    <string name="setting_voice_languages_reset">Phone\'s languages</string>
     <string name="setting_search_mode_title">Search input</string>
     <string name="setting_search_mode_body">How search opens in mirrored apps.</string>
     <string name="setting_search_mode_text">Text</string>

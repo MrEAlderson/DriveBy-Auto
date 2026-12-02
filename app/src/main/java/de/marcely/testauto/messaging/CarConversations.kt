@@ -251,6 +251,11 @@ class CarConversations(
 
     fun reply(c: Conversation) {
         if (!c.canReply) return
+        // Names of the people in it, which a dictated message is likely to mention.
+        voiceInput.biasing = buildList {
+            add(c.title.toString())
+            c.messages.forEach { m -> m.sender?.toString()?.let(::add) }
+        }.map { it.trim() }.filter { it.isNotEmpty() && it.length <= 60 }.distinct()
         // Android Auto's style first; the recognizer's own screen where there is no recognizer.
         if (voiceInput.start(
                 onResult = { send(c, it) },

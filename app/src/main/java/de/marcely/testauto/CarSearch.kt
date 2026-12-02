@@ -35,6 +35,12 @@ class CarSearch(private val activity: ComponentActivity) {
     /** Listening with the car screen's own look, before the recognizer's screen is asked for. */
     val voiceInput = VoiceInput(activity)
 
+    /**
+     * Names the screen shows (titles, artists ...), asked for when listening starts: the
+     * recognizer then prefers them where they sound like something else.
+     */
+    var biasProvider: () -> List<String> = { emptyList() }
+
     private var dictatingFor: Bar? = null
     /** When (uptime) the dictation screen was asked for. */
     private var dictatingSince = 0L
@@ -71,11 +77,22 @@ class CarSearch(private val activity: ComponentActivity) {
         /** The query as it is being typed, once typing pauses. */
         var onType: (String) -> Unit = {}
         var onSubmit: (String) -> Unit = {}
+        /**
+         * Dictation that submits, with the recognizer's other readings of it (surest first): for a
+         * screen that can match them against what it has. Where unset, [onSubmit] gets the text.
+         */
+        var onDictated: ((String, List<String>) -> Unit)? = null
 
         private val typed = Runnable { onType(field.text.toString()) }
 
         init {
             prepare()
+            // Reaching for the field means typing: the button offers the voice at once, not only
+            // once the keyboard is up. The touch itself goes on as usual.
+            field.setOnTouchListener { _, event ->
+                if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) micButton()
+                false
+            }
             field.setOnEditorActionListener { _, actionId, event ->
                 val enter = actionId == EditorInfo.IME_NULL && event?.keyCode == KeyEvent.KEYCODE_ENTER &&
                     event.action == KeyEvent.ACTION_DOWN
@@ -165,16 +182,25 @@ class CarSearch(private val activity: ComponentActivity) {
         /** False if there is no voice search to start; the keyboard is up then. */
         fun dictate(): Boolean {
             // Our own screen first, in Android Auto's style; the recognizer's own where there is none.
+            // The button offers the keyboard only while listening; once that is over (a result,
+            // nothing heard, a cancel) it is the voice button again.
+            keyboardButton()
+            voiceInput.biasing = biasProvider()
             if (voiceInput.start(
                     onResult = { query ->
                         // Dictation fills the query and submits it, as in Android Auto.
+                        val others = voiceInput.lastAlternatives
                         field.setText(query)
                         cancelTyping()
-                        onSubmit(query)
+                        onDictated?.invoke(query, others) ?: onSubmit(query)
                     },
-                    onEnd = { failed -> if (failed) typeInstead() },
+                    onEnd = { failed ->
+                        micButton()
+                        if (failed) typeInstead()
+                    },
                 )
             ) return true
+            micButton()
             if (intentAvailable(activity)) {
                 try {
                     dictatingFor = this

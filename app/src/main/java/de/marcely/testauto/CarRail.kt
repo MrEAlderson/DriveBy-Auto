@@ -544,6 +544,16 @@ class CarRail(
         fun voiceStyle(ctx: Context) = prefs(ctx).getBoolean(KEY_VOICE_STYLE, true)
         fun setVoiceStyle(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_VOICE_STYLE, on).apply()
 
+        private const val KEY_VOICE_LANGUAGES = "voice_languages"
+        /**
+         * The languages listening understands, as tags (the first is the expected one). Empty:
+         * not chosen, so the phone's own languages, and English.
+         */
+        fun voiceLanguages(ctx: Context): List<String> =
+            prefs(ctx).getString(KEY_VOICE_LANGUAGES, "").orEmpty().split(',').filter { it.isNotBlank() }
+        fun setVoiceLanguages(ctx: Context, tags: List<String>) =
+            prefs(ctx).edit().putString(KEY_VOICE_LANGUAGES, tags.joinToString(",")).apply()
+
         const val KEY_OLED = "oled_black"
         /** OLED option: pure black app areas instead of Android Auto's grey panel. */
         fun oled(ctx: Context) = prefs(ctx).getBoolean(KEY_OLED, false)

@@ -16,6 +16,8 @@ media = "1.8.0"
 carApp = "1.9.0-alpha03"
 zxing = "3.5.4"
 palette = "1.1.0"
+# Runs Whisper on the phone, to tell the spoken language (VoiceInput's LanguageId).
+onnxruntime = "1.22.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -32,6 +34,7 @@ androidx-car-app = { group = "androidx.car.app", name = "app", version.ref = "ca
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 androidx-palette = { group = "androidx.palette", name = "palette", version.ref = "palette" }
 material = { group = "com.google.android.material", name = "material", version.ref = "material" }
+onnxruntime-android = { group = "com.microsoft.onnxruntime", name = "onnxruntime-android", version.ref = "onnxruntime" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
