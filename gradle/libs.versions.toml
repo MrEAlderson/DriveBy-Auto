@@ -7,7 +7,7 @@ appcompat = "1.8.0"
 # Used directly (activity results, back handling).
 activity = "1.13.0"
 # Used directly (observing a screen's lifecycle).
-lifecycle = "2.10.0"
+lifecycle = "2.11.1"
 testRunner = "1.7.0"
 material = "1.14.0"
 xposedApi = "82"
@@ -17,7 +17,7 @@ carApp = "1.9.0-alpha03"
 zxing = "3.5.4"
 palette = "1.1.0"
 # Runs Whisper on the phone, to tell the spoken language (VoiceInput's LanguageId).
-onnxruntime = "1.22.0"
+onnxruntime = "1.32.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }

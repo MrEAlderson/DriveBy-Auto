@@ -3,6 +3,7 @@ package de.marcely.testauto
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -58,6 +59,11 @@ class BackdropView @JvmOverloads constructor(context: Context, attrs: AttributeS
         clearPending = false
     }
 
+    /**
+     * Lint objects to [same] here: [Bitmap.sameAs] is meant for a worker thread, as it may read
+     * every pixel. But this runs on the UI thread and needs the answer before anything changes.
+     */
+    @SuppressLint("ThreadConstraint")
     private fun change(next: Bitmap?) {
         clearPending = false
         if (same(wanted, next)) return
