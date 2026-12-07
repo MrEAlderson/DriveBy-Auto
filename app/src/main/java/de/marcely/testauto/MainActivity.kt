@@ -15,12 +15,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.Button
-import android.widget.CheckBox
-import android.widget.EditText
 import android.widget.ImageView
-import android.widget.ListView
 import android.widget.RadioGroup
-import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,7 +32,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.bottomnavigation.BottomNavigationView
-import kotlin.math.roundToInt
 
 /**
  * Lists every Android Auto-capable app; each can be opened, pinned as a launcher shortcut, or
@@ -63,8 +58,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var aaModes: RadioGroup
     private lateinit var emptyText: TextView
     private lateinit var switcherApps: View
-    private lateinit var androidAppsSetting: View
-    private lateinit var androidAppsButton: View
     private lateinit var nav: BottomNavigationView
 
     private val pickIcon = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -112,12 +105,11 @@ class MainActivity : AppCompatActivity() {
         aaModes = findViewById(R.id.aa_modes)
         emptyText = findViewById(R.id.empty_text)
         switcherApps = findViewById(R.id.set_switcher_apps)
-        androidAppsSetting = findViewById(R.id.set_android_apps)
-        androidAppsButton = findViewById(R.id.set_android_apps_choose)
-        bindRow(switcherApps, R.drawable.ic_apps, R.string.setting_switcher_choose,
-            R.string.setting_switcher_choose_body)
-        bindRow(androidAppsButton, R.drawable.ic_apps, R.string.setting_android_apps_choose,
-            R.string.setting_android_apps_choose_body)
+        bindRow(switcherApps, R.drawable.ic_apps, R.string.switcher_lists_title,
+            R.string.switcher_lists_row_body)
+        // It leads to a screen of its own, not to a list to choose from.
+        switcherApps.findViewById<TextView>(R.id.setting_value)
+            .setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_chevron, 0)
 
         val s = CarRail.Settings
 
@@ -152,7 +144,10 @@ class MainActivity : AppCompatActivity() {
 
         // ── App patches ────────────────────────────────────────────────────
         patch(R.id.set_patch_maps_fps, R.drawable.ic_car, R.string.patch_maps_fps_title, R.string.patch_maps_fps_body, CarRail.Settings.Patch.MAPS_FPS)
-        patch(R.id.set_patch_fyt_ratio, R.drawable.ic_ui_tabs, R.string.patch_fyt_ratio_title, R.string.patch_fyt_ratio_body, CarRail.Settings.Patch.FYT_ADAPTIVE_RATIO)
+        patch(R.id.set_patch_maps_switcher, R.drawable.ic_apps, R.string.patch_maps_switcher_title, R.string.patch_maps_switcher_body, CarRail.Settings.Patch.MAPS_SWITCHER)
+        patch(R.id.set_patch_maps_move, R.drawable.ic_car, R.string.patch_maps_move_title, R.string.patch_maps_move_body, CarRail.Settings.Patch.MAPS_MOVE_BUTTONS)
+        patch(R.id.set_patch_morphe_buttons,R.drawable.ic_car, R.string.patch_morphe_buttons_title, R.string.patch_morphe_buttons_body, CarRail.Settings.Patch.MORPHE_BUTTONS)
+        patch(R.id.set_patch_fyt_ratio,R.drawable.ic_ui_tabs, R.string.patch_fyt_ratio_title, R.string.patch_fyt_ratio_body, CarRail.Settings.Patch.FYT_ADAPTIVE_RATIO)
         patch(R.id.set_patch_fyt_ui, R.drawable.ic_ui_title, R.string.patch_fyt_ui_title, R.string.patch_fyt_ui_body, CarRail.Settings.Patch.FYT_BIGGER_UI)
         patch(R.id.set_patch_fyt_bt, R.drawable.ic_music_note, R.string.patch_fyt_bt_title, R.string.patch_fyt_bt_body, CarRail.Settings.Patch.FYT_BT_DEVICES)
         // The FYT patches only mean something on a FYT head unit.
@@ -167,12 +162,6 @@ class MainActivity : AppCompatActivity() {
         setting(R.id.set_switcher, R.drawable.ic_apps, R.string.setting_switcher_title, R.string.setting_switcher_body,
             s.appSwitcher(this)) {
             s.setAppSwitcher(this, it)
-            showSwitcherOptions()
-        }
-
-        setting(R.id.set_android_apps, R.drawable.ic_library, R.string.setting_android_apps_title, R.string.setting_android_apps_body,
-            s.androidAppsEnabled(this)) {
-            s.setAndroidAppsEnabled(this, it)
             showSwitcherOptions()
         }
 
@@ -218,8 +207,7 @@ class MainActivity : AppCompatActivity() {
 
         // ── Other UI ───────────────────────────────────────────────────────
         showSwitcherOptions()
-        switcherApps.setOnClickListener { chooseSwitcherApps() }
-        androidAppsButton.setOnClickListener { chooseAndroidApps() }
+        switcherApps.setOnClickListener { startActivity(Intent(this, SwitcherListsActivity::class.java)) }
 
         findViewById<Button>(R.id.btn_aa_store).setOnClickListener { AndroidAutoInstaller.openStore(this) }
         findViewById<Button>(R.id.btn_aa_apk).setOnClickListener {
@@ -537,37 +525,16 @@ class MainActivity : AppCompatActivity() {
             if (changed == 0) getString(R.string.quick_row_none) else getString(R.string.quick_row_changed, changed)
     }
 
-    // ── App switcher multi-select ──────────────────────────────────────────
-
-    /** Multi-select of the apps the in-car switcher lists. */
-    private fun chooseSwitcherApps() = choosing({ MediaApp.discover(it) }, ::showSwitcherApps)
-
-    private fun showSwitcherApps(all: List<MediaApp>) {
-        val current = CarRail.Settings.switcherApps(this)
-        val checked = BooleanArray(all.size) { current == null || CarRail.Settings.isListed(all[it], current) }
-        AlertDialog.Builder(this)
-            .setTitle(R.string.setting_switcher_dialog)
-            .setMultiChoiceItems(all.map { it.label }.toTypedArray(), checked) { _, i, on -> checked[i] = on }
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                val ids = all.filterIndexed { i, _ -> checked[i] }.map { it.shortcutId }.toSet()
-                CarRail.Settings.setSwitcherApps(this, if (ids.size == all.size) null else ids)
-                showSwitcherOptions()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
+    // ── App switcher ───────────────────────────────────────────────────────
 
     /** What only matters with the app switcher on. */
     private fun showSwitcherOptions() {
         val switcher = CarRail.Settings.appSwitcher(this)
         switcherApps.isVisible = switcher
-        androidAppsSetting.isVisible = switcher
-        androidAppsButton.isVisible = switcher && CarRail.Settings.androidAppsEnabled(this)
-        val listed = CarRail.Settings.switcherApps(this)
+        val lists = SwitcherLists.inUse(this).size
         switcherApps.findViewById<TextView>(R.id.setting_value).text =
-            if (listed == null) getString(R.string.switcher_all_apps) else chosen(listed.size)
-        androidAppsButton.findViewById<TextView>(R.id.setting_value).text =
-            chosen(CarRail.Settings.androidApps(this).size)
+            if (lists == 0) getString(R.string.switcher_all_together)
+            else resources.getQuantityString(R.plurals.switcher_list_count, lists, lists)
     }
 
     private fun chosen(count: Int) =
@@ -704,114 +671,6 @@ class MainActivity : AppCompatActivity() {
         UniversalApp.applyIcon(this)
     }
 
-    /** Multi-select of the Android apps to add to the switcher, each with its dpi. */
-    private fun chooseAndroidApps() = choosing({ MediaApp.launchableApps(it) }, ::showAndroidApps)
-
-    private fun showAndroidApps(all: List<MediaApp>) {
-        val current = CarRail.Settings.androidApps(this)
-        val checked = BooleanArray(all.size) { all[it].packageName in current }
-        val densities = Array(all.size) { CarRail.Settings.androidAppDensity(this, all[it].packageName) }
-        val size = (36 * resources.displayMetrics.density).toInt()
-        val list = ListView(this).apply { divider = null }
-        list.adapter = object : ArrayAdapter<MediaApp>(this, R.layout.item_android_app, R.id.pick_label, all) {
-            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val row = convertView ?: layoutInflater.inflate(R.layout.item_android_app, parent, false)
-                val app = all[position]
-                row.findViewById<TextView>(R.id.pick_label).text = app.label
-                ArtLoader.appIcon(row.findViewById<ImageView>(R.id.pick_icon), app.packageName, size)
-                row.findViewById<CheckBox>(R.id.pick_check).isChecked = checked[position]
-                val button = row.findViewById<Button>(R.id.pick_dpi)
-                // Only an added app has a dpi to choose, and only one that follows it.
-                button.isVisible = checked[position] && !FytMedia.shows(context, app.packageName)
-                button.text = densities[position].label(context)
-                button.contentDescription = getString(R.string.app_dpi_button, app.label, button.text)
-                button.setOnClickListener {
-                    chooseDensity(app, densities[position]) {
-                        densities[position] = it
-                        notifyDataSetChanged()
-                    }
-                }
-                // The row tells screen readers whether its app is added.
-                row.stateDescriptionCompat(checked[position])
-                return row
-            }
-        }
-        list.setOnItemClickListener { _, _, i, _ ->
-            checked[i] = !checked[i]
-            (list.adapter as ArrayAdapter<*>).notifyDataSetChanged()
-        }
-        AlertDialog.Builder(this)
-            .setTitle(R.string.setting_android_apps_dialog)
-            .setView(list)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                CarRail.Settings.setAndroidApps(this, all.filterIndexed { i, _ -> checked[i] }.map { it.packageName }.toSet())
-                all.forEachIndexed { i, app -> CarRail.Settings.setAndroidAppDensity(this, app.packageName, densities[i]) }
-                showSwitcherOptions()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
-    private fun View.stateDescriptionCompat(checked: Boolean) = ViewCompat.setStateDescription(this,
-        getString(if (checked) R.string.state_added else R.string.state_not_added))
-
-    /** One app's dpi: a multiple of the car screen's, or a fixed value. */
-    private fun chooseDensity(app: MediaApp, current: AppDensity, onChosen: (AppDensity) -> Unit) {
-        val view = layoutInflater.inflate(R.layout.dialog_app_dpi, null)
-        val modes = view.findViewById<RadioGroup>(R.id.dpi_modes)
-        val multiplierBox = view.findViewById<View>(R.id.dpi_multiplier_box)
-        val slider = view.findViewById<SeekBar>(R.id.dpi_multiplier)
-        val sliderValue = view.findViewById<TextView>(R.id.dpi_multiplier_value)
-        val input = view.findViewById<EditText>(R.id.dpi_fixed)
-
-        fun factor() = AppDensity.MIN_FACTOR + slider.progress * DENSITY_STEP
-        slider.max = ((AppDensity.MAX_FACTOR - AppDensity.MIN_FACTOR) / DENSITY_STEP).roundToInt()
-        slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
-                sliderValue.text = AppDensity.multiplierLabel(factor())
-            }
-            override fun onStartTrackingTouch(bar: SeekBar) {}
-            override fun onStopTrackingTouch(bar: SeekBar) {}
-        })
-        val startFactor = (current as? AppDensity.Multiplier)?.factor ?: 1f
-        slider.progress = ((startFactor - AppDensity.MIN_FACTOR) / DENSITY_STEP).roundToInt()
-        sliderValue.text = AppDensity.multiplierLabel(factor())
-
-        input.hint = getString(R.string.app_dpi_range, AppDensity.MIN_DPI, AppDensity.MAX_DPI)
-        // The phone's own density is a sensible start for a fixed one.
-        input.setText(((current as? AppDensity.Fixed)?.value ?: resources.displayMetrics.densityDpi).toString())
-
-        fun showMode() {
-            val fixed = modes.checkedRadioButtonId == R.id.dpi_mode_fixed
-            multiplierBox.isVisible = !fixed
-            input.isVisible = fixed
-        }
-        modes.check(if (current is AppDensity.Fixed) R.id.dpi_mode_fixed else R.id.dpi_mode_multiplier)
-        modes.setOnCheckedChangeListener { _, _ -> showMode() }
-        showMode()
-
-        val dialog = AlertDialog.Builder(this)
-            .setTitle(getString(R.string.app_dpi_title, app.label))
-            .setView(view)
-            .setPositiveButton(android.R.string.ok, null)
-            .setNeutralButton(R.string.app_dpi_reset) { _, _ -> onChosen(AppDensity.DEFAULT) }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-        // Set after showing: an invalid value must keep the dialog open.
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            val chosen = if (modes.checkedRadioButtonId == R.id.dpi_mode_fixed) {
-                val dpi = input.text.toString().toIntOrNull()
-                if (dpi == null || dpi !in AppDensity.MIN_DPI..AppDensity.MAX_DPI) {
-                    input.error = getString(R.string.app_dpi_invalid, AppDensity.MIN_DPI, AppDensity.MAX_DPI)
-                    return@setOnClickListener
-                }
-                AppDensity.Fixed(dpi)
-            } else AppDensity.Multiplier(factor())
-            onChosen(chosen)
-            dialog.dismiss()
-        }
-    }
-
     // ── Lifecycle ──────────────────────────────────────────────────────────
 
     override fun onStart() {
@@ -838,6 +697,8 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         refreshAaMode()
         refreshNavigationAppRow()
+        // On the way back from the switcher lists.
+        showSwitcherOptions()
         checkSetup()
     }
 
@@ -966,7 +827,6 @@ class MainActivity : AppCompatActivity() {
     private companion object {
         const val STATE_PAGE = "page"
         const val PACKAGE_SETTLE_MS = 500L
-        const val DENSITY_STEP = 0.05f
     }
 
     // ── App list ───────────────────────────────────────────────────────────

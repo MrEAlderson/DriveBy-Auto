@@ -20,7 +20,7 @@ import de.robv.android.xposed.XposedHelpers;
  * <p>Under 710 dp of width Maps lays itself out as a dashboard card. There the map can't be dragged,
  * and Search first asks Android Auto to enlarge the card and waits for a wider layout. With our app
  * as the host no car is connected to do that, and a narrow screen never gets wider, so nothing
- * happens. Only installed in a Maps process that our app hosts: in a real car the card is right.
+ * happens. Only while our app hosts Maps: in a real car the card is right.
  */
 final class MapsFullLayout {
 
@@ -52,7 +52,11 @@ final class MapsFullLayout {
                         if (service.equals(p.thisObject.getClass().getName())) {
                             HostedApp.set(ours ? (Context) p.thisObject : null);
                         }
-                        if (ours) install((Context) p.thisObject, apk, loader);
+                        if (ours) {
+                            install((Context) p.thisObject, apk, loader);
+                            MorpheMapsButtons.onHosted((Context) p.thisObject, loader);
+                            MapsCarButtons.install();
+                        }
                     }
                 });
                 XposedBridge.log(TAG + ": waiting for our app to host " + service);
@@ -94,7 +98,8 @@ final class MapsFullLayout {
     private static XC_MethodHook fullInsteadOfCard() {
         return new XC_MethodHook() {
             @Override protected void afterHookedMethod(MethodHookParam p) throws Throwable {
-                if (!isLayout(p.getResult(), CARD)) return;
+                // The process outlives our hosting: a real car may be its host by now.
+                if (HostedApp.get() == null || !isLayout(p.getResult(), CARD)) return;
                 // Some implementations answer the same at every size, for displays that are cards.
                 Object roomy = XposedBridge.invokeOriginalMethod(p.method, p.thisObject, new Object[]{HUGE, HUGE});
                 if (isLayout(roomy, FULL)) p.setResult(roomy);

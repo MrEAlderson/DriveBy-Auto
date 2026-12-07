@@ -1,0 +1,100 @@
+package de.marcely.testauto
+
+import android.content.Context
+import android.net.Uri
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+
+/**
+ * The lists the app switcher is divided into. From an app's screen it offers the apps of that
+ * app's list; an app is in one list at most, and one that is in none is offered nowhere. Without
+ * any list (or with only empty ones) every app is offered everywhere.
+ */
+object SwitcherLists {
+    /** Kept with the car settings, so that running screens follow ([LiveSettings]). */
+    const val KEY = "app_switcher_lists"
+    /** The single choice of apps there was before the lists. */
+    private const val KEY_OLD_CHOICE = "app_switcher_apps"
+
+    /** [ids] are the apps' [MediaApp.shortcutId]s. */
+    data class AppList(val name: String, val ids: Set<String>)
+
+    /** Every list, also the empty ones, which only the settings care about. */
+    fun load(ctx: Context): List<AppList> {
+        val prefs = CarRail.Settings.preferences(ctx)
+        val stored = prefs.getString(KEY, null)
+        if (stored == null) {
+            // The one choice of before is one list. Added Android apps were always offered.
+            val old = prefs.getStringSet(KEY_OLD_CHOICE, null) ?: return emptyList()
+            val added = CarRail.Settings.androidApps(ctx).map { "app:$it" }
+            return listOf(AppList(ctx.getString(R.string.switcher_list_default_name, 1), old + added))
+        }
+        return try {
+            val array = JSONArray(stored)
+            List(array.length()) { i ->
+                val list = array.getJSONObject(i)
+                val ids = list.getJSONArray("apps")
+                AppList(list.getString("name"), List(ids.length()) { ids.getString(it) }.toSet())
+            }
+        } catch (e: JSONException) {
+            android.util.Log.w("SwitcherLists", "can't read the lists", e)
+            emptyList()
+        }
+    }
+
+    /** The lists that divide the switcher; empty if nothing does. */
+    fun inUse(ctx: Context): List<AppList> = load(ctx).filter { it.ids.isNotEmpty() }
+
+    fun save(ctx: Context, lists: List<AppList>) {
+        val edit = CarRail.Settings.preferences(ctx).edit().remove(KEY_OLD_CHOICE)
+        if (lists.isEmpty()) edit.remove(KEY)
+        else edit.putString(KEY, JSONArray(lists.map {
+            JSONObject().put("name", it.name).put("apps", JSONArray(it.ids.sorted()))
+        }).toString())
+        edit.apply()
+    }
+
+    /**
+     * Whether [app] is among [ids]. A media app is, in whichever of its two forms it was chosen:
+     * the settings and the app's updates change which one there is.
+     */
+    fun contains(ids: Set<String>, app: MediaApp): Boolean = app.shortcutId in ids ||
+        isMediaForm(app) && ids.any { it == "car:${app.packageName}" || it.startsWith("cal:${app.packageName}/") }
+
+    private fun isMediaForm(app: MediaApp) = !app.android && !app.messaging &&
+        (app.carAppCategory ?: MediaApp.CATEGORY_MEDIA) == MediaApp.CATEGORY_MEDIA
+
+    /** The list [app] is in, or -1. */
+    fun indexOf(lists: List<AppList>, app: MediaApp): Int = lists.indexOfFirst { contains(it.ids, app) }
+
+    /** [lists] with [app] in the one at [target] and nowhere else; null takes it out of all. */
+    fun move(lists: List<AppList>, app: MediaApp, target: Int?): List<AppList> = lists.mapIndexed { i, list ->
+        val without = list.ids.filterNotTo(HashSet()) { contains(setOf(it), app) }
+        if (i == target) without += app.shortcutId
+        list.copy(ids = without)
+    }
+
+    /**
+     * The list a screen showing [app] belongs to. That also counts for a screen that is not
+     * itself listed but is a part of a listed app, such as a media app's settings screen.
+     */
+    fun ofScreen(lists: List<AppList>, app: MediaApp): AppList? {
+        lists.getOrNull(indexOf(lists, app))?.let { return it }
+        if (app.android) return null
+        return lists.firstOrNull { list ->
+            list.ids.any { !it.startsWith("app:") && it.substringAfter(':').substringBefore('/') == app.packageName }
+        }
+    }
+
+    /** [ofScreen] for the car screen's own address, which says which app it shows. */
+    fun ofScreen(lists: List<AppList>, address: Uri): AppList? {
+        val pkg = address.pathSegments.firstOrNull() ?: return null
+        return ofScreen(lists, MediaApp(
+            pkg, address.getQueryParameter("svc").orEmpty(), "",
+            carAppCategory = address.getQueryParameter("cal"),
+            messaging = address.getQueryParameter("msg") == "1",
+            android = address.getQueryParameter("and") == "1",
+        ))
+    }
+}

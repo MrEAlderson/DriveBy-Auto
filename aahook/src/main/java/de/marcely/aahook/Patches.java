@@ -13,6 +13,7 @@ import android.provider.Settings;
 final class Patches {
 
     static final String MAPS_FPS = "maps_high_fps";
+    static final String MORPHE_BUTTONS = "morphe_maps_buttons";
     static final String FYT_BIGGER_UI = "fyt_bigger_ui";
     static final String FYT_BT_DEVICES = "fyt_bt_device_setting";
 

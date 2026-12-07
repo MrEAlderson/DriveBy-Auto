@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A row of the "Android apps to add" list. The row itself toggles; only the dpi button takes
-     clicks of its own, and nothing is focusable, which would keep the list from getting them.
-     The button sits under the name: beside it, narrow screens have no room for both. -->
+<!-- A row of the "apps in this list" dialog. The row itself toggles; only the dpi button takes
+     clicks of its own, and nothing is focusable, which would keep the list from getting them. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -10,7 +9,7 @@
     android:minHeight="56dp"
     android:orientation="horizontal"
     android:paddingHorizontal="16dp"
-    android:paddingVertical="8dp">
+    android:paddingVertical="6dp">
 
     <androidx.appcompat.widget.AppCompatCheckBox
         android:id="@+id/pick_check"
@@ -43,6 +42,10 @@
             android:textColor="@color/ui_text"
             android:textSize="16sp" />
 
+        <TextView
+            android:id="@+id/pick_detail"
+            style="@style/Ui.Body" />
+
         <Button
             android:id="@+id/pick_dpi"
             style="?attr/borderlessButtonStyle"
@@ -54,6 +57,7 @@
             android:minHeight="36dp"
             android:paddingStart="0dp"
             android:paddingEnd="12dp"
-            android:textAllCaps="false" />
+            android:textAllCaps="false"
+            android:visibility="gone" />
     </LinearLayout>
 </LinearLayout>

@@ -5,6 +5,7 @@ import android.util.Log
 import de.marcely.testauto.CarRail
 import de.marcely.testauto.MediaApp
 import de.marcely.testauto.Navigation
+import de.marcely.testauto.SwitcherLists
 import de.marcely.testauto.projection.CarProjection
 
 /**
@@ -35,9 +36,12 @@ object VoiceRedirect {
     private fun means(ctx: Context, pkg: String, app: MediaApp): Boolean = app.packageName == pkg ||
         pkg == MediaApp.MAPS_PACKAGE && app.projection && app.packageName in CarProjection.projectionPackages(ctx)
 
-    private fun listedInSwitcher(ctx: Context, app: MediaApp): Boolean {
-        val listed = CarRail.Settings.switcherApps(ctx) ?: return true
-        return CarRail.Settings.isListed(app, listed)
+    /** Whether the switcher of a window showing [from] offers [to]. */
+    private fun offers(lists: List<SwitcherLists.AppList>, from: MediaApp, to: MediaApp): Boolean {
+        if (lists.isEmpty()) return true
+        // From an app in no list, every listed one is offered.
+        val own = SwitcherLists.ofScreen(lists, from)?.let(::listOf) ?: lists
+        return own.any { SwitcherLists.contains(it.ids, to) }
     }
 
     /**
@@ -62,13 +66,15 @@ object VoiceRedirect {
         if (named == null) return LEFT_ALONE
 
         val target = apps.filter { fits(command, it) && means(ctx, named, it) }
-            .maxByOrNull { it.packageName == named }
-            ?.takeIf { listedInSwitcher(ctx, it) } ?: return LEFT_ALONE
+            .maxByOrNull { it.packageName == named } ?: return LEFT_ALONE
         // A window already showing that kind gives way first, then one showing something else.
         // A map is not taken away for music, nor music for a map.
         val other = screens.filter { it !in ofKind && it.screen.shownApp!!.let { a -> !isMedia(a) && !a.isNav } }
-        val window = ofKind.filter { it.screen.offersSwitcher }.maxWithOrNull(best)
-            ?: other.filter { it.screen.offersSwitcher }.maxWithOrNull(best)
+        val lists = SwitcherLists.inUse(ctx)
+        fun mayChange(entry: CarScreens.Entry) =
+            entry.screen.offersSwitcher && offers(lists, entry.screen.shownApp!!, target)
+        val window = ofKind.filter(::mayChange).maxWithOrNull(best)
+            ?: other.filter(::mayChange).maxWithOrNull(best)
             ?: return LEFT_ALONE
         return run(ctx, command, window, target)
     }

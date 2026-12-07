@@ -142,6 +142,32 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener, de.m
         }
     }
 
+    /** :aahook asks which changes to the buttons of the copy of Maps shown here are wanted. */
+    private val buttonQuestions = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (!isOrderedBroadcast || intent.getStringExtra(EXTRA_MAPS_PACKAGE) != mapsPackage) return
+            val screen = this@CarProjectionActivity
+            getResultExtras(true).apply {
+                // As on the other car screens: only for an app the switcher has in a list.
+                putBoolean(EXTRA_SWITCHER, CarRail.Settings.patchEnabled(screen, CarRail.Settings.Patch.MAPS_SWITCHER) &&
+                    CarRail.Settings.switcherHere(screen))
+                putBoolean(EXTRA_MOVE_BUTTONS,
+                    CarRail.Settings.patchEnabled(screen, CarRail.Settings.Patch.MAPS_MOVE_BUTTONS))
+            }
+        }
+    }
+
+    /** The app switcher button :aahook puts into Maps' car screen was tapped. */
+    private val switcherRequests = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            // As for the voice search: from Android 14 on the sender can be told.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                sentFromPackage != mapsPackage
+            ) return
+            if (CarRail.Settings.switcherHere(this@CarProjectionActivity)) rail.showLauncher(mediaOnly = false)
+        }
+    }
+
     /** Listens for Maps. Without voice search on this phone, typing in Maps remains. */
     private fun startVoice() {
         // Android Auto's style first; the recognizer's own screen where there is no recognizer.
@@ -384,6 +410,10 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener, de.m
             ContextCompat.RECEIVER_EXPORTED)
         ContextCompat.registerReceiver(this, keyboardRequests, IntentFilter(ACTION_HOSTED_KEYBOARD),
             ContextCompat.RECEIVER_EXPORTED)
+        ContextCompat.registerReceiver(this, buttonQuestions, IntentFilter(ACTION_MAPS_CAR_OPTIONS),
+            ContextCompat.RECEIVER_EXPORTED)
+        ContextCompat.registerReceiver(this, switcherRequests, IntentFilter(ACTION_MAPS_APP_SWITCHER),
+            ContextCompat.RECEIVER_EXPORTED)
         listensForVoice = true
     }
 
@@ -391,6 +421,8 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener, de.m
         if (listensForVoice) {
             unregisterReceiver(voiceRequests)
             unregisterReceiver(keyboardRequests)
+            unregisterReceiver(buttonQuestions)
+            unregisterReceiver(switcherRequests)
             keyboard.hide()
         }
         listensForVoice = false
@@ -552,6 +584,12 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener, de.m
         private const val ACTION_MAPS_VOICE_SEARCH = "de.marcely.testauto.action.MAPS_VOICE_SEARCH"
         /** Matches HostedKeyboard in :aahook. */
         private const val ACTION_HOSTED_KEYBOARD = "de.marcely.testauto.action.HOSTED_KEYBOARD"
+        /** These match :aahook's `MapsCarButtons`. */
+        private const val ACTION_MAPS_CAR_OPTIONS = "de.marcely.testauto.action.MAPS_CAR_OPTIONS"
+        private const val ACTION_MAPS_APP_SWITCHER = "de.marcely.testauto.action.MAPS_APP_SWITCHER"
+        private const val EXTRA_MAPS_PACKAGE = "package"
+        private const val EXTRA_SWITCHER = "switcher"
+        private const val EXTRA_MOVE_BUTTONS = "move_buttons"
         private const val EXTRA_SHOW_KEYBOARD = "show"
     }
 }

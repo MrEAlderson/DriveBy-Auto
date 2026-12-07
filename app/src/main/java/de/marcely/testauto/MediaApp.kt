@@ -221,9 +221,8 @@ data class MediaApp(
         fun isParkedGame(ctx: Context, pkg: String): Boolean =
             parkedGames(ctx, AppIdentity.Labels(ctx)).any { it.packageName == pkg }
 
-        /** The Android apps the user put into the app switcher, if that is switched on. */
+        /** The Android apps the user put into the app switcher. */
         fun androidApps(ctx: Context): List<MediaApp> {
-            if (!CarRail.Settings.androidAppsEnabled(ctx)) return emptyList()
             val chosen = CarRail.Settings.androidApps(ctx)
             if (chosen.isEmpty()) return emptyList()
             return launchableApps(ctx).filter { it.packageName in chosen }

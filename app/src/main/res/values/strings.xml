@@ -106,14 +106,6 @@
     <string name="setting_popups_body">Show new messages on car screens.</string>
     <string name="setting_switcher_title">App switcher</string>
     <string name="setting_switcher_body">Switch car apps from inside a mirrored app.</string>
-    <string name="setting_switcher_choose">Apps in the switcher</string>
-    <string name="setting_switcher_choose_body">Which car apps are listed.</string>
-    <string name="setting_switcher_dialog">Apps shown in the switcher</string>
-    <string name="setting_android_apps_title">Android apps in the switcher</string>
-    <string name="setting_android_apps_body">Add any phone app to the switcher. Needs root.</string>
-    <string name="setting_android_apps_choose">Added Android apps</string>
-    <string name="setting_android_apps_choose_body">Choose apps and their size.</string>
-    <string name="setting_android_apps_dialog">Android apps to add</string>
     <string name="app_dpi_title">DPI of %1$s</string>
     <string name="app_dpi_body">Higher means larger content.</string>
     <string name="app_dpi_multiplier">Multiplier of the car screen\'s DPI</string>
@@ -159,7 +151,6 @@
     <string name="settings_section_browsing">Browsing</string>
     <string name="settings_section_switcher">App switcher</string>
     <string name="settings_live_note">Changes apply right away.</string>
-    <string name="switcher_all_apps">All apps</string>
     <string name="chosen_count">%1$d chosen</string>
     <string name="chosen_none">None chosen</string>
 
@@ -219,6 +210,12 @@
     <string name="patches_warning">Patches change how other apps behave. They can break those apps. Turn one off if an app misbehaves.</string>
     <string name="patch_maps_fps_title">Google Maps: High FPS</string>
     <string name="patch_maps_fps_body">Lets the map draw as often as your screen refreshes, not just 30 times a second.</string>
+    <string name="patch_maps_switcher_title">Google Maps: App switcher button</string>
+    <string name="patch_maps_switcher_body">A button below Maps\' own that opens the app switcher.</string>
+    <string name="patch_maps_move_title">Google Maps: Fewer buttons</string>
+    <string name="patch_maps_move_body">Moves volume and compass off the map into Maps\' settings menu.</string>
+    <string name="patch_morphe_buttons_title">Morphe Maps: Car screen buttons</string>
+    <string name="patch_morphe_buttons_body">Hides Morphe\'s extra zoom buttons, and applies your Morphe settings without opening Maps first.</string>
     <string name="patch_fyt_ratio_title">FYT Media: Adaptive ratio</string>
     <string name="patch_fyt_ratio_body">Scales the head unit\'s media screen to fit the car screen and puts the banner over its menu.</string>
     <string name="patch_fyt_ui_title">FYT Media: Bigger UI</string>
@@ -321,4 +318,54 @@
     <string name="gate_not_loaded_title">AA Spoof is not active yet</string>
     <string name="gate_not_loaded">Vector is set up correctly, but the module isn\'t running in Car Media. Restart the app. If this stays, check that Zygisk is on and reboot the phone.</string>
     <string name="cal_stop_navigation">Stop navigation</string>
+
+    <!-- The app switcher's lists -->
+    <string name="switcher_lists_title">Switcher lists</string>
+    <string name="switcher_lists_row_body">Group apps and add Android apps.</string>
+    <string name="switcher_lists_intro">The switcher in the car only shows the apps that share a list with the one you are in. An app can be in one list.</string>
+    <string name="switcher_lists_off">The app switcher is off. Your lists apply once you turn it on.</string>
+    <string name="switcher_lists_empty_title">All apps are together</string>
+    <string name="switcher_lists_empty_body">Every app can switch to every other. Make lists to keep, say, music apart from navigation.</string>
+    <string name="switcher_lists_new">New list</string>
+    <string name="switcher_list_default_name">List %1$d</string>
+    <string name="switcher_list_add_apps">Add or remove apps</string>
+    <string name="switcher_list_rename">Rename</string>
+    <string name="switcher_list_delete">Delete list</string>
+    <string name="switcher_list_delete_title">Delete %1$s?</string>
+    <string name="switcher_list_delete_body">Its apps will be in no list, and no switcher shows them.</string>
+    <string name="switcher_list_delete_last_body">All apps will be together in the switcher again.</string>
+    <string name="switcher_list_no_apps">No apps yet. An empty list changes nothing.</string>
+    <string name="switcher_list_pick_title">Apps in %1$s</string>
+    <string name="switcher_list_move">Move to %1$s</string>
+    <string name="switcher_list_add_to">Add to %1$s</string>
+    <string name="switcher_list_remove">Remove from list</string>
+    <string name="switcher_list_to_new">Add to a new list</string>
+    <string name="switcher_list_move_new">Move to a new list</string>
+    <string name="switcher_unlisted_title">Not in a list</string>
+    <string name="switcher_unlisted_body">No switcher shows these.</string>
+    <string name="switcher_app_options">Choose a list for %1$s</string>
+    <string name="switcher_app_in">%1$s · in %2$s</string>
+    <string name="switcher_app_moves">%1$s · moves from %2$s</string>
+    <string name="switcher_kind_media">Media</string>
+    <string name="switcher_kind_navigation">Navigation</string>
+    <string name="switcher_kind_messaging">Messaging</string>
+    <string name="switcher_kind_android">Android app</string>
+    <string name="switcher_kind_car">Car app</string>
+    <string name="switcher_tab_car">Car apps</string>
+    <string name="switcher_tab_android">Android apps</string>
+    <string name="switcher_android_root">Any phone app can be added. Needs root.</string>
+    <string name="switcher_android_title">Android apps</string>
+    <string name="switcher_android_none">None added. Any phone app can be, with root.</string>
+    <string name="switcher_android_add">Add or remove Android apps</string>
+    <string name="switcher_android_remove">Remove from switcher</string>
+    <string name="switcher_android_dpi">Size (DPI)</string>
+    <string name="switcher_all_together">All apps together</string>
+    <plurals name="switcher_list_count">
+        <item quantity="one">%1$d list</item>
+        <item quantity="other">%1$d lists</item>
+    </plurals>
+    <plurals name="switcher_app_count">
+        <item quantity="one">%1$d app</item>
+        <item quantity="other">%1$d apps</item>
+    </plurals>
 </resources>

@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/lists_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/ui_bg"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="8dp">
+
+        <ImageButton
+            android:id="@+id/lists_back"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/back"
+            android:src="@drawable/ic_back"
+            app:tint="@color/ui_text" />
+
+        <TextView
+            style="@style/Ui.Title"
+            android:layout_width="0dp"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:text="@string/switcher_lists_title"
+            android:textSize="22sp" />
+    </LinearLayout>
+
+    <androidx.core.widget.NestedScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <LinearLayout
+            android:id="@+id/lists_content"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingHorizontal="@dimen/ui_page_side"
+            android:paddingBottom="16dp">
+
+            <TextView
+                style="@style/Ui.Body"
+                android:layout_marginHorizontal="8dp"
+                android:layout_marginBottom="12dp"
+                android:text="@string/switcher_lists_intro"
+                android:textSize="15sp" />
+
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/lists_off"
+                style="@style/Ui.Card"
+                android:visibility="gone"
+                app:cardBackgroundColor="@color/ui_warn_card">
+
+                <TextView
+                    style="@style/Ui.Body"
+                    android:padding="@dimen/ui_card_padding"
+                    android:text="@string/switcher_lists_off" />
+            </com.google.android.material.card.MaterialCardView>
+
+            <ProgressBar
+                android:id="@+id/lists_loading"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="32dp" />
+
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/lists_empty"
+                style="@style/Ui.Card"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical"
+                    android:padding="24dp">
+
+                    <ImageView
+                        android:layout_width="64dp"
+                        android:layout_height="64dp"
+                        android:background="@drawable/bg_ui_icon"
+                        android:importantForAccessibility="no"
+                        android:padding="16dp"
+                        android:src="@drawable/ic_apps"
+                        app:tint="@color/ui_on_tonal" />
+
+                    <TextView
+                        style="@style/Ui.Title"
+                        android:layout_marginTop="16dp"
+                        android:gravity="center"
+                        android:text="@string/switcher_lists_empty_title"
+                        android:textSize="18sp" />
+
+                    <TextView
+                        style="@style/Ui.Body"
+                        android:layout_marginTop="6dp"
+                        android:gravity="center"
+                        android:text="@string/switcher_lists_empty_body"
+                        android:textSize="14sp" />
+
+                    <Button
+                        android:id="@+id/lists_create_first"
+                        style="@style/Ui.Button"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:text="@string/switcher_lists_new" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <LinearLayout
+                android:id="@+id/lists_cards"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
+            <Button
+                android:id="@+id/lists_new"
+                style="@style/Ui.Button"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/switcher_lists_new"
+                android:visibility="gone" />
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
+</LinearLayout>

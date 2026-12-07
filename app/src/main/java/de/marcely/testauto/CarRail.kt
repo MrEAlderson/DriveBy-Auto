@@ -83,7 +83,7 @@ class CarRail(
         if (recentSlot != null) Recents.mark(activity, recentSlot, currentPackage)
         if (activity.intent?.getBooleanExtra(CarSession.EXTRA_SHOW_LAUNCHER, false) == true) {
             activity.intent.removeExtra(CarSession.EXTRA_SHOW_LAUNCHER)
-            root.post { showLauncher(mediaOnly = false) }
+            root.post { showLauncher(mediaOnly = false, everyList = true) }
         }
         // The sidebar can be switched off in the settings; the launcher stays reachable via the app icon.
         root.findViewById<View>(R.id.rail).isVisible = !hidden && Settings.showRail(activity)
@@ -180,6 +180,9 @@ class CarRail(
     }
 
     private var showingMediaOnly = false
+    /** The drawer is not switching from this screen's app: it offers the apps of every list. */
+    private var showingEveryList = false
+    private var drawerTitle = 0
 
     /** The drawer asking for one of [apps] rather than switching to one. */
     private class Pick(val apps: List<MediaApp>, val onPick: (MediaApp) -> Unit)
@@ -192,24 +195,32 @@ class CarRail(
             grid.adapter?.notifyDataSetChanged()
             return
         }
-        val allowed = Settings.switcherApps(activity)
-        // Android apps were each added by hand: the choice among the car apps doesn't cover them.
-        val added = Settings.androidApps(activity)
-        val visible = if (allowed == null) apps
-        else apps.filter { (it.android && it.packageName in added) || Settings.isListed(it, allowed) }
-        // Nor does asking for media sources leave them out: without the rail, a media screen
-        // has no other way to them. Games nobody added stay out of it.
-        val addedShown = if (Settings.androidAppsEnabled(activity)) added else emptySet()
-        shown = if (!showingMediaOnly) visible
-        else visible.filter { if (it.android) it.packageName in addedShown else !it.isNav && !it.messaging }
+        val lists = SwitcherLists.inUse(activity)
+        if (lists.isEmpty()) {
+            val added = Settings.androidApps(activity)
+            // Asking for media sources doesn't leave out the added Android apps: without the
+            // rail, a media screen has no other way to them. Games nobody added stay out of it.
+            shown = if (!showingMediaOnly) apps
+            else apps.filter { if (it.android) it.packageName in added else !it.isNav && !it.messaging }
+        } else {
+            // The user said what belongs together: all of this app's list, whatever its kind.
+            // From an app that is in none, and as nothing was picked yet, every listed app.
+            val address = activity.intent?.data?.takeIf { it.scheme == "testauto" }
+            val own = if (showingEveryList || address == null) null else SwitcherLists.ofScreen(lists, address)
+            shown = apps.filter { app -> (own?.let(::listOf) ?: lists).any { SwitcherLists.contains(it.ids, app) } }
+            // With more than one list, the drawer says which one this is.
+            if (own != null && lists.size > 1) launcherTitle?.text = own.name
+            else launcherTitle?.setText(drawerTitle)
+        }
         grid.adapter?.notifyDataSetChanged()
     }
 
-    fun showLauncher(mediaOnly: Boolean) {
+    fun showLauncher(mediaOnly: Boolean, everyList: Boolean = false) {
         if (!Settings.appSwitcher(activity)) return
         picking = null
         refresh()
         showingMediaOnly = mediaOnly
+        showingEveryList = everyList
         launcherButton.isSelected = true
         raise(if (mediaOnly) R.string.switch_source else R.string.apps)
     }
@@ -225,8 +236,9 @@ class CarRail(
     }
 
     private fun raise(title: Int) {
-        listApps()
+        drawerTitle = title
         launcherTitle?.setText(title)
+        listApps()
         if (isLauncherShowing) return
         isLauncherShowing = true
         grid.scrollToPosition(0)
@@ -441,7 +453,6 @@ class CarRail(
         fun setMessagePopups(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_POPUPS, on).apply()
 
         const val KEY_SWITCHER = "app_switcher"
-        const val KEY_SWITCHER_APPS = "app_switcher_apps"
         /**
          * The app switcher (launcher / source switcher) inside mirrored apps. The universal app
          * is nothing without it, so its screens always have it.
@@ -452,8 +463,8 @@ class CarRail(
 
         /**
          * Whether the car screen [ctx] belongs to offers the switcher on its app's icon and name:
-         * only the screens of apps the switcher lists do. Without the rail that is the universal
-         * app's one way to another app, which its screens therefore keep.
+         * once there are [SwitcherLists], only the screens of apps in one do. Without the rail
+         * that is the universal app's one way to another app, which its screens therefore keep.
          */
         fun switcherHere(ctx: Context): Boolean {
             if (!appSwitcher(ctx)) return false
@@ -462,36 +473,19 @@ class CarRail(
             if (CarSession.entryOf(activity.intent) == CarSession.UNIVERSAL && !showRail(activity)) return true
             // The screen's own address says which app it shows.
             val address = activity.intent?.data?.takeIf { it.scheme == "testauto" } ?: return true
-            val pkg = address.pathSegments.firstOrNull() ?: return true
-            val listed = switcherApps(activity) ?: return true
-            return if (address.getQueryParameter("and") == "1") {
-                "app:$pkg" in listed || androidAppsEnabled(activity) && pkg in androidApps(activity)
-            } else {
-                // Whichever of its forms is on show, such as a media app's settings screen.
-                listed.any { !it.startsWith("app:") && it.substringAfter(':').substringBefore('/') == pkg }
-            }
+            val lists = SwitcherLists.inUse(activity)
+            return lists.isEmpty() || SwitcherLists.ofScreen(lists, address) != null
         }
-        /** Shortcut ids of the apps the switcher lists; null = all apps. */
-        fun switcherApps(ctx: Context): Set<String>? = prefs(ctx).getStringSet(KEY_SWITCHER_APPS, null)
-        /**
-         * Whether [app] is among the [listed] ones. A media app is, in whichever of its two forms
-         * it was chosen: the settings and the app's updates change which one there is.
-         */
-        fun isListed(app: MediaApp, listed: Set<String>): Boolean = app.shortcutId in listed ||
-            !app.android && !app.messaging && (app.carAppCategory ?: MediaApp.CATEGORY_MEDIA) == MediaApp.CATEGORY_MEDIA &&
-            listed.any { it == "car:${app.packageName}" || it.startsWith("cal:${app.packageName}/") }
-        fun setSwitcherApps(ctx: Context, ids: Set<String>?) =
-            prefs(ctx).edit().apply { if (ids == null) remove(KEY_SWITCHER_APPS) else putStringSet(KEY_SWITCHER_APPS, ids) }.apply()
 
         const val KEY_ANDROID_APPS_ENABLED = "android_apps_enabled"
         const val KEY_ANDROID_APPS = "android_apps"
-        /** Whether the app switcher also offers ordinary Android apps. */
-        fun androidAppsEnabled(ctx: Context) = prefs(ctx).getBoolean(KEY_ANDROID_APPS_ENABLED, false)
-        fun setAndroidAppsEnabled(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_ANDROID_APPS_ENABLED, on).apply()
-        /** The packages of the ones the user added. */
-        fun androidApps(ctx: Context): Set<String> = prefs(ctx).getStringSet(KEY_ANDROID_APPS, null).orEmpty()
-        fun setAndroidApps(ctx: Context, packages: Set<String>) =
-            prefs(ctx).edit().putStringSet(KEY_ANDROID_APPS, packages).apply()
+        /** The packages of the ordinary Android apps the user added to the app switcher. */
+        fun androidApps(ctx: Context): Set<String> =
+            // Switched off by the setting there once was for it, the choice made then doesn't count.
+            if (!prefs(ctx).getBoolean(KEY_ANDROID_APPS_ENABLED, false)) emptySet()
+            else prefs(ctx).getStringSet(KEY_ANDROID_APPS, null).orEmpty()
+        fun setAndroidApps(ctx: Context, packages: Set<String>) = prefs(ctx).edit()
+            .putBoolean(KEY_ANDROID_APPS_ENABLED, true).putStringSet(KEY_ANDROID_APPS, packages).apply()
 
         private const val KEY_ANDROID_APP_DENSITY = "android_app_density:"
         /** The setting holding [pkg]'s density, as [LiveSettings] reports it. */
@@ -537,10 +531,14 @@ class CarRail(
         /**
          * Changes made to other apps (or to how they are shown) that could break them. On unless
          * the user turns them off. [inModule] ones are made by the Xposed module inside those apps,
-         * which learns of the choice through [AppPatches].
+         * which learns of the choice through [AppPatches]. The module asks the Maps car screen
+         * itself about the ones for its buttons, so those don't count as [inModule].
          */
-        enum class Patch(val key: String, val inModule: Boolean) {
+        enum class Patch(val key: String, val inModule: Boolean, val byDefault: Boolean = true) {
             MAPS_FPS("maps_high_fps", true),
+            MAPS_SWITCHER("maps_app_switcher", false),
+            MAPS_MOVE_BUTTONS("maps_move_buttons", false, byDefault = false),
+            MORPHE_BUTTONS("morphe_maps_buttons", true),
             FYT_ADAPTIVE_RATIO("fyt_adaptive_ratio", false),
             FYT_BIGGER_UI("fyt_bigger_ui", true),
             FYT_BT_DEVICES("fyt_bt_device_setting", true),
@@ -549,7 +547,7 @@ class CarRail(
         private fun patchKey(patch: Patch) = "patch_" + patch.key
         /** The settings holding the patches, as [LiveSettings] reports them. */
         val PATCH_KEYS: Set<String> by lazy { Patch.entries.mapTo(HashSet()) { patchKey(it) } }
-        fun patchEnabled(ctx: Context, patch: Patch) = prefs(ctx).getBoolean(patchKey(patch), true)
+        fun patchEnabled(ctx: Context, patch: Patch) = prefs(ctx).getBoolean(patchKey(patch), patch.byDefault)
         fun setPatchEnabled(ctx: Context, patch: Patch, on: Boolean) {
             prefs(ctx).edit().putBoolean(patchKey(patch), on).apply()
             AppPatches.publish(ctx)
@@ -657,7 +655,7 @@ class CarRail(
         // ---- Theme helpers ----
 
         /** The settings a car screen only reads while it is created: it starts over when they change. */
-        val CREATION_KEYS = setOf(KEY_OLED, KEY_SWITCHER, KEY_SWITCHER_APPS, KEY_ANDROID_APPS, KEY_ANDROID_APPS_ENABLED)
+        val CREATION_KEYS = setOf(KEY_OLED, KEY_SWITCHER, SwitcherLists.KEY, KEY_ANDROID_APPS, KEY_ANDROID_APPS_ENABLED)
 
         /** Call before `super.onCreate` in car screens. */
         fun applyTheme(activity: android.app.Activity) {

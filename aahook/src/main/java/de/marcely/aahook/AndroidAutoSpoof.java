@@ -78,6 +78,8 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
             }
             return;
         }
+        // Nothing of ours belongs inside a real Android Auto.
+        if (isAndroidAuto(lp.packageName)) return;
         // The head unit's own media app is no car app: only its screens in our pane are enlarged.
         if (FytMediaLayout.PACKAGE.equals(lp.packageName)) {
             FytMediaLayout.install();
@@ -85,6 +87,7 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
         }
         // Both media apps and projection apps (Maps, ...) must see us as Android Auto; the latter also
         // probe that it is installed.
+        HostedApp.watchBindings();
         installIdentitySpoof(lp);
         // Where this is a voice assistant, its commands may be meant for a car screen of ours.
         VoiceCommands.install();
@@ -161,14 +164,14 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
         // checkCallingPermission(String) → GRANTED when the IPC caller is us and the perm is ours.
         hook(ctxImpl, "checkCallingPermission", String.class, new XC_MethodHook() {
             @Override protected void beforeHookedMethod(MethodHookParam p) {
-                if (CAPTURE_VIDEO_OUTPUT.equals(p.args[0]) && isOurApp(p.thisObject, Binder.getCallingUid())) {
+                if (CAPTURE_VIDEO_OUTPUT.equals(p.args[0]) && isOurHost(p.thisObject, Binder.getCallingUid())) {
                     p.setResult(PackageManager.PERMISSION_GRANTED);
                 }
             }
         });
         hook(ctxImpl, "checkCallingOrSelfPermission", String.class, new XC_MethodHook() {
             @Override protected void beforeHookedMethod(MethodHookParam p) {
-                if (CAPTURE_VIDEO_OUTPUT.equals(p.args[0]) && isOurApp(p.thisObject, Binder.getCallingUid())) {
+                if (CAPTURE_VIDEO_OUTPUT.equals(p.args[0]) && isOurHost(p.thisObject, Binder.getCallingUid())) {
                     p.setResult(PackageManager.PERMISSION_GRANTED);
                 }
             }
@@ -176,7 +179,7 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
         // checkPermission(perm, pid, uid) → GRANTED when asked about our uid and our permission.
         hook(ctxImpl, "checkPermission", String.class, int.class, int.class, new XC_MethodHook() {
             @Override protected void beforeHookedMethod(MethodHookParam p) {
-                if (CAPTURE_VIDEO_OUTPUT.equals(p.args[0]) && isOurApp(p.thisObject, (Integer) p.args[2])) {
+                if (CAPTURE_VIDEO_OUTPUT.equals(p.args[0]) && isOurHost(p.thisObject, (Integer) p.args[2])) {
                     p.setResult(PackageManager.PERMISSION_GRANTED);
                 }
             }
@@ -184,7 +187,7 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
         // enforceCallingPermission(perm, msg) → don't throw when it's us asking for our permission.
         hook(ctxImpl, "enforceCallingPermission", String.class, String.class, new XC_MethodHook() {
             @Override protected void beforeHookedMethod(MethodHookParam p) {
-                if (CAPTURE_VIDEO_OUTPUT.equals(p.args[0]) && isOurApp(p.thisObject, Binder.getCallingUid())) {
+                if (CAPTURE_VIDEO_OUTPUT.equals(p.args[0]) && isOurHost(p.thisObject, Binder.getCallingUid())) {
                     p.setResult(null);
                 }
             }
@@ -248,6 +251,19 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
         de.marcely.aahook.gh.SdkResources.installGetters();
         HostedKeyboard.install();
         XposedBridge.log(TAG + ": projection permission + CarUiEntry hooks installed in Maps");
+    }
+
+    /**
+     * [isOurApp] for the caller of a projection transaction, noting who the host is now. A host
+     * that binds again is not always announced to the service, but each of its calls is checked.
+     */
+    private boolean isOurHost(Object context, int uid) {
+        boolean ours = isOurApp(context, uid);
+        // The app asking about itself says nothing about its host.
+        if (uid != android.os.Process.myUid()) {
+            HostedApp.set(ours ? android.app.AndroidAppHelper.currentApplication() : null);
+        }
+        return ours;
     }
 
     /** True if [uid]'s packages include our app. Resolved via the live Context and cached. */
@@ -359,7 +375,8 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
         hook(apm, "checkPermission", String.class, String.class, new XC_MethodHook() {
             @Override protected void beforeHookedMethod(MethodHookParam p) {
                 if (MEDIA_CONTENT_CONTROL.equals(p.args[0])
-                        && (GEARHEAD.equals(p.args[1]) || OUR_APP.equals(p.args[1]))) {
+                        && (OUR_APP.equals(p.args[1])
+                        || GEARHEAD.equals(p.args[1]) && !realAaInstalled())) {
                     p.setResult(PackageManager.PERMISSION_GRANTED);
                 }
             }
@@ -537,11 +554,18 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
     /**
      * Car App Library apps validate their host (HostValidator): the package named in the handshake
      * (gearhead) must be Google-signed AND its applicationInfo.uid must equal the binder caller's uid.
-     * When our app is the one calling, give the fabricated Android Auto our uid so both checks hold.
+     * When our app is the one calling, give Android Auto (fabricated or real) our uid so both checks
+     * hold. A real one keeps its own uid otherwise, or it could no longer connect to the app.
      */
     private void adoptCallerUid(PackageManager pm, ApplicationInfo ai) {
         int caller = Binder.getCallingUid();
         if (caller == android.os.Process.myUid()) {
+            // Below Android 10 our hosting can't be told apart here.
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q
+                    && HostedApp.get() == null && !HostedApp.carAppHosted()
+                    && isReallyInstalled(pm, GEARHEAD)) {
+                return;
+            }
             // Not inside an IPC (newer car-app libraries validate on their main thread): use our
             // uid as learned from earlier lookups, which is what the validator compares against.
             if (ourUidCache <= 0) {

@@ -89,6 +89,13 @@
             android:parentActivityName=".MainActivity"
             android:theme="@style/Theme.TestAuto.Main" />
 
+        <activity
+            android:name=".SwitcherListsActivity"
+            android:exported="false"
+            android:label="@string/switcher_lists_title"
+            android:parentActivityName=".MainActivity"
+            android:theme="@style/Theme.TestAuto.Main" />
+
         <!--
             One activity serves every media app. documentLaunchMode gives each app (distinct intent
             data) its own task in recents, so the shortcuts behave like separate apps.
