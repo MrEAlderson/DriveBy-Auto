@@ -4,6 +4,7 @@ import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
 import android.os.Binder
@@ -20,7 +21,8 @@ import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Where :aahook, inside an assistant, asks before the assistant opens an app: "can a car screen
- * do this instead?". Only assistants ([Assistants]) are listened to, and root's shell.
+ * do this instead?". Only assistants ([Assistants]) are listened to, root's shell, and NotifSync
+ * with the destinations shared to it, if signed with our key.
  */
 class VoiceCommandProvider : ContentProvider() {
 
@@ -46,6 +48,9 @@ class VoiceCommandProvider : ContentProvider() {
         val uid = Binder.getCallingUid()
         if (uid == Process.myUid() || uid == Process.SHELL_UID || uid == ROOT_UID) return true
         val callers = ctx.packageManager.getPackagesForUid(uid).orEmpty()
+        if (NOTIFSYNC_PACKAGE in callers &&
+            ctx.packageManager.checkSignatures(uid, Process.myUid()) == PackageManager.SIGNATURE_MATCH
+        ) return true
         val assistants = Assistants.packages(ctx)
         return callers.any { it in assistants }
     }
@@ -93,6 +98,7 @@ class VoiceCommandProvider : ContentProvider() {
         const val RESULT_HANDLED = "handled"
         const val RESULT_COVERED = "covered"
         const val ROOT_UID = 0
+        const val NOTIFSYNC_PACKAGE = "de.marcely.notifsyncer"
         const val WAIT_S = 5L
     }
 }
