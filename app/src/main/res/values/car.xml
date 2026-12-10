@@ -98,6 +98,8 @@
 
     <style name="Theme.TestAuto.Car" parent="Theme.MaterialComponents.NoActionBar">
         <item name="android:windowBackground">@color/car_bg</item>
+        <!-- Switching apps keeps the old screen up until the new one has drawn (CarSwitch). -->
+        <item name="android:windowDisablePreview">true</item>
         <item name="colorPrimary">@color/car_accent</item>
         <item name="colorSecondary">@color/car_accent</item>
         <item name="colorAccent">@color/car_accent</item>

@@ -5,18 +5,22 @@
     android:gravity="center_vertical"
     android:minHeight="56dp"
     android:orientation="horizontal"
-    android:paddingEnd="12dp"
-    android:paddingStart="20dp">
+    android:paddingEnd="20dp"
+    android:paddingStart="8dp">
 
-    <CheckBox
-        android:id="@+id/maps_button_check"
+    <ImageView
+        android:id="@+id/maps_button_handle"
         android:layout_width="48dp"
-        android:layout_height="48dp" />
+        android:layout_height="48dp"
+        android:importantForAccessibility="no"
+        android:padding="12dp"
+        android:src="@drawable/ic_drag_handle"
+        android:tint="@color/ui_text" />
 
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="8dp"
+        android:layout_marginStart="4dp"
         android:layout_weight="1"
         android:orientation="vertical">
 
@@ -36,21 +40,12 @@
             android:visibility="gone" />
     </LinearLayout>
 
-    <ImageButton
-        android:id="@+id/maps_button_up"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:background="?android:attr/selectableItemBackgroundBorderless"
-        android:contentDescription="@string/maps_button_up"
-        android:src="@drawable/ic_expand_less"
-        android:tint="@color/ui_text" />
-
-    <ImageButton
-        android:id="@+id/maps_button_down"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:background="?android:attr/selectableItemBackgroundBorderless"
-        android:contentDescription="@string/maps_button_down"
-        android:src="@drawable/ic_expand_more"
-        android:tint="@color/ui_text" />
+    <!-- On: the button is on the map. The row is what is tapped. -->
+    <com.google.android.material.switchmaterial.SwitchMaterial
+        android:id="@+id/maps_button_shown"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:clickable="false"
+        android:focusable="false" />
 </LinearLayout>

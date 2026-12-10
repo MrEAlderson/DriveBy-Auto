@@ -39,6 +39,7 @@
     <string name="embed_needs_root">To show this inside the app, allow superuser access for it (in Magisk: Superuser tab)</string>
     <string name="access_service_label">Car Media session access</string>
     <string name="apps">Apps</string>
+    <string name="other_apps">Other apps</string>
     <string name="voice">Voice search</string>
     <string name="voice_unavailable">Voice search is not available on this device.</string>
     <string name="voice_cancel">Stop listening</string>
@@ -215,7 +216,12 @@
     <string name="patch_maps_move_title">Google Maps: Fewer buttons</string>
     <string name="patch_maps_move_body">Takes buttons off the map. Volume and compass stay in Maps\' settings menu.</string>
     <string name="maps_buttons_title">Google Maps: Buttons</string>
-    <string name="maps_buttons_body">Ticked buttons are taken off the map. The arrows set their order.</string>
+    <string name="maps_buttons_body">Choose which buttons are on the map, and their order.</string>
+    <string name="maps_buttons_hint">Switch a button off to hide it from the map. Drag ≡ to change the order.</string>
+    <string name="maps_buttons_all_shown">All shown</string>
+    <string name="maps_buttons_hidden">%1$d hidden</string>
+    <string name="maps_button_visible">Shown</string>
+    <string name="maps_button_hidden">Hidden</string>
     <string name="maps_button_volume">Volume</string>
     <string name="maps_button_compass">Compass</string>
     <string name="maps_button_report">Add a report (warning)</string>

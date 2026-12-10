@@ -27,6 +27,11 @@ object CarMotion {
     /** A whole [Swap], with a little to spare. */
     const val SWAP_MS = OUT_MS + IN_MS + FRAMES_MS
 
+    /** Switching apps ([CarSwitch]): the old one leaves, a short rest, the new one comes. */
+    const val SWITCH_OUT_MS = 110L
+    const val SWITCH_HOLD_MS = 60L
+    const val SWITCH_IN_MS = 260L
+
     /** Android Auto's motion curve (emphasized decelerate). */
     val EMPHASIZED: Interpolator = PathInterpolator(0.05f, 0.7f, 0.1f, 1f)
 

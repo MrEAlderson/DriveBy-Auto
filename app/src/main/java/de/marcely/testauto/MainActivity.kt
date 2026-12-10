@@ -11,14 +11,12 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.ImageView
-import android.widget.ScrollView
-import android.widget.LinearLayout
-import android.widget.CheckBox
 import android.widget.RadioGroup
 import android.widget.TextView
 import android.widget.Toast
@@ -32,9 +30,11 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
+import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.google.android.material.switchmaterial.SwitchMaterial
 
 /**
  * Lists every Android Auto-capable app; each can be opened, pinned as a launcher shortcut, or
@@ -263,10 +263,15 @@ class MainActivity : AppCompatActivity() {
     private fun showMapsButtons() {
         val row = findViewById<View>(R.id.set_maps_buttons)
         row.isVisible = CarRail.Settings.patchEnabled(this, CarRail.Settings.Patch.MAPS_MOVE_BUTTONS)
-        row.findViewById<TextView>(R.id.setting_value).text = chosen(
-            CarRail.Settings.MapsButton.entries.count { it.removable && CarRail.Settings.mapsButtonRemoved(this, it) })
+        val hidden = CarRail.Settings.MapsButton.entries.count {
+            it.removable && CarRail.Settings.mapsButtonRemoved(this, it)
+        }
+        row.findViewById<TextView>(R.id.setting_value).text =
+            if (hidden == 0) getString(R.string.maps_buttons_all_shown)
+            else getString(R.string.maps_buttons_hidden, hidden)
     }
 
+    /** The buttons from the top, dragged into order, each with a switch for being on the map. */
     private fun chooseMapsButtons() {
         val order = CarRail.Settings.mapsButtonOrder(this).toMutableList()
         val removed = order.filterTo(HashSet()) { it.removable && CarRail.Settings.mapsButtonRemoved(this, it) }
@@ -276,48 +281,84 @@ class MainActivity : AppCompatActivity() {
             !CarRail.Settings.appSwitcher(this) -> R.string.maps_switcher_setting_off
             else -> null
         }
-        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val list = RecyclerView(this).apply { layoutManager = LinearLayoutManager(context) }
+        lateinit var drag: ItemTouchHelper
 
-        fun fill() {
-            list.removeAllViews()
-            order.forEachIndexed { i, button ->
-                val row = layoutInflater.inflate(R.layout.item_maps_button, list, false)
+        val adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+            override fun getItemCount() = order.size
+
+            override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+                val row = layoutInflater.inflate(R.layout.item_maps_button, parent, false)
+                val holder = object : RecyclerView.ViewHolder(row) {}
+                row.findViewById<View>(R.id.maps_button_handle).setOnTouchListener { _, event ->
+                    if (event.actionMasked == MotionEvent.ACTION_DOWN) drag.startDrag(holder)
+                    false
+                }
+                // Dragging is out of reach of a screen reader: the same moves as actions.
+                fun action(label: Int, by: Int) = ViewCompat.addAccessibilityAction(row, getString(label)) { _, _ ->
+                    val from = holder.bindingAdapterPosition
+                    val to = from + by
+                    if (from !in order.indices || to !in order.indices) return@addAccessibilityAction false
+                    order.add(to, order.removeAt(from))
+                    notifyItemMoved(from, to)
+                    true
+                }
+                action(R.string.maps_button_up, -1)
+                action(R.string.maps_button_down, 1)
+                return holder
+            }
+
+            override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+                val row = holder.itemView
+                val button = order[position]
                 val label = row.findViewById<TextView>(R.id.maps_button_label)
                 label.setText(button.label)
-                val check = row.findViewById<CheckBox>(R.id.maps_button_check)
+                val shown = row.findViewById<SwitchMaterial>(R.id.maps_button_shown)
+                // The switcher is not one of Maps' buttons to hide: it can only be moved.
+                shown.visibility = if (button.removable) View.VISIBLE else View.INVISIBLE
+                val warning = if (button.removable) null else noSwitcher
+                row.findViewById<TextView>(R.id.maps_button_warning).apply {
+                    if (warning != null) setText(warning)
+                    isVisible = warning != null
+                }
+                fun showState() {
+                    shown.isChecked = button !in removed
+                    label.alpha = if (button in removed || warning != null) 0.4f else 1f
+                    ViewCompat.setStateDescription(row, if (!button.removable) null
+                        else getString(if (button in removed) R.string.maps_button_hidden else R.string.maps_button_visible))
+                }
+                showState()
+                shown.jumpDrawablesToCurrentState()
                 if (button.removable) {
-                    check.isChecked = button in removed
-                    check.contentDescription = label.text
-                    check.setOnCheckedChangeListener { _, on -> if (on) removed.add(button) else removed.remove(button) }
-                    row.setOnClickListener { check.toggle() }
+                    row.setOnClickListener {
+                        if (!removed.remove(button)) removed.add(button)
+                        showState()
+                    }
                 } else {
-                    check.visibility = View.INVISIBLE
-                    if (noSwitcher != null) {
-                        label.alpha = 0.4f
-                        row.findViewById<TextView>(R.id.maps_button_warning).apply {
-                            setText(noSwitcher)
-                            isVisible = true
-                        }
-                    }
+                    row.setOnClickListener(null)
+                    row.isClickable = false
                 }
-                fun arrow(id: Int, to: Int) = row.findViewById<View>(id).apply {
-                    isEnabled = to in order.indices
-                    alpha = if (isEnabled) 1f else 0.3f
-                    setOnClickListener {
-                        order.add(to, order.removeAt(i))
-                        fill()
-                    }
-                }
-                arrow(R.id.maps_button_up, i - 1)
-                arrow(R.id.maps_button_down, i + 1)
-                list.addView(row)
             }
         }
-        fill()
+        list.adapter = adapter
+        drag = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(ItemTouchHelper.UP or ItemTouchHelper.DOWN, 0) {
+            override fun onMove(view: RecyclerView, held: RecyclerView.ViewHolder, over: RecyclerView.ViewHolder): Boolean {
+                val from = held.bindingAdapterPosition
+                val to = over.bindingAdapterPosition
+                if (from !in order.indices || to !in order.indices) return false
+                order.add(to, order.removeAt(from))
+                adapter.notifyItemMoved(from, to)
+                return true
+            }
+
+            override fun onSwiped(held: RecyclerView.ViewHolder, direction: Int) {}
+        })
+        drag.attachToRecyclerView(list)
 
         AlertDialog.Builder(this)
             .setTitle(R.string.maps_buttons_title)
-            .setView(ScrollView(this).apply { addView(list) })
+            .setMessage(R.string.maps_buttons_hint)
+            .setView(list)
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 for (button in order.filter { it.removable }) {
                     CarRail.Settings.setMapsButtonRemoved(this, button, button in removed)

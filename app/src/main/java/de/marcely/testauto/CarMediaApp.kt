@@ -28,6 +28,7 @@ class CarMediaApp : Application() {
         registerActivityLifecycleCallbacks(CarSession.keepEntry)
         registerActivityLifecycleCallbacks(closeCarScreens)
         registerActivityLifecycleCallbacks(CarScreens)
+        registerActivityLifecycleCallbacks(CarSwitch)
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityResumed(activity: Activity) {
                 unregisterActivityLifecycleCallbacks(this)

@@ -22,6 +22,7 @@ import android.support.v4.media.MediaDescriptionCompat
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaControllerCompat
 import android.support.v4.media.session.PlaybackStateCompat
+import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -195,7 +196,18 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener, CarScreen {
     private lateinit var startup: StartupSplash
     /** The page whose entries are still awaited although the app has answered with none. */
     private var awaitedPage: String? = null
-    private val giveUpAwaiting = Runnable { showMessage(getString(R.string.empty)) }
+    private val giveUpAwaiting = Runnable {
+        Log.w(TAG, "${app.packageName}: no entries for $awaitedPage")
+        showRetry(getString(R.string.empty))
+    }
+    /** An app that never answers (a poor connection) must not leave the placeholder up for good. */
+    private val giveUpLoading = Runnable {
+        // Until connected, the connection's own time limits apply.
+        val root = rootId ?: return@Runnable
+        if (mode != Mode.BROWSE || searchBar.isVisible || !loading.isVisible) return@Runnable
+        Log.w(TAG, "${app.packageName}: no answer for ${stack.lastOrNull()?.id ?: root}")
+        showRetry(getString(R.string.load_failed))
+    }
     private lateinit var messageBox: View
     private lateinit var messageText: TextView
     private lateinit var messageAction: Button
@@ -229,7 +241,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener, CarScreen {
     private fun playFromVoice(query: String) {
         val t = conn.controller?.transportControls
         if (t == null) {
-            Toast.makeText(this, R.string.not_connected, Toast.LENGTH_SHORT).show()
+            notice.show(getString(R.string.not_connected), TOAST_MS)
         } else {
             openOnPlay = true
             t.playFromSearch(query, null)
@@ -271,7 +283,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener, CarScreen {
         bindViews()
         rail = CarRail(this, findViewById(R.id.root), app.packageName, ::startVoice)
         conversations = de.marcely.testauto.messaging.CarConversations(this, findViewById(R.id.media_area)) {
-            Toast.makeText(this, it, Toast.LENGTH_SHORT).show()
+            notice.show(it, TOAST_MS)
         }
         embedded = EmbeddedScreen(findViewById(R.id.media_area))
         embedded.onClosed = {
@@ -280,7 +292,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener, CarScreen {
                 bindTabs()
             }
         }
-        embedded.onNoRoot = { Toast.makeText(this, R.string.embed_needs_root, Toast.LENGTH_LONG).show() }
+        embedded.onNoRoot = { notice.show(getString(R.string.embed_needs_root), BANNER_MS) }
         applyTaskDescription()
         conn = MediaConnection(this, app, this)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -589,6 +601,10 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener, CarScreen {
         CarRail.bindAppButton(btnApp as FrameLayout, resources.getDimensionPixelSize(R.dimen.app_header_icon)) {
             rail.showLauncher(mediaOnly = true)
         }
+        // The error panel covers the app bar: its icon opens the drawer instead.
+        CarRail.bindAppButton(findViewById(R.id.error_app), (64 * resources.displayMetrics.density).toInt()) {
+            rail.showLauncher(mediaOnly = true)
+        }
         btnSearch.setOnClickListener { setSearchVisible(true) }
         btnNowPlaying.setOnClickListener { setNowPlayingVisible(true) }
         btnPageUp.setOnClickListener { pageBy(-1) }
@@ -872,6 +888,8 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener, CarScreen {
         @Suppress("DEPRECATION")
         settingsIntent = rootExtras?.getParcelable<android.os.Parcelable>(KEY_SETTINGS_INTENT) as? PendingIntent
         updateToolbar()
+        // The app's time to answer starts now.
+        if (loading.isVisible) awaitAnswer()
         val restore = stack.toList()
         conn.subscribe(rootId, rootCallback)
         if (restore.isNotEmpty() && mode == Mode.BROWSE) {
@@ -962,18 +980,22 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener, CarScreen {
                 return
             }
             if (tabs.isEmpty()) {
-                // Flat root: render it as the first page.
-                if (stack.isEmpty() || stack.first().id == root) {
+                // Flat root: render it as the first page. Also where there were tabs before (an app
+                // that lost its connection may answer with none): their pages are gone with them.
+                if (stack.firstOrNull()?.id != root) {
                     stack.clear()
                     stack.addLast(Page(root, app.label, rootStyle))
-                    renderPage(stack.last(), entries)
+                } else {
+                    while (stack.size > 1) stack.removeLast()
                 }
+                if (mode == Mode.BROWSE) renderPage(stack.last(), entries)
             } else {
                 selectTab(selectedTab.coerceIn(0, tabCount() - 1), force = true)
             }
         }
 
         override fun onError(parentId: String) {
+            Log.w(TAG, "${app.packageName}: error for the root")
             if (showSetupProblem(refused = false)) return
             showMessage(getString(R.string.load_failed), getString(R.string.retry) to { reconnect() })
         }
@@ -1030,6 +1052,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener, CarScreen {
         }
 
         override fun onError(parentId: String) {
+            Log.w(TAG, "${app.packageName}: error for $parentId")
             if (parentId == stack.lastOrNull()?.id) {
                 showMessage(getString(R.string.load_failed), getString(R.string.retry) to { stack.lastOrNull()?.let { openPage(it, false) } })
             }
@@ -1209,7 +1232,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener, CarScreen {
             item.isPlayable -> {
                 val t = conn.controller?.transportControls
                 if (t == null) {
-                    Toast.makeText(this, R.string.not_connected, Toast.LENGTH_SHORT).show()
+                    notice.show(getString(R.string.not_connected), TOAST_MS)
                 } else {
                     // Android Auto switches to the playback view as soon as something is picked.
                     t.playFromMediaId(item.mediaId, null)
@@ -1771,7 +1794,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener, CarScreen {
         }
         // Typing instead, where there is something to search.
         if (searchSupported) setSearchVisible(true)
-        else Toast.makeText(this, R.string.voice_unavailable, Toast.LENGTH_SHORT).show()
+        else notice.show(getString(R.string.voice_unavailable), TOAST_MS)
     }
 
     // ---------------------------------------------------------------- playback view
@@ -1939,7 +1962,16 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener, CarScreen {
     private fun stopAwaiting() {
         awaitedPage = null
         contentHost.removeCallbacks(giveUpAwaiting)
+        contentHost.removeCallbacks(giveUpLoading)
     }
+
+    private fun awaitAnswer() {
+        contentHost.removeCallbacks(giveUpLoading)
+        contentHost.postDelayed(giveUpLoading, LOADING_PATIENCE_MS)
+    }
+
+    /** A message with a way to ask the app again: only a new connection makes it answer anew. */
+    private fun showRetry(text: String) = showMessage(text, getString(R.string.retry) to { reconnect() })
 
     private fun showLoading() {
         stopAwaiting()
@@ -1948,6 +1980,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener, CarScreen {
         loading.animate().cancel()
         loading.alpha = 1f
         loading.isVisible = true
+        awaitAnswer()
     }
 
     /** In a search the placeholder fades out while the results fade in; elsewhere it just goes. */
@@ -2063,8 +2096,12 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener, CarScreen {
         const val KEY_SETTINGS_INTENT = "androidx.media.BrowserRoot.Extras.APPLICATION_PREFERENCES_USING_CAR_APP_LIBRARY_INTENT"
         const val AUTO_OPEN_WINDOW_MS = 5000L
         const val BANNER_MS = 5000L
+        const val TOAST_MS = 2000L
         /** How long a page without entries counts as still loading. */
         const val EMPTY_GRACE_MS = 4000L
+        /** How long an app may leave a page unanswered before a retry is offered. */
+        const val LOADING_PATIENCE_MS = 20_000L
+        const val TAG = "TestAutoMedia"
         const val KEPT_PAGES = 24
         /** Between building one hidden tab and the next, so that input gets its turn. */
         const val BUILD_PAUSE_MS = 120L

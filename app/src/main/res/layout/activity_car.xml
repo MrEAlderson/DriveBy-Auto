@@ -371,20 +371,29 @@
             android:padding="32dp"
             android:visibility="gone">
 
-            <de.marcely.testauto.SquareImageView
-                xmlns:app="http://schemas.android.com/apk/res-auto"
-                android:id="@+id/error_icon"
-                android:layout_width="64dp"
-                android:layout_height="64dp"
-                android:importantForAccessibility="no"
-                android:scaleType="centerCrop"
-                app:circle="true" />
+            <!-- Opens the app drawer, like the app bar's icon, which the panel covers. -->
+            <FrameLayout
+                android:id="@+id/error_app"
+                android:layout_width="80dp"
+                android:layout_height="80dp"
+                android:background="@drawable/bg_round_button">
+
+                <de.marcely.testauto.SquareImageView
+                    xmlns:app="http://schemas.android.com/apk/res-auto"
+                    android:id="@+id/error_icon"
+                    android:layout_width="64dp"
+                    android:layout_height="64dp"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:scaleType="centerCrop"
+                    app:circle="true" />
+            </FrameLayout>
 
             <TextView
                 android:id="@+id/error_text"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
+                android:layout_marginTop="12dp"
                 android:gravity="center"
                 android:maxWidth="560dp"
                 android:textColor="@color/car_text"

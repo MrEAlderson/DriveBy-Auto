@@ -59,26 +59,36 @@
             android:orientation="vertical"
             android:padding="32dp">
 
-            <de.marcely.testauto.SquareImageView
-                xmlns:app="http://schemas.android.com/apk/res-auto"
-                android:id="@+id/status_icon"
-                android:layout_width="72dp"
-                android:layout_height="72dp"
-                android:scaleType="centerCrop"
-                app:circle="true" />
+            <!-- Opens the app drawer, like the icon in the app's own screens. -->
+            <FrameLayout
+                android:id="@+id/status_app"
+                android:layout_width="88dp"
+                android:layout_height="88dp"
+                android:background="@drawable/bg_round_button">
+
+                <de.marcely.testauto.SquareImageView
+                    xmlns:app="http://schemas.android.com/apk/res-auto"
+                    android:id="@+id/status_icon"
+                    android:layout_width="72dp"
+                    android:layout_height="72dp"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:scaleType="centerCrop"
+                    app:circle="true" />
+            </FrameLayout>
 
             <ProgressBar
                 android:id="@+id/status_progress"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
-                android:layout_marginTop="24dp"
+                android:layout_marginTop="16dp"
                 android:indeterminateTint="@color/car_text" />
 
             <TextView
                 android:id="@+id/status_text"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
+                android:layout_marginTop="12dp"
                 android:gravity="center"
                 android:maxWidth="600dp"
                 android:textColor="@color/car_text"

@@ -225,7 +225,9 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
 
         rail = CarRail(this, findViewById(R.id.root), app.packageName, onMic = null,
             recentSlot = if (app.isNav) "nav" else null, hidden = embedded)
-        renderer = TemplateRenderer(this, appIcon, this)
+        // The status screen has no app bar yet: its icon opens the drawer.
+        CarRail.bindAppButton(findViewById(R.id.status_app), (72 * resources.displayMetrics.density).toInt()) { openSwitcher() }
+        renderer =TemplateRenderer(this, appIcon, this)
         conversations = CarConversations(this, overlayHost) { onToast(it, Toast.LENGTH_SHORT) }
         val panelView = layoutInflater.inflate(R.layout.view_now_playing, overlayHost, false)
         playback = PlaybackPanel(this, panelView, app.packageName, app.label, appIcon, { mediaController },
@@ -1571,7 +1573,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
     /** Other activities shown as a screen of this one. */
     private val inside by lazy {
         EmbeddedScreen(area).apply {
-            onNoRoot = { Toast.makeText(this@CarAppActivity, R.string.embed_needs_root, Toast.LENGTH_LONG).show() }
+            onNoRoot = { onToast(getString(R.string.embed_needs_root), Toast.LENGTH_LONG) }
         }
     }
 

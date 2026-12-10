@@ -198,10 +198,11 @@ class CarRail(
         val lists = SwitcherLists.inUse(activity)
         if (lists.isEmpty()) {
             val added = Settings.androidApps(activity)
-            // Asking for media sources doesn't leave out the added Android apps: without the
-            // rail, a media screen has no other way to them. Games nobody added stay out of it.
+            // All apps are together, so asking for a source still offers navigation and the added
+            // Android apps: without the rail, a media screen has no other way to them. Messengers
+            // and games nobody added stay out of it.
             shown = if (!showingMediaOnly) apps
-            else apps.filter { if (it.android) it.packageName in added else !it.isNav && !it.messaging }
+            else apps.filter { if (it.android) it.packageName in added else !it.messaging }
         } else {
             // The user said what belongs together: all of this app's list, whatever its kind.
             // From an app that is in none, and as nothing was picked yet, every listed app.
@@ -212,6 +213,8 @@ class CarRail(
             if (own != null && lists.size > 1) launcherTitle?.text = own.name
             else launcherTitle?.setText(drawerTitle)
         }
+        // The app on screen is no place to switch to. With nothing picked yet, none counts as open.
+        if (!showingEveryList) shown = shown.filterNot(::isOpen)
         grid.adapter?.notifyDataSetChanged()
     }
 
@@ -222,7 +225,7 @@ class CarRail(
         showingMediaOnly = mediaOnly
         showingEveryList = everyList
         launcherButton.isSelected = true
-        raise(if (mediaOnly) R.string.switch_source else R.string.apps)
+        raise(if (everyList) R.string.apps else R.string.other_apps)
     }
 
     /**
@@ -310,17 +313,19 @@ class CarRail(
         }
     }
 
+    private fun isOpen(app: MediaApp) = app.packageName == currentPackage && app.android == currentIsAndroidApp
+
     /** Switches to [app]'s car screen. */
     fun open(app: MediaApp) {
         hideLauncher()
         // What the window this screen was opened in shows from now on.
         val entry = CarSession.entryOf(activity.intent)
         entry?.let { CarSession.choose(activity, it, app) }
-        if (app.packageName == currentPackage && app.android == currentIsAndroidApp) return
+        if (isOpen(app)) return
         try {
             val intent = Shortcuts.launchIntent(activity, app)
             entry?.let { intent.putExtra(CarSession.EXTRA_ENTRY, it) }
-            activity.startActivity(intent)
+            CarSwitch.go(activity, intent)
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(activity, R.string.shortcut_app_missing, Toast.LENGTH_SHORT).show()
         }
@@ -444,7 +449,7 @@ class CarRail(
         // ---- General settings ----
 
         const val KEY_RAIL = "show_rail"
-        fun showRail(ctx: Context) = prefs(ctx).getBoolean(KEY_RAIL, true)
+        fun showRail(ctx: Context) = prefs(ctx).getBoolean(KEY_RAIL, false)
         fun setShowRail(ctx: Context, show: Boolean) = prefs(ctx).edit().putBoolean(KEY_RAIL, show).apply()
 
         private const val KEY_POPUPS = "message_popups"
@@ -507,7 +512,7 @@ class CarRail(
 
         private const val KEY_VOICE_COMMANDS = "voice_commands_to_car"
         /** What a voice assistant asks of an app is done by that app's car screen on show. */
-        fun voiceCommandsToCar(ctx: Context) = prefs(ctx).getBoolean(KEY_VOICE_COMMANDS, false)
+        fun voiceCommandsToCar(ctx: Context) = prefs(ctx).getBoolean(KEY_VOICE_COMMANDS, true)
         fun setVoiceCommandsToCar(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_VOICE_COMMANDS, on).apply()
 
         private const val KEY_VOICE_ASSISTANTS = "voice_assistants"
@@ -518,7 +523,7 @@ class CarRail(
 
         const val KEY_TEMPLATED_MEDIA = "templated_media"
         /** Use a media app's own templated car screens (as newer Android Auto does) instead of its library. */
-        fun templatedMedia(ctx: Context) = prefs(ctx).getBoolean(KEY_TEMPLATED_MEDIA, false)
+        fun templatedMedia(ctx: Context) = prefs(ctx).getBoolean(KEY_TEMPLATED_MEDIA, true)
         fun setTemplatedMedia(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_TEMPLATED_MEDIA, on).apply()
 
         const val KEY_CAR_ICON = "car_icon_badge"
@@ -649,7 +654,7 @@ class CarRail(
         }
 
         private const val KEY_SEARCH_MODE = "search_mode"
-        fun searchMode(ctx: Context) = SearchMode.fromOrdinal(prefs(ctx).getInt(KEY_SEARCH_MODE, SearchMode.TEXT.ordinal))
+        fun searchMode(ctx: Context) = SearchMode.fromOrdinal(prefs(ctx).getInt(KEY_SEARCH_MODE, SearchMode.VOICE.ordinal))
         fun setSearchMode(ctx: Context, mode: SearchMode) = prefs(ctx).edit().putInt(KEY_SEARCH_MODE, mode.ordinal).apply()
 
         /** Light or dark for the phone screens and Maps; the other car screens are always dark. */
