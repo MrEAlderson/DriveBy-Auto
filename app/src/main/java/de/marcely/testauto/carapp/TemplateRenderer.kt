@@ -110,6 +110,7 @@ import de.marcely.testauto.PlaybackPanel
 import de.marcely.testauto.R
 import de.marcely.testauto.SquareImageView
 import kotlin.math.max
+import java.util.WeakHashMap
 
 /**
  * Turns Car App Library templates into Android Auto-looking views: header bar with back / app
@@ -602,8 +603,10 @@ class TemplateRenderer(
     }
 
     private fun placeMap(overlay: FrameLayout, page: PlacePage, t: PlaceListMapTemplate) {
-        val listed = if (t.isLoading) null else t.itemList?.items.orEmpty().filterIsInstance<Row>()
-            .mapIndexedNotNull { i, row -> row.metadata?.place?.let { PlaceMapView.Listed(i, it, row.image) } }
+        val listed = if (t.isLoading) null else t.itemList?.items.orEmpty().filterIsInstance<Row>().let { rows ->
+            val numbers = PlaceMapView.numbers(rows)
+            rows.mapIndexedNotNull { i, row -> row.metadata?.place?.let { PlaceMapView.Listed(i, it, row.image, numbers[i]) } }
+        }
         // A list still loading says nothing about its places: what the map shows stays.
         if (listed == null && page.map != null) return
         val anchor = t.anchor
@@ -664,14 +667,16 @@ class TemplateRenderer(
             col.addView(emptyText(CarModel.text(ctx, list.noItemsMessage)))
             return col
         }
-        addProgressively(col, rows, FIRST_ROWS) { i, r -> cardRow(card, r, list, i) }
+        val numbers = PlaceMapView.numbers(rows)
+        addProgressively(col, rows, FIRST_ROWS) { i, r -> cardRow(card, r, list, i, numbers[i]) }
         notifyVisible(list, rows.size)
         return col
     }
 
-    private fun cardRow(card: PlaceCard, r: Row, list: ItemList, index: Int): View {
+    private fun cardRow(card: PlaceCard, r: Row, list: ItemList, index: Int, number: Int?): View {
         val selectable = list.onSelectedDelegate != null
-        val radio = if (selectable) radioButton(list.selectedIndex == index) else null
+        val choice = list.onSelectedDelegate?.let { choice(it, list.selectedIndex) }
+        val radio = choice?.radio(index)
         val toggle = r.toggle?.let(::switch)
         val trailing = buildList<View> {
             if (r.numericDecoration != Row.NO_DECORATION) add(countBadge(r.numericDecoration))
@@ -681,10 +686,13 @@ class TemplateRenderer(
             }
             toggle?.let { add(it) }
         }
-        val v = card.row(r, appIcon, trailing, leading = radio)
+        val v = card.row(r, appIcon, trailing, leading = radio, number = number)
         val click = r.onClickDelegate
         when {
-            selectable -> v.setOnClickListener { sendToApp { list.onSelectedDelegate!!.sendSelected(index, callbacks.done()) } }
+            selectable -> v.setOnClickListener {
+                choice!!.select(index)
+                sendToApp { list.onSelectedDelegate!!.sendSelected(index, callbacks.done()) }
+            }
             click != null -> v.setOnClickListener { sendToApp { click.sendClick(callbacks.done()) } }
             toggle != null -> v.setOnClickListener { toggle.toggle() }
         }
@@ -698,6 +706,26 @@ class TemplateRenderer(
         isClickable = false
         buttonTintList = ColorStateList.valueOf(ctx.getColor(R.color.car_accent))
     }
+
+    /**
+     * What is picked in one group of radio rows. The host moves the dot itself: apps are only told
+     * of the pick, and need not send the screen again.
+     */
+    private inner class Choice(private var selected: Int) {
+        private val buttons = WeakHashMap<RadioButton, Int>()
+
+        fun radio(index: Int) = radioButton(index == selected).also { buttons[it] = index }
+
+        fun select(index: Int) {
+            selected = index
+            buttons.forEach { (button, i) -> button.isChecked = i == index }
+        }
+    }
+
+    /** By what tells the group apart, so that the pick lasts when the same screen is drawn anew. */
+    private val choices = WeakHashMap<Any, Choice>()
+
+    private fun choice(group: Any, initial: Int) = choices.getOrPut(group) { Choice(initial) }
 
     private fun switch(toggle: Toggle) = SwitchCompat(ctx).apply {
         isChecked = toggle.isChecked
@@ -1293,12 +1321,11 @@ class TemplateRenderer(
         }
         if (section is GridSection) return gridEntries(items.filterIsInstance<GridItem>(), gridCell(section.itemSize),
             section.itemImageShape == GridSection.ITEM_IMAGE_SHAPE_CIRCLE)
-        val selectable = (section as? RowSection)?.isSelectionGroup == true
-        val initial = (section as? RowSection)?.initialSelectedIndex ?: -1
+        val choice = (section as? RowSection)?.takeIf { it.isSelectionGroup }?.let { choice(it, it.initialSelectedIndex) }
         return items.mapIndexed { i, item ->
             entry {
                 when (item) {
-                    is Row -> row(item, null, i, radio = if (selectable) i == initial else null)
+                    is Row -> row(item, null, i, group = choice)
                     is ConversationItem -> conversation(item)
                     is GridItem -> gridItem(item, false)
                     else -> View(ctx)
@@ -1670,7 +1697,7 @@ class TemplateRenderer(
         if (count > 0) sendToApp { list.onItemVisibilityChangedDelegate?.sendItemVisibilityChanged(0, count - 1, callbacks.done()) }
     }
 
-    private fun row(r: Row, list: ItemList?, index: Int, radio: Boolean? = null): View {
+    private fun row(r: Row, list: ItemList?, index: Int, group: Choice? = null): View {
         val large = !compactHeaders
         val res = ctx.resources
         val v = LinearLayout(ctx).apply {
@@ -1681,9 +1708,8 @@ class TemplateRenderer(
             background = ctx.getDrawable(R.drawable.bg_list_row)
         }
         val selectable = list?.onSelectedDelegate != null
-        if (selectable || radio != null) {
-            v.addView(radioButton(radio ?: (list!!.selectedIndex == index)), lp(-2, -2).apply { marginEnd = px(8) })
-        }
+        val choice = group ?: list?.onSelectedDelegate?.let { choice(it, list.selectedIndex) }
+        choice?.let { v.addView(it.radio(index), lp(-2, -2).apply { marginEnd = px(8) }) }
         r.image?.let { image ->
             val size = when {
                 r.rowImageType and Row.IMAGE_TYPE_LARGE != 0 -> px(72)
@@ -1730,7 +1756,15 @@ class TemplateRenderer(
         }
         val click = r.onClickDelegate
         when {
-            selectable -> v.setOnClickListener { sendToApp { list!!.onSelectedDelegate!!.sendSelected(index, callbacks.done()) } }
+            selectable -> v.setOnClickListener {
+                choice!!.select(index)
+                sendToApp { list!!.onSelectedDelegate!!.sendSelected(index, callbacks.done()) }
+            }
+            // A section's selection group has no listener of its own: the rows may have one.
+            group != null -> v.setOnClickListener {
+                group.select(index)
+                click?.let { sendToApp { it.sendClick(callbacks.done()) } }
+            }
             click != null -> v.setOnClickListener { sendToApp { click.sendClick(callbacks.done()) } }
         }
         if (!r.isEnabled) { v.alpha = 0.4f; v.isEnabled = false; v.setOnClickListener(null) }

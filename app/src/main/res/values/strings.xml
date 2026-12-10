@@ -55,7 +55,6 @@
     <string name="cal_then">Then %1$s</string>
     <string name="cal_unsupported">This screen (%1$s) is not supported by this host yet.</string>
     <string name="cal_render_failed">This screen (%1$s) could not be shown (%2$s).</string>
-    <string name="cal_connecting">Connecting…</string>
     <string name="cal_failed">%1$s could not be shown.\n%2$s</string>
     <string name="cal_unknown_host">%1$s only accepts Android Auto as its car host. Enable the AA Spoof module for it, then retry.</string>
     <string name="cal_service_disabled">%1$s keeps its car service switched off until Android Auto is installed. Switch it on to use it here.</string>

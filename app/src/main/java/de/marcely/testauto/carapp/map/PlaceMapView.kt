@@ -20,6 +20,7 @@ import android.widget.ImageView
 import androidx.car.app.model.CarIcon
 import androidx.car.app.model.Place
 import androidx.car.app.model.PlaceMarker
+import androidx.car.app.model.Row
 import de.marcely.testauto.CarRail
 import de.marcely.testauto.carapp.CarModel
 import kotlin.math.abs
@@ -37,10 +38,12 @@ import kotlin.math.roundToInt
 class PlaceMapView(context: Context, private val coveredLeft: Int, private val coveredBottom: Int) : View(context) {
 
     /** A place of the list, with the picture its row has, for where its marker names none. */
-    class Listed(val row: Int, val place: Place, val picture: CarIcon?)
+    class Listed(val row: Int, val place: Place, val picture: CarIcon?, val number: Int?)
 
     private class Marker(val at: WorldPoint, val look: PlaceMarker?, val icon: CarIcon?) {
         var row = -1
+        /** For a plain marker, see [numbers]. */
+        var number: Int? = null
         var picture: Drawable? = null
         /** Reads the picture; kept, as a picture on its way is for one view only. */
         var reader: ImageView? = null
@@ -114,7 +117,7 @@ class PlaceMapView(context: Context, private val coveredLeft: Int, private val c
             val look = entry.place.marker
             val icon = look?.icon ?: entry.picture
             if (look == null && icon == null) null
-            else (before[at to icon] ?: read(Marker(at, look, icon))).also { it.row = entry.row }
+            else (before[at to icon] ?: read(Marker(at, look, icon))).also { it.row = entry.row; it.number = entry.number }
         }
         val newAnchor = center?.takeUnless { atPhone }?.let { read(Marker(it, listAnchor.marker, listAnchor.marker?.icon)) }
         val nowhere = listed.count { point(it.place) == null }
@@ -254,11 +257,17 @@ class PlaceMapView(context: Context, private val coveredLeft: Int, private val c
         fun screenY(y: Double) = (height / 2.0 + (y - now.center.y) * size).toFloat()
         drawTiles(canvas, now, colors)
         anchor?.let { drawMarker(canvas, it, screenX(it.at.x), screenY(it.at.y), colors, ANCHOR) }
+        fun phonePin() {
+            here?.let { drawPin(canvas, screenX(it.x), screenY(it.y), ANCHOR, colors.pinEdge, null, null) }
+        }
+        // Under numbered places, so that no number is hidden by the phone being next to it.
+        val numbered = places.any { it.number != null }
+        if (numbered) phonePin()
         // Lower ones over higher ones.
         for (marker in places.sortedBy { it.at.y }) {
             drawMarker(canvas, marker, screenX(marker.at.x), screenY(marker.at.y), colors, PIN)
         }
-        here?.let { drawPin(canvas, screenX(it.x), screenY(it.y), ANCHOR, colors.pinEdge, null, null) }
+        if (!numbered) phonePin()
         drawAttribution(canvas, colors)
     }
 
@@ -419,6 +428,10 @@ class PlaceMapView(context: Context, private val coveredLeft: Int, private val c
             drawPictureMarker(canvas, picture, x, y)
             return
         }
+        marker.number?.let {
+            drawNumberMarker(canvas, it.toString(), x, y)
+            return
+        }
         val color = look?.color?.let { CarModel.color(it, plain) } ?: plain
         drawPin(canvas, x, y, color, if (plain == ANCHOR) colors.pinEdge else WHITE, look?.label?.toString(), picture)
     }
@@ -461,6 +474,26 @@ class PlaceMapView(context: Context, private val coveredLeft: Int, private val c
 
     /** Android Auto's marker for a picture: a white tile with a point down to the place. */
     private fun drawPictureMarker(canvas: Canvas, picture: Drawable, x: Float, y: Float) {
+        val bottom = drawBubble(canvas, x, y, BUBBLE_EDGE)
+        val half = BUBBLE * density / 2
+        val inset = 4 * density
+        picture.setBounds((x - half + inset).toInt(), (bottom - 2 * half + inset).toInt(),
+            (x + half - inset).toInt(), (bottom - inset).toInt())
+        picture.draw(canvas)
+    }
+
+    /** Android Auto's marker for a plain place: the same tile with the place's number in the list. */
+    private fun drawNumberMarker(canvas: Canvas, number: String, x: Float, y: Float) {
+        val middle = drawBubble(canvas, x, y, BLACK) - BUBBLE * density / 2
+        label.typeface = regular
+        label.style = Paint.Style.FILL
+        label.color = BLACK
+        label.textSize = 20 * density
+        canvas.drawText(number, x, middle - (label.ascent() + label.descent()) / 2, label)
+    }
+
+    /** A white tile with its point at ([x], [y]). Returns where the tile ends and the point begins. */
+    private fun drawBubble(canvas: Canvas, x: Float, y: Float, edge: Int): Float {
         val half = BUBBLE * density / 2
         val bottom = y - POINT * density
         val corner = 6 * density
@@ -475,13 +508,10 @@ class PlaceMapView(context: Context, private val coveredLeft: Int, private val c
         path.op(point, Path.Op.UNION)
         fill.color = WHITE
         canvas.drawPath(path, fill)
-        line.color = BUBBLE_EDGE
+        line.color = edge
         line.strokeWidth = 2 * density
         canvas.drawPath(path, line)
-        val inset = 4 * density
-        picture.setBounds((x - half + inset).toInt(), (bottom - 2 * half + inset).toInt(),
-            (x + half - inset).toInt(), (bottom - inset).toInt())
-        picture.draw(canvas)
+        return bottom
     }
 
     private fun drawAttribution(canvas: Canvas, colors: Colors) {
@@ -502,6 +532,7 @@ class PlaceMapView(context: Context, private val coveredLeft: Int, private val c
     companion object {
         private const val TAG = "PlaceMap"
         private const val WHITE = 0xFFFFFFFF.toInt()
+        private const val BLACK = 0xFF000000.toInt()
         private const val PIN = 0xFFD93025.toInt()
         private const val ANCHOR = 0xFF1967D2.toInt()
         private const val ANCHOR_DOT = 0xFF9DC1F5.toInt()
@@ -539,6 +570,16 @@ class PlaceMapView(context: Context, private val coveredLeft: Int, private val c
         private const val SAME_PLACE = 1.7e-5
 
         private fun samePlace(a: WorldPoint, b: WorldPoint) = abs(a.x - b.x) < SAME_PLACE && abs(a.y - b.y) < SAME_PLACE
+
+        /**
+         * The numbers of [rows] whose places have a plain marker, one with neither label nor
+         * picture, by the row's index. Android Auto counts these and shows each as a white tile,
+         * whatever color the app names; a marker the app styled itself has none.
+         */
+        fun numbers(rows: List<Row>): Map<Int, Int> = rows.indices.filter { i ->
+            val marker = rows[i].metadata?.place?.marker
+            marker != null && marker.icon == null && marker.label == null && rows[i].image == null
+        }.withIndex().associate { (n, i) -> i to n + 1 }
 
         /** Null for no real place: apps that don't know one send latitude and longitude 0. */
         fun point(place: Place): WorldPoint? {

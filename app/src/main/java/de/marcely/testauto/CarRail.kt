@@ -209,9 +209,12 @@ class CarRail(
             val address = activity.intent?.data?.takeIf { it.scheme == "testauto" }
             val own = if (showingEveryList || address == null) null else SwitcherLists.ofScreen(lists, address)
             shown = apps.filter { app -> (own?.let(::listOf) ?: lists).any { SwitcherLists.contains(it.ids, app) } }
-            // With more than one list, the drawer says which one this is.
-            if (own != null && lists.size > 1) launcherTitle?.text = own.name
-            else launcherTitle?.setText(drawerTitle)
+            // With more than one list, the drawer says which one this is, if the user named it.
+            if (own != null && lists.size > 1 && !SwitcherLists.hasDefaultName(activity, own)) {
+                launcherTitle?.text = own.name
+            } else {
+                launcherTitle?.setText(drawerTitle)
+            }
         }
         // The app on screen is no place to switch to. With nothing picked yet, none counts as open.
         if (!showingEveryList) shown = shown.filterNot(::isOpen)

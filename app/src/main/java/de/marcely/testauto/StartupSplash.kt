@@ -41,6 +41,9 @@ class StartupSplash(
     /** Nothing new has come for a while: the screen has stopped changing. */
     private val settled = Runnable { dismiss() }
 
+    /** Whether it still covers the screen, and isn't about to go. */
+    val isUp: Boolean get() = !leaving
+
     init {
         handedOverAt = -HAND_OVER_MS
         // The same views serve again when a screen starts over.
@@ -70,6 +73,13 @@ class StartupSplash(
         icon.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(ENTER_MS)
             .setInterpolator(PathInterpolator(0.05f, 0.7f, 0.1f, 1f))
             .withEndAction { breathe() }.start()
+    }
+
+    /** For a patient cover, once the app has answered: it now only waits so long for the rest. */
+    fun giveUpLater() {
+        if (leaving) return
+        root.removeCallbacks(giveUp)
+        root.postDelayed(giveUp, MAX_MS)
     }
 
     private fun breathe() {

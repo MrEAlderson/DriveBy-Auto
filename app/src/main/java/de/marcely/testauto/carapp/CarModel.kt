@@ -59,27 +59,51 @@ object CarModel {
         else -> fallback
     }
 
-    /** Text with the car spans resolved: distances, durations, inline icons and colors. */
-    fun text(ctx: Context, t: CarText?): CharSequence? {
+    /**
+     * Text with the car spans resolved: distances, durations, inline icons and colors. With
+     * [narrowColorsOnly], a color is left out where another one covers a part of the same text, as
+     * Android Auto does in a place list: of a price in yellow with a distance in blue after it,
+     * only the distance is colored.
+     */
+    fun text(ctx: Context, t: CarText?, narrowColorsOnly: Boolean = false): CharSequence? {
         if (t == null || t.isEmpty) return null
         val raw = t.toString()
-        val spans = t.spans
-        if (spans.isEmpty()) return raw
+        if (t.spans.isEmpty()) return raw
+        // Where each one lies in the text as the app sent it.
+        val spans = t.spans.map { w ->
+            val start = w.start.coerceIn(0, raw.length)
+            Triple(start, w.end.coerceIn(start, raw.length), w.carSpan)
+        }
         val sb = SpannableStringBuilder(raw)
-        // Replace from the end so earlier offsets stay valid.
-        for (w in spans.sortedByDescending { it.start }) {
-            val start = w.start.coerceIn(0, sb.length)
-            val end = w.end.coerceIn(start, sb.length)
-            when (val span = w.carSpan) {
-                is DistanceSpan -> sb.replace(start, end, distance(span.distance))
-                is DurationSpan -> sb.replace(start, end, duration(span.durationSeconds))
-                is ForegroundCarColorSpan -> sb.setSpan(ForegroundColorSpan(color(span.color)), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        // Distances and durations first, from the end so that earlier offsets stay valid. Where each
+        // ended and how much longer it made the text.
+        val grown = ArrayList<Pair<Int, Int>>()
+        for ((start, end, span) in spans.sortedByDescending { it.first }) {
+            val value = when (span) {
+                is DistanceSpan -> distance(span.distance)
+                is DurationSpan -> duration(span.durationSeconds)
+                else -> continue
+            }
+            sb.replace(start, end, value)
+            grown.add(end to value.length - (end - start))
+        }
+        fun moved(at: Int) = at + grown.sumOf { (end, by) -> if (end <= at) by else 0 }
+        val colored = spans.filter { it.third is ForegroundCarColorSpan }
+        fun coversAnother(start: Int, end: Int) =
+            colored.any { it.first >= start && it.second <= end && it.second - it.first < end - start }
+        // Colors and icons then, where the text has moved them. The widest first: a color for a part
+        // of the text goes over the one for all of it.
+        for ((start, end, span) in spans.sortedByDescending { it.second - it.first }) {
+            val from = moved(start)
+            val to = moved(end)
+            when (span) {
+                is ForegroundCarColorSpan -> if (!narrowColorsOnly || !coversAnother(start, end)) sb.setSpan(ForegroundColorSpan(color(span.color)), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 is CarIconSpan -> {
                     val d = standardOrLoaded(ctx, span.icon)
-                    if (d != null && end > start) {
+                    if (d != null && to > from) {
                         val px = (ctx.resources.displayMetrics.density * 18).toInt()
                         d.setBounds(0, 0, px, px)
-                        sb.setSpan(ImageSpan(d, ImageSpan.ALIGN_BASELINE), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        sb.setSpan(ImageSpan(d, ImageSpan.ALIGN_BASELINE), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     }
                 }
             }
@@ -90,8 +114,13 @@ object CarModel {
     fun distance(d: Distance?): String {
         if (d == null) return ""
         val v = d.displayDistance
-        val oneDecimal = d.displayUnit == Distance.UNIT_KILOMETERS_P1 || d.displayUnit == Distance.UNIT_MILES_P1
-        val num = if (oneDecimal) "%.1f".format(v) else "%.0f".format(v)
+        val num = when (d.displayUnit) {
+            // With one decimal even where it is zero.
+            Distance.UNIT_KILOMETERS_P1, Distance.UNIT_MILES_P1 -> "%.1f".format(v)
+            // With the decimal the app sends, if it sends one.
+            Distance.UNIT_KILOMETERS, Distance.UNIT_MILES -> java.text.DecimalFormat("0.#").format(v)
+            else -> "%.0f".format(v)
+        }
         val unit = when (d.displayUnit) {
             Distance.UNIT_METERS -> "m"
             Distance.UNIT_KILOMETERS, Distance.UNIT_KILOMETERS_P1 -> "km"

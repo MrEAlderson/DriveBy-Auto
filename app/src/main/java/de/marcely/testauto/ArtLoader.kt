@@ -227,6 +227,20 @@ object ArtLoader {
         fade.startTransition(FADE_MS)
     }
 
+    /** Fades [to] in over [from] in a square, centre-cropping view. */
+    fun crossFade(view: ImageView, from: Bitmap, to: Bitmap, ms: Int) {
+        // Both cut square first: layers of different shapes would be stretched to one.
+        fun square(b: Bitmap): Drawable {
+            val side = minOf(b.width, b.height)
+            val cut = Bitmap.createBitmap(b, (b.width - side) / 2, (b.height - side) / 2, side, side)
+            return BitmapDrawable(view.resources, cut)
+        }
+        // Without cross-fade the old one stays solid below: the same picture again shows no change.
+        val fade = TransitionDrawable(arrayOf(square(from), square(to)))
+        view.setImageDrawable(fade)
+        fade.startTransition(ms)
+    }
+
     /** Runs [task] off the main thread. What it throws is logged: uncaught, it would end the app. */
     fun background(task: () -> Unit) = work.execute { guarded(task) }
 

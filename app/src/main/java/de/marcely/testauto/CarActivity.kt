@@ -245,6 +245,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener, CarScreen {
         } else {
             openOnPlay = true
             t.playFromSearch(query, null)
+            playback.awaitTrack(null, null)
         }
     }
 
@@ -333,6 +334,10 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener, CarScreen {
     override val isPlayingMedia: Boolean get() = ::playback.isInitialized && playback.isPlaying
     override val offersSwitcher: Boolean get() = CarRail.Settings.switcherHere(this)
     override fun switchTo(app: MediaApp) = rail.open(app)
+
+    override fun awaitVoiceTrack() {
+        if (::playback.isInitialized) playback.awaitTrack(null, null)
+    }
 
     override fun showVoicePlayback() {
         openOnPlay = true
@@ -1222,6 +1227,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener, CarScreen {
             mode == Mode.QUEUE -> {
                 item.mediaId?.removePrefix(QUEUE_ID_PREFIX)?.toLongOrNull()?.let {
                     conn.controller?.transportControls?.skipToQueueItem(it)
+                    playback.awaitTrack(null, item.description.title)
                     setNowPlayingVisible(true)
                 }
             }
@@ -1236,6 +1242,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener, CarScreen {
                 } else {
                     // Android Auto switches to the playback view as soon as something is picked.
                     t.playFromMediaId(item.mediaId, null)
+                    playback.awaitTrack(item.mediaId, item.description.title)
                     setNowPlayingVisible(true)
                 }
             }
@@ -1682,12 +1689,14 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener, CarScreen {
                 // Fall back to voice-style search, which many apps support even without browse search.
                 openOnPlay = true
                 conn.controller?.transportControls?.playFromSearch(q, null)
+                playback.awaitTrack(null, null)
                 showMessage(getString(R.string.search_played))
             }
         })
         if (!started) {
             openOnPlay = true
             conn.controller?.transportControls?.playFromSearch(query, null)
+            playback.awaitTrack(null, null)
             showMessage(getString(R.string.search_played))
         }
     }

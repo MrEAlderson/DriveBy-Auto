@@ -43,6 +43,12 @@ object SwitcherLists {
         }
     }
 
+    /** Whether [list] is still called "List n", as it was made: a name that says nothing. */
+    fun hasDefaultName(ctx: Context, list: AppList): Boolean {
+        val number = list.name.takeLastWhile { it.isDigit() }.toIntOrNull() ?: return false
+        return list.name == ctx.getString(R.string.switcher_list_default_name, number)
+    }
+
     /** The lists that divide the switcher; empty if nothing does. */
     fun inUse(ctx: Context): List<AppList> = load(ctx).filter { it.ids.isNotEmpty() }
 

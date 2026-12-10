@@ -249,7 +249,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         setupSwipeBack()
         if (!reloaded) cover() else findViewById<View>(R.id.startup).isVisible = false
         loadAppIcon()
-        showConnectingDelayed()
+        showSplashDelayed()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = goBack()
@@ -290,7 +290,6 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
             startsOver = false
             if (!CarSession.onVirtualDisplay(this)) {
                 cover()
-                appIcon?.let { splash?.setIcon(it) }
             }
         } else if (mediaController != null) {
             // Kept while it was away: the playback view's clock goes on.
@@ -403,8 +402,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         removeAlertView()
         hidePlaybackOverlay()
         bindMediaController(null)
-        splash?.dismiss()
-        showConnectingDelayed(0)
+        showSplashDelayed(0)
     }
 
     override fun onStop() {
@@ -433,7 +431,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
             topView = null
         }
         if (::area.isInitialized) inside.close(animate = false)
-        if (::statusBox.isInitialized) statusBox.removeCallbacks(showConnecting)
+        if (::statusBox.isInitialized) statusBox.removeCallbacks(showSlowSplash)
         if (::conversations.isInitialized) conversations.destroy()
         super.onDestroy()
     }
@@ -448,6 +446,10 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
 
     /** Until when (elapsedRealtime) the next thing to play brings up the playback view. */
     private var voicePlaybackUntil = 0L
+
+    override fun awaitVoiceTrack() {
+        if (::playback.isInitialized) playback.awaitTrack(null, null)
+    }
 
     override fun showVoicePlayback() {
         if (app.carAppCategory != MediaApp.CATEGORY_MEDIA) return
@@ -487,6 +489,11 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         val handled = super.dispatchTouchEvent(event)
+        // What was tapped may start a track: noted before the app answers, see [noteScreen].
+        if (event.actionMasked == MotionEvent.ACTION_UP && ::playback.isInitialized) {
+            tappedAt = SystemClock.uptimeMillis()
+            trackAtTap = playback.track
+        }
         // After the touch has found its target: one on buttons that have faded only brings them back.
         if (event.actionMasked == MotionEvent.ACTION_DOWN && ::renderer.isInitialized) {
             FadingStrip.touched(window.decorView, renderer.mapButtons, event.x.toInt(), event.y.toInt())
@@ -980,8 +987,9 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
     // ---------------------------------------------------------------- host callbacks
 
     override fun onTemplate(wrapper: TemplateWrapper) {
-        statusBox.removeCallbacks(showConnecting)
+        statusBox.removeCallbacks(showSlowSplash)
         statusBox.isVisible = false
+        splash?.giveUpLater()
         // Not while a finger holds the screen: it would be replaced under it.
         if (templateHost.isBusy) { deferred = wrapper; return }
         dropWaiting()
@@ -1029,6 +1037,12 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
     private fun noteScreen(template: Template, depth: Int) {
         if (depth <= 1) rootTabs = template as? TabTemplate
         if (template is MediaPlaybackTemplate) {
+            // A tap that brings up the player picked something: skeletons until its track is
+            // there. Not once it is, and not for long, as the tap may have been for the player only.
+            if (current?.template !is MediaPlaybackTemplate && ::playback.isInitialized &&
+                SystemClock.uptimeMillis() - tappedAt < PICK_MS && playback.track == trackAtTap
+            ) playback.awaitTrack(null, null, PICK_WAIT_MS)
+            tappedAt = 0
             playerDepth = depth
             playerHeader = template.header?.endHeaderActions.orEmpty()
         } else if (playerDepth?.let { depth <= it } == true) {
@@ -1039,6 +1053,10 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
     }
 
     private var playerHeader: List<androidx.car.app.model.Action> = emptyList()
+
+    /** The last tap (uptime), and the track playing then. */
+    private var tappedAt = 0L
+    private var trackAtTap: String? = null
 
     /** The tab screen everything else is opened from, if the app has one. */
     private var rootTabs: TabTemplate? = null
@@ -1666,9 +1684,18 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
 
     /** The media library's splash screen. Embedded, the screen is part of another: no cover. */
     private fun cover() {
-        if (embedded) return
+        if (!embedded) showSplash()
+    }
+
+    private fun showSplash() {
         splash?.cancel()
-        splash = StartupSplash(findViewById(R.id.startup), MediaAccent.forApp(this, app.packageName).strong)
+        val view = findViewById<View>(R.id.startup)
+        // Until the app answers, this is all there is: its icon opens the drawer, to get away.
+        view.findViewById<View>(R.id.startup_icon).setOnClickListener {
+            if (CarRail.Settings.switcherHere(this)) openSwitcher()
+        }
+        splash = StartupSplash(view, MediaAccent.forApp(this, app.packageName).strong, patient = true)
+        appIcon?.let { splash?.setIcon(it) }
     }
 
     override fun onFailure(message: String, unknownHost: Boolean) {
@@ -1726,7 +1753,8 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
     }
 
     private fun restartHost() {
-        showConnectingDelayed()
+        // With nothing of the app's to look at meanwhile, the splash screen comes at once.
+        showSplashDelayed(if (current == null) 0 else SPLASH_DELAY_MS)
         forgetScreens()
         drawnFor = null
         host.stop()
@@ -1758,16 +1786,16 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
                     // Out of sight: onStart connects. The app was restarted, so the old line goes.
                     host.stop()
                     clearScreens()
-                    showConnectingDelayed()
+                    showSplashDelayed()
                 }
             }
         }.start()
     }
 
-    /** Shows "Connecting…" only if the app hasn't answered within [CONNECTING_DELAY_MS]. */
-    private val showConnecting = Runnable { showStatus(getString(R.string.cal_connecting), progress = true) }
+    /** Brings up the splash screen (again) if the app hasn't answered by the time this runs. */
+    private val showSlowSplash = Runnable { if (splash?.isUp != true) showSplash() }
 
-    private val CONNECTING_DELAY_MS = 3000L
+    private val SPLASH_DELAY_MS = 3000L
     private val KEEP_SCREENS_MS = 15_000L
     private val FADE_OUT_MS = 70L
     private val FADE_IN_MS = 150L
@@ -1782,14 +1810,15 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
     /** The longest a screen waits for the last of its rows before it is shown without them. */
     private val BUILD_PATIENCE_MS = 350L
 
-    private fun showConnectingDelayed(delay: Long = CONNECTING_DELAY_MS) {
-        statusBox.removeCallbacks(showConnecting)
+    private fun showSplashDelayed(delay: Long = SPLASH_DELAY_MS) {
+        statusBox.removeCallbacks(showSlowSplash)
         statusBox.isVisible = false
-        statusBox.postDelayed(showConnecting, delay)
+        statusBox.postDelayed(showSlowSplash, delay)
     }
 
     private fun showStatus(text: String, progress: Boolean, actions: List<Pair<String, () -> Unit>> = emptyList()) {
-        statusBox.removeCallbacks(showConnecting)
+        statusBox.removeCallbacks(showSlowSplash)
+        splash?.dismiss()
         statusBox.isVisible = true
         statusText.text = text
         findViewById<View>(R.id.status_progress).isVisible = progress
@@ -1810,7 +1839,10 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
 
     // ---------------------------------------------------------------- renderer callbacks
 
-    override fun onBack() = host.back()
+    override fun onBack() {
+        tappedAt = 0 // Going back picks nothing.
+        host.back()
+    }
 
     /** Templated conversations use Android Auto's conversation view: read aloud, voice reply. */
     override fun openConversation(item: ConversationItem) = conversations.open(CarConversations.Conversation(
@@ -2005,6 +2037,10 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         private const val REQUEST_MICROPHONE = 72
         /** How long after a voice request its result is waited for before the player is left alone. */
         private const val VOICE_PLAYBACK_MS = 20_000L
+        /** How soon after a tap the player has to come up for the tap to count as a pick. */
+        private const val PICK_MS = 3000L
+        /** The longest skeletons wait for it. */
+        private const val PICK_WAIT_MS = 4000L
         private val WEB_SCHEMES = setOf("http", "https")
     }
 }

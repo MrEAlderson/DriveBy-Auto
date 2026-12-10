@@ -63,6 +63,8 @@ object VoicePlayer {
             for ((key, value) in command.extras) extras.putString(key, value)
             Log.i(TAG, "asking ${app.packageName} to play")
             controls.playFromSearch(command.query, extras)
+            CarScreens.seen(0).filter { it.screen.shownApp?.packageName == app.packageName }
+                .forEach { it.screen.awaitVoiceTrack() }
             main.removeCallbacks(giveUp)
             main.postDelayed(end, LINGER_MS)
         }

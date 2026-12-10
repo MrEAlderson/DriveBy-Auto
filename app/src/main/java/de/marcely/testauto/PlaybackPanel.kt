@@ -1,5 +1,6 @@
 package de.marcely.testauto
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
@@ -8,6 +9,7 @@ import android.graphics.Bitmap
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.graphics.drawable.AnimatedVectorDrawable
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.Bundle
@@ -28,6 +30,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import de.marcely.testauto.BrowseAdapter.Companion.number
@@ -115,6 +118,31 @@ class PlaybackPanel(
     /** The actions in those places, and the whole order behind them ([QuickButtons]). */
     private var quickActions: List<PlaybackStateCompat.CustomAction> = emptyList()
     private var arrangement: QuickButtons.Arrangement? = null
+    /**
+     * The custom actions to show: the state's, except while one has just gone missing. Apps
+     * (Spotify's save button) leave one out for a moment between tracks.
+     */
+    private var customs: List<PlaybackStateCompat.CustomAction> = emptyList()
+    /** The skip buttons the app offers, held like [customs]. */
+    private var skips = 0L
+    private var holdingCustoms = false
+    private var heldSince = 0L
+    private val releaseCustoms: Runnable = Runnable {
+        // Still loading: what is missing may yet come.
+        if (isLoading() && SystemClock.uptimeMillis() - heldSince < CUSTOM_HOLD_MAX_MS) {
+            main.postDelayed(releaseWhenLoaded, CUSTOM_HOLD_MS)
+        } else {
+            holdingCustoms = false
+            customs = state?.customActions.orEmpty()
+            skips = (state?.actions ?: 0L) and SKIP_ACTIONS
+            bindControls()
+        }
+    }
+    private val releaseWhenLoaded = Runnable { releaseCustoms.run() }
+    /** The session the buttons belong to. */
+    private var buttonSession: Any? = null
+    /** The quick buttons in the rows, by action, to fade those that come and go. */
+    private val rowButtons = HashMap<String, View>()
     private val quickDrag = QuickButtonDrag(body, { quickViews.values.toList() },
         onStart = {
             overflow.removeCallbacks(idleClose)
@@ -655,6 +683,14 @@ class PlaybackPanel(
 
     fun onControllerChanged(c: MediaControllerCompat?) {
         sessionExtras = c?.extras
+        // Another session's buttons are never held over. (A new queue comes through here too.)
+        val session: Any? = c?.sessionToken
+        if (session != buttonSession) {
+            buttonSession = session
+            dropHeldCustoms()
+            customs = emptyList()
+            skips = 0L
+        }
         refreshQueue()
         bindHeaderActions()
         updateAccent()
@@ -716,6 +752,9 @@ class PlaybackPanel(
 
     fun bindState(s: PlaybackStateCompat?) {
         state = s
+        // What was picked can't be played: no track is coming.
+        if (awaiting && s?.state == PlaybackStateCompat.STATE_ERROR) giveUpWaiting.run()
+        holdCustoms(s)
         seek.isEnabled = (s?.actions ?: 0L) and PlaybackStateCompat.ACTION_SEEK_TO != 0L
         seek.thumb?.mutate()?.alpha = if (seek.isEnabled) 255 else 0
         bindControls()
@@ -725,19 +764,117 @@ class PlaybackPanel(
         if (isPlaying) root.postDelayed(ticker, 500)
     }
 
+    private fun isLoading() = awaiting || state?.state == PlaybackStateCompat.STATE_BUFFERING ||
+        state?.state == PlaybackStateCompat.STATE_CONNECTING
+
+    /** Takes over the state's buttons, or keeps those shown a while if some went missing. */
+    private fun holdCustoms(s: PlaybackStateCompat?) {
+        val offered = s?.customActions.orEmpty()
+        val offeredSkips = (s?.actions ?: 0L) and SKIP_ACTIONS
+        if (s != null && (offered.size < customs.size || offeredSkips and skips != skips)) {
+            // Further states without it don't make the wait longer.
+            if (!holdingCustoms) {
+                holdingCustoms = true
+                heldSince = SystemClock.uptimeMillis()
+                main.postDelayed(releaseCustoms, CUSTOM_HOLD_MS)
+            }
+        } else {
+            dropHeldCustoms()
+            customs = offered
+            skips = offeredSkips
+        }
+    }
+
+    private fun dropHeldCustoms() {
+        holdingCustoms = false
+        main.removeCallbacks(releaseCustoms)
+        main.removeCallbacks(releaseWhenLoaded)
+    }
+
+    /**
+     * A press on a button that is only held over does nothing: what it would do was meant for
+     * the previous state, perhaps the previous track.
+     */
+    private fun sendCustomAction(a: PlaybackStateCompat.CustomAction) {
+        if (state?.customActions.orEmpty().none { it.action == a.action }) return
+        controller()?.transportControls?.sendCustomAction(a, a.extras)
+    }
+
+    /** Something was picked and the app hasn't reported it yet: skeletons stand for it. */
+    private var awaiting = false
+    private val giveUpWaiting = Runnable {
+        stopWaiting()
+        bindMetadata(metadata)
+    }
+
+    /**
+     * Called when the user picks something to play: until the app reports another track, the
+     * previous one makes way for skeletons.
+     */
+    fun awaitTrack(mediaId: String?, pickedTitle: CharSequence?, waitMs: Long = TRACK_WAIT_MS) {
+        val current = metadata?.description
+        // Picking what is on already may bring no news at all.
+        if (current != null && (current.mediaId != null && current.mediaId == mediaId ||
+                current.title?.toString() == pickedTitle?.toString())) return
+        awaiting = true
+        artShown = false
+        stopHoldingArt()
+        resetArt()
+        art.tag = null // A picture still loading is no longer wanted.
+        art.setImageDrawable(SkeletonDrawable())
+        title.text = ""
+        title.foreground = SkeletonDrawable(0.7f, title.textSize * 0.7f, title.lineHeight.toFloat())
+        subtitle.text = ""
+        subtitle.foreground = SkeletonDrawable(0.45f, subtitle.textSize * 0.7f, subtitle.lineHeight.toFloat())
+        explicit.isVisible = false
+        seek.isInvisible = true
+        times.isInvisible = true
+        main.removeCallbacks(giveUpWaiting)
+        main.postDelayed(giveUpWaiting, waitMs)
+    }
+
+    /** Tells the tracks apart; null before the first. */
+    val track: String? get() = lastTrackKey
+
+    private fun stopWaiting() {
+        awaiting = false
+        main.removeCallbacks(giveUpWaiting)
+        title.foreground = null
+        subtitle.foreground = null
+    }
+
     fun bindMetadata(m: MediaMetadataCompat?) {
         metadata = m
         updateAccent()
         val desc = m?.description
         val trackKey = desc?.mediaId ?: desc?.title?.toString()
-        if (trackKey != lastTrackKey) {
-            if (lastTrackKey != null) animateTrackChange()
+        val sameTrack = trackKey == lastTrackKey
+        // The previous track said again, or nothing yet: the skeletons stay.
+        if (awaiting && (sameTrack || desc?.title.isNullOrBlank())) return
+        val awaited = awaiting
+        if (awaited) stopWaiting()
+        if (!sameTrack) {
+            // After skeletons the cover fades in by itself.
+            if (lastTrackKey != null && !awaited) animateTrackChange()
             seekTarget = null
             artShown = false
+            stopHoldingArt()
+            roughAllowed = false
         }
         lastTrackKey = trackKey
         title.text = desc?.title
+        // A swipe slides them in already.
+        if (!sameTrack && info.alpha == 1f) fadeIn(title, subtitle.parent as View)
+        // YouTube Music sends a new track without its artist first: that one fades in when it comes.
+        val artistArrives = sameTrack && subtitle.text.isNullOrBlank()
         subtitle.text = desc?.subtitle ?: m?.getString(MediaMetadataCompat.METADATA_KEY_ARTIST)
+        if (!sameTrack) {
+            subtitle.animate().cancel()
+            subtitle.alpha = 1f
+        } else if (artistArrives && !subtitle.text.isNullOrBlank()) {
+            subtitle.alpha = 0f
+            subtitle.animate().alpha(1f).setDuration(LATE_FADE_MS.toLong()).start()
+        }
         val albumText = m?.getString(MediaMetadataCompat.METADATA_KEY_ALBUM)?.takeIf { it.isNotBlank() } ?: desc?.description
         album.text = albumText
         // Android Auto 18 shows title and artist only.
@@ -760,30 +897,75 @@ class PlaybackPanel(
             android.util.Log.d(ART_TAG, "bitmaps=" +
                 bitmaps.map { "${it.width}x${it.height}" + if (ArtLoader.isStandIn(it)) " stand-in" else "" } + " uris=$uris")
         }
-        // Apps often publish a track before its picture; an update without one doesn't take it away again.
-        if (bitmap != null || uri != null || !artShown) {
-            // Android Auto colours the player from the artwork (Material palette seeded by the art).
-            ArtLoader.load(art, bitmap, uri, artLoadSize(), ArtLoader.SKELETON, ArtLoader::isStandIn) { b ->
-                // Only told once the picture is there: until then the previous one stays behind.
-                bg.show(b)
-                artSeed = null
-                if (b == null) { updateAccent(); return@load }
-                artShown = true
-                val key = lastTrackKey
-                MediaAccent.seedFromArt(b) { seed -> if (lastTrackKey == key) { artSeed = seed; updateAccent() } }
-            }        }
+        // A wide picture on a new track that has no artist yet is YouTube Music's zoomed-in first
+        // one: skipped, unless nothing better follows. Apps that send all at once name the artist.
+        if (bitmap != null && bitmap.width > bitmap.height && subtitle.text.isNullOrBlank() && !artShown && !roughAllowed) {
+            art.tag = null
+            if (art.drawable !is SkeletonDrawable) art.setImageDrawable(SkeletonDrawable())
+            // Further updates don't make the wait longer.
+            if (!holdingArt) {
+                holdingArt = true
+                main.postDelayed(showRoughArt, ROUGH_ART_WAIT_MS)
+            }
+        } else {
+            stopHoldingArt()
+            // Apps often publish a track before its picture; an update without one doesn't take it away again.
+            if (bitmap != null || uri != null || !artShown) {
+                val overSkeleton = art.drawable is SkeletonDrawable
+                // Android Auto colours the player from the artwork (Material palette seeded by the art).
+                ArtLoader.load(art, bitmap, uri, artLoadSize(), ArtLoader.SKELETON, ArtLoader::isStandIn) { b ->
+                    // Only told once the picture is there: until then the previous one stays behind.
+                    bg.show(b)
+                    // A better picture of the same track (after a rough first one) fades in over it.
+                    val previous = shownArt.takeIf { artShown }
+                    shownArt = b
+                    if (b == null) { artSeed = null; updateAccent(); return@load }
+                    if (previous != null && previous !== b) ArtLoader.crossFade(art, previous, b, LATE_FADE_MS)
+                    // A picture that came with the track has not faded in by itself.
+                    else if (overSkeleton && bitmap != null) ArtLoader.fadeIn(art, BitmapDrawable(res, b), fromSkeleton = true)
+                    artShown = true
+                    val key = lastTrackKey
+                    MediaAccent.seedFromArt(b) { seed -> if (lastTrackKey == key) { artSeed = seed; updateAccent() } }
+                }
+            }
+        }
         val length = m?.getLong(MediaMetadataCompat.METADATA_KEY_DURATION) ?: 0L
         seek.max = max(0L, length).toInt()
         dur.text = if (length > 0) " / " + formatTime(length) else ""
         // Live streams have no duration: Android Auto drops the progress bar for them.
         // Hidden, but keeping their room: nothing else moves.
+        if (length > 0 && seek.isInvisible) fadeIn(seek, times)
         seek.isInvisible = length <= 0
         times.isInvisible = length <= 0
         updateProgress()
     }
 
+    private fun fadeIn(vararg views: View) {
+        if (!root.isShown) return
+        for (view in views) {
+            view.animate().cancel()
+            view.alpha = 0f
+            view.animate().alpha(1f).setDuration(SONG_FADE_MS).start()
+        }
+    }
+
+    /** A rough first picture is being held back; [roughAllowed] once nothing better came. */
+    private var holdingArt = false
+    private var roughAllowed = false
+    private val showRoughArt = Runnable {
+        holdingArt = false
+        roughAllowed = true
+        bindMetadata(metadata)
+    }
+
+    private fun stopHoldingArt() {
+        holdingArt = false
+        main.removeCallbacks(showRoughArt)
+    }
+
     /** The current track's picture is showing. */
     private var artShown = false
+    private var shownArt: Bitmap? = null
 
     /**
      * After a swipe the new track's cover and texts come in from the side the swipe leads to.
@@ -936,9 +1118,35 @@ class PlaybackPanel(
         val a = MediaAccent.resolve(ctx, packageName, template?.accent, artSeed, metadata?.bundle)
         if (a == accent && ready) return
         accent = a
-        progress.color = a.light
-        playButton?.let { tintPlay(it) }
+        fadeAccent(a)
         onAccentChanged?.invoke()
+    }
+
+    /** What is on screen: on its way to [accent] while [accentFade] runs. */
+    private var shownLight = accent.light
+    private var shownOnLight = accent.onLight
+    private var accentFade: ValueAnimator? = null
+
+    private fun fadeAccent(to: MediaAccent) {
+        accentFade?.cancel()
+        val light = shownLight
+        val onLight = shownOnLight
+        fun apply(t: Float) {
+            shownLight = ColorUtils.blendARGB(light, to.light, t)
+            shownOnLight = ColorUtils.blendARGB(onLight, to.onLight, t)
+            progress.color = shownLight
+            playButton?.let { tintPlay(it) }
+        }
+        // Out of sight there is nothing to fade.
+        if (!root.isShown) {
+            apply(1f)
+            return
+        }
+        accentFade = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = COLOR_FADE_MS
+            addUpdateListener { apply(it.animatedValue as Float) }
+            start()
+        }
     }
 
     /**
@@ -949,7 +1157,6 @@ class PlaybackPanel(
     private fun bindControls() {
         // The button under the finger must stay: built again once it is let go.
         if (quickDrag.isDragging) return
-        val actions = state?.actions ?: 0L
         val extras = sessionExtras
         val reservePrev = extras.flag(RESERVE_PREV) || extras.flag(RESERVE_PREV_LEGACY)
         val reserveNext = extras.flag(RESERVE_NEXT) || extras.flag(RESERVE_NEXT_LEGACY)
@@ -957,12 +1164,12 @@ class PlaybackPanel(
         val customs = ArrayDeque(quickActions)
 
         val prev = when {
-            actions and PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS != 0L -> Control.Prev
+            skips and PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS != 0L -> Control.Prev
             reservePrev -> Control.Empty
             else -> customs.removeFirstOrNull()?.let { Control.Custom(it) } ?: Control.Empty
         }
         val next = when {
-            actions and PlaybackStateCompat.ACTION_SKIP_TO_NEXT != 0L -> Control.Next
+            skips and PlaybackStateCompat.ACTION_SKIP_TO_NEXT != 0L -> Control.Next
             reserveNext -> Control.Empty
             else -> customs.removeFirstOrNull()?.let { Control.Custom(it) } ?: Control.Empty
         }
@@ -989,6 +1196,9 @@ class PlaybackPanel(
             "|" + overflowActions.joinToString { "${it.action}:${it.icon}" } + "|$room|$portrait"
         if (signature != controlsSignature) {
             controlsSignature = signature
+            val before = HashMap(rowButtons)
+            rowButtons.clear()
+            fadeOutGone(before, slots)
             controls.removeAllViews()
             actionsRow.removeAllViews()
             quickViews.clear()
@@ -1016,6 +1226,7 @@ class PlaybackPanel(
                 else -> View.VISIBLE
             }
             bindOverflow()
+            fadeInNew(before)
         }
         val playing = isPlaying
         playButton?.let { b ->
@@ -1033,10 +1244,37 @@ class PlaybackPanel(
         }
     }
 
+    private fun buttonKey(slot: Control) = when (slot) {
+        is Control.Custom -> "${slot.action.action}:${slot.action.icon}"
+        Control.Overflow -> "overflow"
+        else -> null
+    }
+
+    /** Buttons that are no longer in [slots] fade out where they were, over the rebuilt rows. */
+    private fun fadeOutGone(before: Map<String, View>, slots: List<Control>) {
+        val staying = slots.mapNotNull(::buttonKey).toSet()
+        for ((key, button) in before) {
+            if (key in staying || !button.isShown) continue
+            column.overlay.add(button) // Takes it out of its row, at the same spot.
+            button.animate().alpha(0f).setDuration(BUTTON_FADE_MS).withEndAction { column.overlay.remove(button) }.start()
+        }
+    }
+
+    /** New buttons fade in; one rebuilt while fading carries on from where it was. */
+    private fun fadeInNew(before: Map<String, View>) {
+        if (!root.isShown) return
+        for ((key, button) in rowButtons) {
+            val from = before[key]?.alpha ?: 0f
+            if (from >= 1f) continue
+            button.alpha = from
+            button.animate().alpha(1f).setDuration(BUTTON_FADE_MS).start()
+        }
+    }
+
     /** The app's custom actions in the user's order, where one was made. */
     private fun arrangedActions(): List<PlaybackStateCompat.CustomAction> {
         arrangement = null
-        val actions = state?.customActions.orEmpty()
+        val actions = customs
         if (actions.isEmpty()) return actions
         val saved = QuickButtons.load(ctx, packageName) ?: return actions
         val arranged = QuickButtons.arrange(saved, actions.map(::offered))
@@ -1065,7 +1303,7 @@ class PlaybackPanel(
     private fun moveQuickButton(from: Int, to: Int) {
         // Without a saved order yet, the app's own is what is on screen.
         val arranged = arrangement
-            ?: QuickButtons.arrange(emptyList(), state?.customActions.orEmpty().map(::offered))
+            ?: QuickButtons.arrange(emptyList(), customs.map(::offered))
         val a = arranged.places.getOrNull(from) ?: return
         val b = arranged.places.getOrNull(to) ?: return
         val buttons = QuickButtons.move(arranged.buttons, a, b)
@@ -1074,8 +1312,8 @@ class PlaybackPanel(
     }
 
     private fun tintPlay(b: ImageButton) {
-        b.backgroundTintList = ColorStateList.valueOf(accent.light)
-        b.imageTintList = ColorStateList.valueOf(accent.onLight)
+        b.backgroundTintList = ColorStateList.valueOf(shownLight)
+        b.imageTintList = ColorStateList.valueOf(shownOnLight)
     }
 
     private fun slotView(slot: Control): View {
@@ -1106,6 +1344,7 @@ class PlaybackPanel(
         box.minimumHeight = if (portrait && slot != Control.Play) slotSize else playH
         box.minimumWidth = if (slot == Control.Play) playW else slotSize
         if (btn != null) {
+            buttonKey(slot)?.let { rowButtons[it] = btn }
             val lp = if (slot == Control.Play) FrameLayout.LayoutParams(playW, playH, Gravity.CENTER)
             else FrameLayout.LayoutParams(slotSize, slotSize, Gravity.CENTER)
             box.addView(btn, lp)
@@ -1132,7 +1371,7 @@ class PlaybackPanel(
         setPadding(pad, pad, pad, pad)
         background = ctx.getDrawable(R.drawable.bg_round_button)
         bindActionIcon(this, a.icon)
-        setOnClickListener { controller()?.transportControls?.sendCustomAction(a, a.extras) }
+        setOnClickListener { sendCustomAction(a) }
         quickViews[quickActions.indexOfFirst { it === a }] = this
         quickDrag.attach(this)
     }
@@ -1143,7 +1382,7 @@ class PlaybackPanel(
         for (a in overflowActions) {
             overflow.addView(customButton(a, size).apply {
                 setOnClickListener {
-                    controller()?.transportControls?.sendCustomAction(a, a.extras)
+                    sendCustomAction(a)
                     closeOverflowWhenIdle()
                 }
             }, LinearLayout.LayoutParams(size, size).apply { marginStart = size / 8; marginEnd = size / 8 })
@@ -1197,6 +1436,23 @@ class PlaybackPanel(
         private const val SEEK_TOLERANCE_MS = 2500L
         /** The longest the sought position is shown over what the app reports. */
         private const val SEEK_PATIENCE_MS = 4000L
+        /** The fade of what arrives after its track: the artist, a better cover. */
+        private const val LATE_FADE_MS = 250
+        /** The fade of the buttons' and bar's colours from one song to the next, as the backdrop's. */
+        private const val COLOR_FADE_MS = 900L
+        /** The fade of texts and the bar from one song to the next. */
+        private const val SONG_FADE_MS = 300L
+        /** How long a rough first picture waits for the real one. */
+        private const val ROUGH_ART_WAIT_MS = 1000L
+        /** The longest skeletons wait for a picked track before the previous one comes back. */
+        private const val TRACK_WAIT_MS = 8000L
+        private const val SKIP_ACTIONS =
+            PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or PlaybackStateCompat.ACTION_SKIP_TO_NEXT
+        /** The longest buttons are held over while the app is loading. */
+        private const val CUSTOM_HOLD_MAX_MS = 8000L
+        private const val BUTTON_FADE_MS = 200L
+        /** How long a quick button the app stopped offering stays on screen. */
+        private const val CUSTOM_HOLD_MS = 1500L
         /** How long the quick buttons' menu stays after it was last used. */
         private const val OVERFLOW_IDLE_MS = 2000L
         /** How long the swiped-away cover waits for the next track before it returns. */

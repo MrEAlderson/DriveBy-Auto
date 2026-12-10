@@ -25,6 +25,9 @@ interface CarScreen {
 
     /** Something was asked for by voice: its playback view comes up once that plays. */
     fun showVoicePlayback() {}
+
+    /** The app is being asked to play something else: its player waits for that track. */
+    fun awaitVoiceTrack() {}
 }
 
 /**
