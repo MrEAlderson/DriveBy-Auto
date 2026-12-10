@@ -87,7 +87,7 @@
     <string name="navigation_app_choose">Standard navigation app</string>
     <string name="navigation_app_none">No navigation app with a car screen is installed.</string>
     <string name="setting_voice_commands_title">Assistant commands in car apps</string>
-    <string name="setting_voice_commands_body">When a voice assistant plays or navigates, the car app on screen does it instead of the phone app opening. Assistants need root, sharing from NotifSync does not.</string>
+    <string name="setting_voice_commands_body">When a voice assistant plays or navigates, the car app on screen does it instead of the phone app opening. Needs root. Destinations shared from NotifSync arrive without this.</string>
     <string name="setting_voice_assistants_title">Other assistant apps</string>
     <string name="setting_voice_assistants_body">Apps registered as assistants are included already. Add any others.</string>
     <string name="voice_commands_setup_failed">Couldn\'t set up the voice assistants. Check the AA Spoof module and root.</string>
@@ -213,7 +213,17 @@
     <string name="patch_maps_switcher_title">Google Maps: App switcher button</string>
     <string name="patch_maps_switcher_body">A button below Maps\' own that opens the app switcher.</string>
     <string name="patch_maps_move_title">Google Maps: Fewer buttons</string>
-    <string name="patch_maps_move_body">Moves volume and compass off the map into Maps\' settings menu.</string>
+    <string name="patch_maps_move_body">Takes buttons off the map. Volume and compass stay in Maps\' settings menu.</string>
+    <string name="maps_buttons_title">Google Maps: Buttons</string>
+    <string name="maps_buttons_body">Ticked buttons are taken off the map. The arrows set their order.</string>
+    <string name="maps_button_volume">Volume</string>
+    <string name="maps_button_compass">Compass</string>
+    <string name="maps_button_report">Add a report (warning)</string>
+    <string name="maps_button_switcher">App switcher</string>
+    <string name="maps_switcher_patch_off">⚠ Off: turn on the App switcher button patch.</string>
+    <string name="maps_switcher_setting_off">⚠ Off: turn on the App switcher setting.</string>
+    <string name="maps_button_up">Move up</string>
+    <string name="maps_button_down">Move down</string>
     <string name="patch_morphe_buttons_title">Morphe Maps: Car screen buttons</string>
     <string name="patch_morphe_buttons_body">Hides Morphe\'s extra zoom buttons, and applies your Morphe settings without opening Maps first.</string>
     <string name="patch_fyt_ratio_title">FYT Media: Adaptive ratio</string>

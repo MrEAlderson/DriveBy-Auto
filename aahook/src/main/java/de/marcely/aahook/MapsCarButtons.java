@@ -35,7 +35,9 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Set;
 import java.util.WeakHashMap;
 
@@ -45,7 +47,7 @@ import de.robv.android.xposed.XposedHelpers;
 
 /**
  * Changes to the buttons of Maps' car screen while our app hosts it: a button for the app switcher
- * below Maps' own, and volume and compass left to the settings menu. Which of them are wanted our
+ * below Maps' own, and volume, compass and reporting taken off the map. Which of them are wanted our
  * app says when asked; it answers only for the copy of Maps it is showing.
  *
  * <p>Maps' car screen is a {@link Presentation} of ordinary views, found by their resource names.
@@ -58,7 +60,10 @@ final class MapsCarButtons {
     private static final String ACTION_SWITCHER = "de.marcely.testauto.action.MAPS_APP_SWITCHER";
     private static final String EXTRA_PACKAGE = "package";
     private static final String EXTRA_SWITCHER = "switcher";
-    private static final String EXTRA_MOVE = "move_buttons";
+    private static final String EXTRA_REMOVE_VOLUME = "remove_volume";
+    private static final String EXTRA_REMOVE_COMPASS = "remove_compass";
+    private static final String EXTRA_REMOVE_REPORT = "remove_report";
+    private static final String EXTRA_ORDER = "button_order";
 
     /** Marks the views we add, so that each is added once. */
     private static final String SWITCHER_TAG = "testauto_switcher";
@@ -87,7 +92,13 @@ final class MapsCarButtons {
     private static final class Screen implements ViewTreeObserver.OnGlobalLayoutListener {
         private final View root;
         private boolean switcher;
-        private boolean move;
+        private boolean removeVolume;
+        private boolean removeCompass;
+        private boolean removeReport;
+        /** The buttons' names from the top, comma separated; null to leave them where Maps puts them. */
+        private String order;
+        /** The buttons we moved, to put them back should the order change. */
+        private final Set<View> moved = Collections.newSetFromMap(new WeakHashMap<>());
         private long askedAt = -ASK_AGAIN_MS;
         /** Our button's colour is due for another look: not at every layout, which is costly. */
         private boolean recolor;
@@ -118,7 +129,10 @@ final class MapsCarButtons {
                     // Nobody answers while our screen is out of sight.
                     if (answer == null || !answer.containsKey(EXTRA_SWITCHER)) return;
                     switcher = answer.getBoolean(EXTRA_SWITCHER);
-                    move = answer.getBoolean(EXTRA_MOVE);
+                    removeVolume = answer.getBoolean(EXTRA_REMOVE_VOLUME);
+                    removeCompass = answer.getBoolean(EXTRA_REMOVE_COMPASS);
+                    removeReport = answer.getBoolean(EXTRA_REMOVE_REPORT);
+                    order = answer.getString(EXTRA_ORDER);
                     recolor = true;
                     apply();
                 }
@@ -128,10 +142,13 @@ final class MapsCarButtons {
         private void apply() {
             try {
                 switcherButton();
-                hide(find(root, "map_buttons_view_mute_container"));
-                hide(find(root, "map_buttons_view_compass_container"));
+                hide(find(root, "map_buttons_view_mute_container"), removeVolume);
+                hide(find(root, "map_buttons_view_compass_container"), removeCompass);
+                // Despite its name, what the button to report something is put into.
+                hide(find(root, "map_buttons_view_report_incident_button"), removeReport);
                 // The settings menu has the volume already; the compass we add to it.
-                if (move) compassSetting();
+                if (removeCompass) compassSetting();
+                arrange();
             } catch (Throwable t) {
                 if (!failed) XposedBridge.log(TAG + ": car buttons failed: " + t);
                 failed = true;
@@ -139,15 +156,61 @@ final class MapsCarButtons {
         }
 
         /** Hides what is in [container] rather than the container, whose visibility Maps sets. */
-        private void hide(View container) {
+        private void hide(View container, boolean remove) {
             if (!(container instanceof ViewGroup)) return;
             View content = ((ViewGroup) container).getChildAt(0);
             if (content == null) return;
-            if (move && content.getVisibility() == View.VISIBLE) {
+            if (remove && content.getVisibility() == View.VISIBLE) {
                 content.setVisibility(View.GONE);
                 hidden.add(content);
-            } else if (!move && hidden.remove(content)) {
+            } else if (!remove && hidden.remove(content)) {
                 content.setVisibility(View.VISIBLE);
+            }
+        }
+
+        // ---------------------------------------------------------------- order
+
+        /**
+         * Shows the buttons in the chosen order by shifting them within the room they take together.
+         * They stay where they are among the column's children: that list is Maps' to manage.
+         */
+        private void arrange() {
+            for (View view : moved) view.setTranslationY(0);
+            moved.clear();
+            View slot = find(root, "one_bar_settings_button_view");
+            if (order == null || slot == null || !(slot.getParent() instanceof ViewGroup)) return;
+            ViewGroup column = (ViewGroup) slot.getParent();
+            List<View> wanted = new ArrayList<>();
+            for (String name : order.split(",")) {
+                View button = button(column, name);
+                // One that is hidden, or that there is no room for, takes no part.
+                if (button != null && button.getParent() == column
+                        && button.getVisibility() == View.VISIBLE && button.getHeight() > 0) {
+                    wanted.add(button);
+                }
+            }
+            if (wanted.size() < 2) return;
+            List<View> natural = new ArrayList<>(wanted);
+            natural.sort((a, b) -> Integer.compare(a.getTop(), b.getTop()));
+            int top = natural.get(0).getTop();
+            for (int i = 0; i < wanted.size(); i++) {
+                View button = wanted.get(i);
+                button.setTranslationY(top - button.getTop());
+                moved.add(button);
+                // The spacing stays with the place, not with the button.
+                if (i + 1 < natural.size()) {
+                    top += button.getHeight() + natural.get(i + 1).getTop() - natural.get(i).getBottom();
+                }
+            }
+        }
+
+        private View button(ViewGroup column, String name) {
+            switch (name) {
+                case "volume": return find(root, "map_buttons_view_mute_container");
+                case "compass": return find(root, "map_buttons_view_compass_container");
+                case "report": return find(root, "map_buttons_view_report_incident_button");
+                case "switcher": return column.findViewWithTag(SWITCHER_TAG);
+                default: return null;
             }
         }
 
@@ -209,10 +272,14 @@ final class MapsCarButtons {
             paint(face, card, colorOf(card));
             holder.addView(face, new FrameLayout.LayoutParams(card.getWidth(), card.getHeight(), Gravity.CENTER));
 
-            // Below the compass, which is the last of the others; hidden, it takes no room.
-            View compass = find(root, "map_buttons_view_compass_container");
-            int after = compass != null && compass.getParent() == column
-                    ? column.indexOfChild(compass) : column.indexOfChild(slot);
+            // Below the last of the others, the report button or else the compass; hidden, they
+            // take no room.
+            View last = find(root, "map_buttons_view_report_incident_button");
+            if (last == null || last.getParent() != column) {
+                last = find(root, "map_buttons_view_compass_container");
+            }
+            int after = last != null && last.getParent() == column
+                    ? column.indexOfChild(last) : column.indexOfChild(slot);
             column.addView(holder, after + 1,
                     new ViewGroup.MarginLayoutParams(slot.getWidth(), slot.getHeight()));
             keepAsLong(holder, slot);

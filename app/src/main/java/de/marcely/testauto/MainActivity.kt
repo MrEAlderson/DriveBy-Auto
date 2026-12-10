@@ -16,6 +16,9 @@ import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.ImageView
+import android.widget.ScrollView
+import android.widget.LinearLayout
+import android.widget.CheckBox
 import android.widget.RadioGroup
 import android.widget.TextView
 import android.widget.Toast
@@ -146,6 +149,7 @@ class MainActivity : AppCompatActivity() {
         patch(R.id.set_patch_maps_fps, R.drawable.ic_car, R.string.patch_maps_fps_title, R.string.patch_maps_fps_body, CarRail.Settings.Patch.MAPS_FPS)
         patch(R.id.set_patch_maps_switcher, R.drawable.ic_apps, R.string.patch_maps_switcher_title, R.string.patch_maps_switcher_body, CarRail.Settings.Patch.MAPS_SWITCHER)
         patch(R.id.set_patch_maps_move, R.drawable.ic_car, R.string.patch_maps_move_title, R.string.patch_maps_move_body, CarRail.Settings.Patch.MAPS_MOVE_BUTTONS)
+        setupMapsButtonsRow()
         patch(R.id.set_patch_morphe_buttons,R.drawable.ic_car, R.string.patch_morphe_buttons_title, R.string.patch_morphe_buttons_body, CarRail.Settings.Patch.MORPHE_BUTTONS)
         patch(R.id.set_patch_fyt_ratio,R.drawable.ic_ui_tabs, R.string.patch_fyt_ratio_title, R.string.patch_fyt_ratio_body, CarRail.Settings.Patch.FYT_ADAPTIVE_RATIO)
         patch(R.id.set_patch_fyt_ui, R.drawable.ic_ui_title, R.string.patch_fyt_ui_title, R.string.patch_fyt_ui_body, CarRail.Settings.Patch.FYT_BIGGER_UI)
@@ -243,7 +247,87 @@ class MainActivity : AppCompatActivity() {
     private fun patch(id: Int, icon: Int, title: Int, body: Int, patch: CarRail.Settings.Patch) =
         setting(id, icon, title, body, CarRail.Settings.patchEnabled(this, patch)) {
             CarRail.Settings.setPatchEnabled(this, patch, it)
+            if (patch == CarRail.Settings.Patch.MAPS_MOVE_BUTTONS) showMapsButtons()
         }
+
+    // ── Maps buttons ───────────────────────────────────────────────────────
+
+    private fun setupMapsButtonsRow() {
+        val row = findViewById<View>(R.id.set_maps_buttons)
+        bindRow(row, R.drawable.ic_car, R.string.maps_buttons_title, R.string.maps_buttons_body)
+        row.setOnClickListener { chooseMapsButtons() }
+        showMapsButtons()
+    }
+
+    /** What only matters while buttons are taken off Maps. */
+    private fun showMapsButtons() {
+        val row = findViewById<View>(R.id.set_maps_buttons)
+        row.isVisible = CarRail.Settings.patchEnabled(this, CarRail.Settings.Patch.MAPS_MOVE_BUTTONS)
+        row.findViewById<TextView>(R.id.setting_value).text = chosen(
+            CarRail.Settings.MapsButton.entries.count { it.removable && CarRail.Settings.mapsButtonRemoved(this, it) })
+    }
+
+    private fun chooseMapsButtons() {
+        val order = CarRail.Settings.mapsButtonOrder(this).toMutableList()
+        val removed = order.filterTo(HashSet()) { it.removable && CarRail.Settings.mapsButtonRemoved(this, it) }
+        // Why there is no switcher button to put anywhere, if there is none.
+        val noSwitcher = when {
+            !CarRail.Settings.patchEnabled(this, CarRail.Settings.Patch.MAPS_SWITCHER) -> R.string.maps_switcher_patch_off
+            !CarRail.Settings.appSwitcher(this) -> R.string.maps_switcher_setting_off
+            else -> null
+        }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        fun fill() {
+            list.removeAllViews()
+            order.forEachIndexed { i, button ->
+                val row = layoutInflater.inflate(R.layout.item_maps_button, list, false)
+                val label = row.findViewById<TextView>(R.id.maps_button_label)
+                label.setText(button.label)
+                val check = row.findViewById<CheckBox>(R.id.maps_button_check)
+                if (button.removable) {
+                    check.isChecked = button in removed
+                    check.contentDescription = label.text
+                    check.setOnCheckedChangeListener { _, on -> if (on) removed.add(button) else removed.remove(button) }
+                    row.setOnClickListener { check.toggle() }
+                } else {
+                    check.visibility = View.INVISIBLE
+                    if (noSwitcher != null) {
+                        label.alpha = 0.4f
+                        row.findViewById<TextView>(R.id.maps_button_warning).apply {
+                            setText(noSwitcher)
+                            isVisible = true
+                        }
+                    }
+                }
+                fun arrow(id: Int, to: Int) = row.findViewById<View>(id).apply {
+                    isEnabled = to in order.indices
+                    alpha = if (isEnabled) 1f else 0.3f
+                    setOnClickListener {
+                        order.add(to, order.removeAt(i))
+                        fill()
+                    }
+                }
+                arrow(R.id.maps_button_up, i - 1)
+                arrow(R.id.maps_button_down, i + 1)
+                list.addView(row)
+            }
+        }
+        fill()
+
+        AlertDialog.Builder(this)
+            .setTitle(R.string.maps_buttons_title)
+            .setView(ScrollView(this).apply { addView(list) })
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                for (button in order.filter { it.removable }) {
+                    CarRail.Settings.setMapsButtonRemoved(this, button, button in removed)
+                }
+                CarRail.Settings.setMapsButtonOrder(this, order)
+                showMapsButtons()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
 
     // ── Voice assistants ───────────────────────────────────────────────────
 

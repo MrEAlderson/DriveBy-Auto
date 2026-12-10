@@ -60,10 +60,16 @@ sealed class VoiceCommand {
                 "google.navigation" -> {
                     val parameters = rest.trimStart('/', '?')
                     val query = query(parameters)
-                    if (query.isNullOrBlank()) null else "google.navigation:q=$query"
+                    if (query.isNullOrBlank()) null else "google.navigation:q=$query" + stops(parameters)
                 }
                 else -> null
             }
+        }
+
+        /** The stops to pass on the way, as another parameter of a `google.navigation:` address. */
+        private fun stops(parameters: String): String {
+            val value = parameters.split('&').firstOrNull { it.startsWith("waypoints=") }?.substringAfter('=')
+            return if (value.isNullOrBlank() || value.any { it.code !in 33..126 }) "" else "&waypoints=$value"
         }
 
         /** The `q` of [parameters], encoded. */

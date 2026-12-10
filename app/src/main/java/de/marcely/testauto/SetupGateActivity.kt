@@ -11,6 +11,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 
 /**
  * Stands in for a car screen while [SystemCheck] doesn't pass: says what is missing, and opens
@@ -116,9 +118,22 @@ class SetupGateActivity : AppCompatActivity() {
         /**
          * For `onCreate` of a car screen. True if it must not open: it is closed, with the
          * warning in its place until the setup passes.
+         *
+         * Where the module is loaded into this app, the screen opens without waiting for the
+         * first check, which takes a root shell: only the module itself says so, so what is left
+         * to find out is seldom wrong. Should it be, the screen is built again, behind the warning.
          */
         fun blocks(screen: Activity): Boolean {
             if (SystemCheck.last == SystemCheck.State.OK) return false
+            if (SystemCheck.last == null && SpoofBridge.moduleLoaded()) {
+                SystemCheck.check(screen) { state ->
+                    // One out of sight is seen to when it is back (CarMediaApp.closeCarScreens).
+                    val shown = (screen as? LifecycleOwner)?.lifecycle?.currentState
+                        ?.isAtLeast(Lifecycle.State.RESUMED) == true
+                    if (state != SystemCheck.State.OK && shown) screen.recreate()
+                }
+                return false
+            }
             screen.startActivity(Intent(screen, SetupGateActivity::class.java)
                 .putExtra(EXTRA_TARGET, Intent(screen.intent)))
             screen.finish()

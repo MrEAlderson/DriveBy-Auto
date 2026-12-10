@@ -553,6 +553,32 @@ class CarRail(
             AppPatches.publish(ctx)
         }
 
+        /**
+         * The buttons of Maps' car screen the user can put in order. [Patch.MAPS_MOVE_BUTTONS]
+         * takes the [removable] ones off, each until unticked; the switcher has a patch of its own.
+         */
+        enum class MapsButton(val key: String, val label: Int, val removable: Boolean = true) {
+            VOLUME("volume", R.string.maps_button_volume),
+            COMPASS("compass", R.string.maps_button_compass),
+            REPORT("report", R.string.maps_button_report),
+            SWITCHER("switcher", R.string.maps_button_switcher, removable = false),
+        }
+
+        private fun mapsButtonKey(button: MapsButton) = "maps_remove_" + button.key
+        fun mapsButtonRemoved(ctx: Context, button: MapsButton) = prefs(ctx).getBoolean(mapsButtonKey(button), true)
+        fun setMapsButtonRemoved(ctx: Context, button: MapsButton, removed: Boolean) =
+            prefs(ctx).edit().putBoolean(mapsButtonKey(button), removed).apply()
+
+        private const val KEY_MAPS_BUTTON_ORDER = "maps_button_order"
+        /** All of [MapsButton], from the top. Not chosen: as Maps has them, and ours below. */
+        fun mapsButtonOrder(ctx: Context): List<MapsButton> {
+            val saved = prefs(ctx).getString(KEY_MAPS_BUTTON_ORDER, "").orEmpty().split(',')
+                .mapNotNull { key -> MapsButton.entries.find { it.key == key } }
+            return (saved + MapsButton.entries).distinct()
+        }
+        fun setMapsButtonOrder(ctx: Context, order: List<MapsButton>) =
+            prefs(ctx).edit().putString(KEY_MAPS_BUTTON_ORDER, order.joinToString(",") { it.key }).apply()
+
         // ---- UI / appearance settings (mirrored AA apps) ----
 
         const val KEY_VOICE_STYLE = "voice_android_auto_style"

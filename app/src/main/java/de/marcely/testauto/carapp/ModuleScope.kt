@@ -28,6 +28,18 @@ object ModuleScope {
     private val main by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
 
     /**
+     * Takes over what [de.marcely.testauto.SystemCheck] found in the module's scope: [listing]
+     * has a line per app, its package and user. Not synchronized with [ensure], which may be
+     * waiting for root.
+     */
+    fun noteScoped(listing: String) {
+        val found = listing.lineSequence().map { it.trim().split(Regex("\\s+")) }
+            .filter { it.size == 2 && '.' in it[0] && it[1].toIntOrNull() != null }
+            .map { it[0] }.toList()
+        synchronized(ensured) { ensured += found }
+    }
+
+    /**
      * What every screen does before it talks to [pkg]: where the module stands in for Android
      * Auto, the app must be in its scope, or it knows this app by its real name. Some apps then
      * still show their screens but ignore playback commands, which only Android Auto may give.

@@ -442,6 +442,10 @@
                         layout="@layout/item_setting" />
 
                     <include
+                        android:id="@+id/set_maps_buttons"
+                        layout="@layout/item_setting_dropdown" />
+
+                    <include
                         android:id="@+id/set_patch_morphe_buttons"
                         layout="@layout/item_setting" />
 

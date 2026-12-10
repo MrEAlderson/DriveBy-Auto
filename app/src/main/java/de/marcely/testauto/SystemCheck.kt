@@ -5,13 +5,15 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import de.marcely.testauto.carapp.ModuleScope
 import java.io.IOException
 
 /**
  * What no car screen works without: root, the Vector framework, and the AA Spoof module enabled
  * in it with this app in its scope. Until all of that is there, car screens stay closed behind
- * [SetupGateActivity]; only with the real Android Auto chosen may the module be left out. Only
- * looks, never changes anything.
+ * [SetupGateActivity] (which lets them open ahead of the first check where the module is loaded
+ * already); only with the real Android Auto chosen may the module be left out. Only looks, never
+ * changes anything.
  */
 object SystemCheck {
     private const val CLI = "/data/adb/lspd/cli"
@@ -93,13 +95,17 @@ object SystemCheck {
             "[ -x $CLI ] || exit $NO_CLI; " +
             "mods=\$($CLI modules ls) || exit $NO_CLI; " +
             "echo \"\$mods\" | awk '\$1==\"$module\" && \$NF==\"enabled\"{f=1} END{exit !f}' || exit $NOT_ENABLED; " +
-            "$CLI scope ls $module | awk '\$1==\"${ctx.packageName}\" && \$2==\"$user\"{f=1} END{exit !f}' " +
+            // Printed for [ModuleScope], which then needn't ask about these apps again.
+            "scope=\$($CLI scope ls $module); echo \"\$scope\"; " +
+            "echo \"\$scope\" | awk '\$1==\"${ctx.packageName}\" && \$2==\"$user\"{f=1} END{exit !f}' " +
             "|| exit $NOT_IN_SCOPE; exit 0"
-        val code = try {
-            run(script)
+        val result = try {
+            RootShell.run(script, 30)
         } catch (_: IOException) {
             return State.NO_ROOT // there is no su to start
         }
+        val code = result.code
+        if (code == 0 || code == NOT_IN_SCOPE) ModuleScope.noteScoped(result.output)
         val installed = SpoofModule.state(ctx) != SpoofModule.State.NOT_INSTALLED
         // With the real Android Auto chosen, doing without the module altogether is allowed.
         if (!installed && (code == NOT_ENABLED || code == NOT_IN_SCOPE) &&
@@ -112,9 +118,6 @@ object SystemCheck {
             else -> State.ROOT_DENIED
         }
     }
-
-    /** The exit code of [script] run as root, or -1 if there was no answer. */
-    private fun run(script: String): Int = RootShell.run(script, 30).code
 
     /** The button that fixes [state], where this app can do that itself. */
     fun fix(activity: Activity, state: State): Pair<Int, () -> Unit>? = when (state) {

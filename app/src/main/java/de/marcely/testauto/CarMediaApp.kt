@@ -5,6 +5,8 @@ import de.marcely.testauto.voice.Assistants
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatDelegate
@@ -30,7 +32,9 @@ class CarMediaApp : Application() {
             override fun onActivityResumed(activity: Activity) {
                 unregisterActivityLifecycleCallbacks(this)
                 checkModule(activity)
-                syncShortcuts()
+                // It goes through every installed app, as the screen coming up does for its
+                // sidebar: not both at once.
+                Handler(Looper.getMainLooper()).postDelayed({ syncShortcuts() }, SHORTCUT_SYNC_DELAY_MS)
                 Assistants.prepare(this@CarMediaApp, report = false)
             }
             override fun onActivityCreated(activity: Activity, state: Bundle?) {}
@@ -102,4 +106,8 @@ class CarMediaApp : Application() {
                 .show()
         }
     }.start()
+
+    private companion object {
+        const val SHORTCUT_SYNC_DELAY_MS = 5_000L
+    }
 }

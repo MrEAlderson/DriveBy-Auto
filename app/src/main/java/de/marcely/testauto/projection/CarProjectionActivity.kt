@@ -151,8 +151,16 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener, de.m
                 // As on the other car screens: only for an app the switcher has in a list.
                 putBoolean(EXTRA_SWITCHER, CarRail.Settings.patchEnabled(screen, CarRail.Settings.Patch.MAPS_SWITCHER) &&
                     CarRail.Settings.switcherHere(screen))
-                putBoolean(EXTRA_MOVE_BUTTONS,
-                    CarRail.Settings.patchEnabled(screen, CarRail.Settings.Patch.MAPS_MOVE_BUTTONS))
+                val remove = CarRail.Settings.patchEnabled(screen, CarRail.Settings.Patch.MAPS_MOVE_BUTTONS)
+                // The order is part of the patch: off, Maps keeps its own.
+                if (remove) {
+                    putString(EXTRA_BUTTON_ORDER,
+                        CarRail.Settings.mapsButtonOrder(screen).joinToString(",") { it.key })
+                }
+                for (button in CarRail.Settings.MapsButton.entries.filter { it.removable }) {
+                    putBoolean(EXTRA_REMOVE_BUTTON + button.key,
+                        remove && CarRail.Settings.mapsButtonRemoved(screen, button))
+                }
             }
         }
     }
@@ -589,7 +597,8 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener, de.m
         private const val ACTION_MAPS_APP_SWITCHER = "de.marcely.testauto.action.MAPS_APP_SWITCHER"
         private const val EXTRA_MAPS_PACKAGE = "package"
         private const val EXTRA_SWITCHER = "switcher"
-        private const val EXTRA_MOVE_BUTTONS = "move_buttons"
+        private const val EXTRA_REMOVE_BUTTON = "remove_"
+        private const val EXTRA_BUTTON_ORDER = "button_order"
         private const val EXTRA_SHOW_KEYBOARD = "show"
     }
 }

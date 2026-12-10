@@ -21,15 +21,17 @@ import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Where :aahook, inside an assistant, asks before the assistant opens an app: "can a car screen
- * do this instead?". Only assistants ([Assistants]) are listened to, root's shell, and NotifSync
- * with the destinations shared to it, if signed with our key.
+ * do this instead?". Only assistants ([Assistants]) are listened to and root's shell, while
+ * "Assistant commands in car apps" is on. NotifSync with the destinations shared to it, if signed
+ * with our key or asking as root, is listened to either way: that is no assistant's command, and
+ * it has a switch of its own there.
  */
 class VoiceCommandProvider : ContentProvider() {
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
         val answer = Bundle()
         val ctx = context ?: return answer
-        if (method != METHOD || !CarRail.Settings.voiceCommandsToCar(ctx) || !allowed(ctx)) return answer
+        if (method != METHOD || !allowed(ctx)) return answer
         val identity = Binder.clearCallingIdentity()
         try {
             val outcome = handle(ctx, extras?.getString(EXTRA_INTENT) ?: return answer, extras.getLong(EXTRA_SINCE))
@@ -46,13 +48,14 @@ class VoiceCommandProvider : ContentProvider() {
 
     private fun allowed(ctx: Context): Boolean {
         val uid = Binder.getCallingUid()
-        if (uid == Process.myUid() || uid == Process.SHELL_UID || uid == ROOT_UID) return true
+        // Root is how NotifSync asks if it is signed with another key.
+        if (uid == Process.myUid() || uid == ROOT_UID) return true
         val callers = ctx.packageManager.getPackagesForUid(uid).orEmpty()
         if (NOTIFSYNC_PACKAGE in callers &&
             ctx.packageManager.checkSignatures(uid, Process.myUid()) == PackageManager.SIGNATURE_MATCH
         ) return true
-        val assistants = Assistants.packages(ctx)
-        return callers.any { it in assistants }
+        if (!CarRail.Settings.voiceCommandsToCar(ctx)) return false
+        return uid == Process.SHELL_UID || callers.any { it in Assistants.packages(ctx) }
     }
 
     private fun handle(ctx: Context, uri: String, since: Long): VoiceRedirect.Outcome? {
