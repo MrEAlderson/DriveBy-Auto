@@ -170,8 +170,15 @@ object ArtLoader {
     }
 
     /**
-     * Whether [bitmap] is the picture an app puts in while it has no cover yet: a flat, dark or
-     * see-through grey tile with a small grey sign (a music note) in its middle.
+     * Whether [bitmap] is not a cover but the picture an app puts in while it has none yet. Shown,
+     * it flickers for a moment before the real cover, so the player skips it.
+     *
+     * Meant are these two, and only grey pictures count (one coloured pixel makes it a cover):
+     * - A see-through picture with a grey sign on it, of any size. Spotify sends its disc like
+     *   this: `app/src/androidTest/assets/standins/spotify_disc.png`.
+     * - A flat, dark grey tile with a small grey sign (a music note) in its middle.
+     *
+     * A new kind of stand-in: add its picture next to the disc and a case to `StandInTest`.
      */
     fun isStandIn(bitmap: Bitmap): Boolean = try {
         val grid = 32
@@ -192,11 +199,13 @@ object ArtLoader {
             for (y in 0 until grid) for (x in 0 until grid) {
                 val v = shade(x, y) ?: return false
                 val apart = if ((v < 0) != (ground < 0)) 255 else kotlin.math.abs(v - ground)
+                // On a see-through ground the sign may go anywhere: no cover looks like that.
                 val atEdge = x < edge || y < edge || x >= grid - edge || y >= grid - edge
-                if (atEdge && apart > 8) return false
+                if (ground >= 0 && atEdge && apart > 8) return false
                 if (apart > 24) sign++
             }
-            return sign * 100 in grid * grid * 2..grid * grid * 30
+            val most = if (ground < 0) 60 else 30
+            return sign * 100 in grid * grid * 2..grid * grid * most
         }
         standIn()
     } catch (_: Exception) {
