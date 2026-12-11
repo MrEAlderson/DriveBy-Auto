@@ -221,7 +221,6 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener, CarScreen {
     private lateinit var playback: PlaybackPanel
     private lateinit var conversations: de.marcely.testauto.messaging.CarConversations
     private val state: PlaybackStateCompat? get() = playback.state
-    private var lastBanner: CharSequence? = null
 
     /** Android Auto opens a media app into its playback view if it is already playing. */
     private var launchedAt = 0L
@@ -1947,11 +1946,15 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener, CarScreen {
             }
             return
         }
-        // Non-fatal errors only flash a short message, once per distinct message.
-        if (!msg.isNullOrBlank() && msg != lastBanner) {
+        // Non-fatal errors only flash a short message, once per distinct message. Apps keep one in
+        // their state long after it happened: no state (we let go of the app, as on leaving the
+        // screen) isn't the end of it, only a state without it is.
+        if (state == null) return
+        if (msg.isNullOrBlank()) {
+            shownBanners.remove(app.packageName)
+        } else if (shownBanners.put(app.packageName, msg.toString()) != msg.toString()) {
             notice.show(msg, BANNER_MS)
         }
-        lastBanner = msg
     }
 
     // ---------------------------------------------------------------- view state helpers
@@ -2106,6 +2109,9 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener, CarScreen {
         const val AUTO_OPEN_WINDOW_MS = 5000L
         const val BANNER_MS = 5000L
         const val TOAST_MS = 2000L
+
+        /** Each app's error already flashed, kept while its screen is left or built again. */
+        private val shownBanners = HashMap<String, String>()
         /** How long a page without entries counts as still loading. */
         const val EMPTY_GRACE_MS = 4000L
         /** How long an app may leave a page unanswered before a retry is offered. */
