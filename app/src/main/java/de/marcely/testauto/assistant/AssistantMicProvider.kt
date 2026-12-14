@@ -1,0 +1,164 @@
+package de.marcely.testauto.assistant
+
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.content.pm.PackageManager
+import android.database.Cursor
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.net.Uri
+import android.os.Bundle
+import android.app.PendingIntent
+import android.content.Intent
+import de.marcely.testauto.ui.CarRail
+import android.os.ParcelFileDescriptor
+import android.util.Log
+import androidx.core.content.ContextCompat
+import java.io.FileOutputStream
+import java.io.IOException
+
+/**
+ * The microphone the Google app listens through, as Android Auto's `GhMicrophoneContentProvider`
+ * gives it: opening `/mic` returns a pipe of 16 kHz mono 16 bit samples, until either end closes.
+ */
+class AssistantMicProvider : ContentProvider() {
+    override fun onCreate() = true
+
+    override fun getType(uri: Uri) = "audio/l16"
+
+    /**
+     * :aahook asks from inside the Google app whether a session of ours is under way: only then does
+     * it stand in for Android Auto where the real one is installed too.
+     */
+    override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        if (!fromGoogleApp()) return null
+        return when (method) {
+            "session" -> Bundle().apply { putBoolean("running", sessionRunning) }
+            // What the module puts in what it tells our assistant screen: only the Google app knows it.
+            "token" -> Bundle().apply { putString("token", TOKEN) }
+            // The players Gemini may control ("next song"), where the Google app can't list them itself.
+            "media" -> {
+                val ctx = context ?: return null
+                if (!sessionRunning) return null
+                val sessions = runCatching {
+                    ctx.getSystemService(android.media.session.MediaSessionManager::class.java)
+                        .getActiveSessions(android.content.ComponentName(ctx, de.marcely.testauto.SessionAccessService::class.java))
+                        .map { it.sessionToken }
+                }.getOrNull() ?: return null
+                Bundle().apply { putParcelableArrayList("sessions", ArrayList(sessions)) }
+            }
+            // "Hey Google": the Google app may open our assistant instead of its own, with this.
+            "hotword" -> Bundle().apply {
+                val ctx = context ?: return null
+                if (!CarRail.Settings.hotwordCarStyle(ctx) || sessionRunning) return@apply
+                val start = Intent(ctx, AssistantActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                putParcelable("start", PendingIntent.getActivity(ctx, HOTWORD_REQUEST, start,
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            }
+            else -> null
+        }
+    }
+
+    /** The copy of the Google app the assistant runs in, and none other. */
+    private fun fromGoogleApp(): Boolean {
+        val caller = callingPackage ?: return false
+        return GoogleApps.isGoogleApp(caller) && caller == GoogleApps.chosen(context ?: return false)
+    }
+
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? {
+        val context = context ?: return null
+        // A microphone for the Google app's assistant only, not for whoever asks.
+        if (!fromGoogleApp()) throw SecurityException("not for $callingPackage")
+        // Only while our assistant listens, never behind the user's back.
+        if (!sessionRunning) throw SecurityException("no session")
+        if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            Log.w(TAG, "no microphone permission")
+            return null
+        }
+        testSpeech(context)?.let { return it }
+        val pipe = ParcelFileDescriptor.createPipe()
+        val sink = FileOutputStream(pipe[1].fileDescriptor)
+        Thread({
+            val size = maxOf(AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT) * 4, 8192)
+            @Suppress("MissingPermission")
+            val record = try {
+                AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE,
+                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size)
+            } catch (e: Exception) {
+                Log.w(TAG, "no microphone", e)
+                runCatching { pipe[1].close() }
+                return@Thread
+            }
+            try {
+                record.startRecording()
+                Log.i(TAG, "recording for ${callingPackage ?: "?"}")
+                val buffer = ByteArray(1024)
+                while (!Thread.currentThread().isInterrupted) {
+                    val n = record.read(buffer, 0, buffer.size)
+                    if (n <= 0) break
+                    sink.write(buffer, 0, n)
+                }
+            } catch (_: IOException) {
+                // the reader is done
+            } catch (e: Exception) {
+                // The microphone failed (taken, or gone): the assistant hears the end of it.
+                Log.w(TAG, "recording failed", e)
+            } finally {
+                runCatching { record.stop() }
+                record.release()
+                runCatching { sink.close() }
+                runCatching { pipe[1].close() }
+            }
+        }, "assistant-mic").start()
+        return pipe[0]
+    }
+
+    /**
+     * For trying the assistant without speaking: in a debug build, `files/assistant-test.pcm`
+     * (16 kHz mono 16 bit) is heard once in place of the microphone.
+     */
+    private fun testSpeech(context: android.content.Context): ParcelFileDescriptor? {
+        if (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return null
+        val file = java.io.File(context.filesDir, "assistant-test.pcm").takeIf { it.isFile } ?: return null
+        val speech = file.readBytes()
+        file.delete()
+        val pipe = ParcelFileDescriptor.createPipe()
+        Thread({
+            runCatching {
+                FileOutputStream(pipe[1].fileDescriptor).use { sink ->
+                    // In pieces and at the pace of speech, then silence, as a microphone would.
+                    val piece = 3200
+                    val silent = ByteArray(piece)
+                    var at = 0
+                    while (at < speech.size + 40 * piece) {
+                        if (at < speech.size) sink.write(speech, at, minOf(piece, speech.size - at))
+                        else sink.write(silent)
+                        at += piece
+                        Thread.sleep(100)
+                    }
+                }
+            }
+            runCatching { pipe[1].close() }
+        }, "assistant-test-speech").start()
+        return pipe[0]
+    }
+
+    override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, order: String?): Cursor? = null
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun delete(uri: Uri, selection: String?, args: Array<out String>?) = 0
+    override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<out String>?) = 0
+
+    companion object {
+        private const val HOTWORD_REQUEST = 7
+        /** Made anew in each run of this app ([call] "token"). */
+        val TOKEN: String = java.util.UUID.randomUUID().toString()
+        private const val TAG = "AssistantMic"
+        private const val RATE = 16000
+        const val AUTHORITY = "de.marcely.testauto.assistant.mic"
+        val URI: Uri = Uri.parse("content://$AUTHORITY/mic")
+
+        /** Set by [AssistantActivity] while it is the assistant on show. */
+        @Volatile var sessionRunning = false
+    }
+}

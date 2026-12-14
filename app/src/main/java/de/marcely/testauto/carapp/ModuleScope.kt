@@ -1,7 +1,7 @@
 package de.marcely.testauto.carapp
 
-import de.marcely.testauto.RootShell
-import de.marcely.testauto.SpoofModule
+import de.marcely.testauto.util.RootShell
+import de.marcely.testauto.setup.SpoofModule
 import de.marcely.testauto.projection.CarProjection
 
 /**
@@ -28,7 +28,7 @@ object ModuleScope {
     private val main by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
 
     /**
-     * Takes over what [de.marcely.testauto.SystemCheck] found in the module's scope: [listing]
+     * Takes over what [de.marcely.testauto.setup.SystemCheck] found in the module's scope: [listing]
      * has a line per app, its package and user. Not synchronized with [ensure], which may be
      * waiting for root.
      */
@@ -46,7 +46,7 @@ object ModuleScope {
      * [then] runs on the main thread, at once where the module plays no part.
      */
     fun ensureThen(context: android.content.Context, pkg: String, then: () -> Unit) {
-        if (!de.marcely.testauto.SpoofBridge.active(context)) {
+        if (!de.marcely.testauto.setup.SpoofBridge.active(context)) {
             then()
             return
         }

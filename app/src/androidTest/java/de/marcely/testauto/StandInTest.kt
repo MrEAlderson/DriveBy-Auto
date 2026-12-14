@@ -14,6 +14,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import de.marcely.testauto.ui.ArtLoader
 
 /**
  * [ArtLoader.isStandIn]: what apps send while they have no cover yet, and covers that must not be

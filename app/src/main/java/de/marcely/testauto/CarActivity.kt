@@ -50,10 +50,38 @@ import androidx.core.view.isVisible
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import de.marcely.testauto.carapp.CarAppActivity
-import de.marcely.testauto.vdisplay.EmbeddedScreen
-import de.marcely.testauto.vdisplay.LaunchTarget
-import de.marcely.testauto.BrowseAdapter.Companion.number
+import de.marcely.testauto.virtualdisplay.EmbeddedScreen
+import de.marcely.testauto.virtualdisplay.LaunchTarget
+import de.marcely.testauto.media.BrowseAdapter.Companion.number
 import kotlin.math.max
+import de.marcely.testauto.apps.AppIdentity
+import de.marcely.testauto.apps.MediaApp
+import de.marcely.testauto.apps.Shortcuts
+import de.marcely.testauto.media.BrowseAdapter
+import de.marcely.testauto.media.EqualizerView
+import de.marcely.testauto.media.MediaAccent
+import de.marcely.testauto.media.MediaConnection
+import de.marcely.testauto.media.MediaKeys
+import de.marcely.testauto.media.PlaybackPanel
+import de.marcely.testauto.session.CarSession
+import de.marcely.testauto.setup.SetupGateActivity
+import de.marcely.testauto.setup.SetupProblem
+import de.marcely.testauto.ui.ArtLoader
+import de.marcely.testauto.ui.BackArrow
+import de.marcely.testauto.ui.CarBanner
+import de.marcely.testauto.ui.CarMotion
+import de.marcely.testauto.ui.CarRail
+import de.marcely.testauto.ui.CarScale
+import de.marcely.testauto.ui.CarSearch
+import de.marcely.testauto.ui.CarTabs
+import de.marcely.testauto.ui.LiveSettings
+import de.marcely.testauto.ui.LoadingRows
+import de.marcely.testauto.ui.SkeletonDrawable
+import de.marcely.testauto.ui.StartupSplash
+import de.marcely.testauto.ui.SwipeDismissLayout
+import de.marcely.testauto.ui.switchForm
+import de.marcely.testauto.util.startSafely
+import de.marcely.testauto.util.sendFromScreen
 
 /**
  * Android Auto media screen for one media app. Which app is decided purely by the launch intent,

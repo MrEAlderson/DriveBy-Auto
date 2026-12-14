@@ -2,8 +2,8 @@ package de.marcely.testauto.carapp
 
 import android.content.Context
 import androidx.core.content.pm.PackageInfoCompat
-import de.marcely.testauto.MediaApp
-import de.marcely.testauto.SpoofModule
+import de.marcely.testauto.apps.MediaApp
+import de.marcely.testauto.setup.SpoofModule
 
 /**
  * Media apps whose own templated car screen failed to start here (e.g. YouTube Music builds that

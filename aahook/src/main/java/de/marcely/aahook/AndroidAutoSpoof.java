@@ -4,14 +4,22 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.os.Binder;
-
 import java.util.Arrays;
-
 import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 import de.robv.android.xposed.callbacks.XC_LoadPackage.LoadPackageParam;
+import de.marcely.aahook.assistant.AssistantBridge;
+import de.marcely.aahook.assistant.VoiceCommands;
+import de.marcely.aahook.headunit.FytMediaLayout;
+import de.marcely.aahook.hosted.HostedApp;
+import de.marcely.aahook.hosted.HostedKeyboard;
+import de.marcely.aahook.hosted.HostedToasts;
+import de.marcely.aahook.hosted.ProjectionServices;
+import de.marcely.aahook.maps.MapsFullLayout;
+import de.marcely.aahook.maps.MapsScreenReader;
+import de.marcely.aahook.maps.MapsVoice;
 
 /**
  * Makes media apps believe our media browser client is Android Auto (the "gearhead" package),
@@ -31,9 +39,10 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
 
     private static final String TAG = "AAHook";
 
-    static final String OUR_APP = "de.marcely.testauto";
+    public static final String OUR_APP = "de.marcely.testauto";
     static final String GEARHEAD = "com.google.android.projection.gearhead";
     private static final String MEDIA_CONTENT_CONTROL = "android.permission.MEDIA_CONTENT_CONTROL";
+    private static final String CAR_SPEED = "com.google.android.gms.permission.CAR_SPEED";
 
     private static final String MAPS_SERVICE = "com.google.android.apps.gmm.car.GmmCarProjectionService";
     private static final String CAPTURE_VIDEO_OUTPUT = "android.permission.CAPTURE_VIDEO_OUTPUT";
@@ -89,6 +98,10 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
         // probe that it is installed.
         HostedApp.watchBindings();
         installIdentitySpoof(lp);
+        // The Google app's assistant: its car callbacks come to our app.
+        AssistantBridge.install(lp, new AssistantBridge.RealAa() {
+            @Override public boolean installed() { return realAaInstalled(); }
+        });
         // Where this is a voice assistant, its commands may be meant for a car screen of ours.
         VoiceCommands.install();
         java.util.List<String> projection = projectionServices(lp);
@@ -97,7 +110,10 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
             // stand in for the Android Auto parts it loads when the real one is absent.
             installProjectionPermission(lp);
             installServiceInterception(lp);
-            MapsFullLayout.installWhenHosted(lp.appInfo.sourceDir, lp.classLoader, projection);
+            if (!AssistantBridge.isGoogleApp(lp.packageName)) {
+                MapsFullLayout.installWhenHosted(lp.appInfo.sourceDir, lp.classLoader, projection);
+                MapsScreenReader.install(lp.packageName);
+            }
         } else {
             installOnGetRootFallback(lp);
             HostedToasts.install();
@@ -120,7 +136,7 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
 
     /**
      * Stands in for gearhead's car-startup service (com.google.android.gms.car.startup.IStartup).
-     * An app's embedded gms-car client binds it to reach the car service ({@link de.marcely.aahook.gh.CarService}),
+     * An app's embedded gms-car client binds it to reach the car service ({@link de.marcely.aahook.gearhead.CarService}),
      * which with no Android Auto installed would never answer. The binder is local to the app's own
      * process and is handed straight to the client's ServiceConnection: nothing is published to
      * other processes. Skipped when the real Android Auto is installed.
@@ -136,9 +152,9 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
                 final android.content.Intent intent = (android.content.Intent) p.args[0];
                 final android.content.ComponentName cn = intent == null ? null : intent.getComponent();
                 if (cn != null && cn.getClassName().contains("Startup")
-                        && GEARHEAD.equals(cn.getPackageName()) && !realAaInstalled()) {
+                        && GEARHEAD.equals(cn.getPackageName()) && (!realAaInstalled() || assistantSession(lp))) {
                     final android.content.ServiceConnection conn = (android.content.ServiceConnection) p.args[1];
-                    final android.os.IBinder binder = new de.marcely.aahook.gh.StartupBinder();
+                    final android.os.IBinder binder = new de.marcely.aahook.gearhead.StartupBinder();
                     new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() {
                         @Override public void run() { conn.onServiceConnected(cn, binder); }
                     });
@@ -184,6 +200,20 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
                 }
             }
         });
+        // Maps' own CAR_SPEED check: a permission Android Auto defines, so without it nothing can grant
+        // it (and a renamed copy of Maps doesn't ask for it). Lacking it, Maps answers our "Android
+        // Auto started" (MapsNavigation in the app) with a screen asking for permission, also while it
+        // runs on its own screen. Not where the real Android Auto is: there it is its to grant. We have
+        // no car speed to give either way; Maps' sensor requests get empty answers.
+        hook(ctxImpl, "checkPermission", String.class, int.class, int.class, new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam p) {
+                if (CAR_SPEED.equals(p.args[0]) && (Integer) p.args[2] == android.os.Process.myUid()
+                        && !realAaInstalled()) {
+                    p.setResult(PackageManager.PERMISSION_GRANTED);
+                }
+            }
+        });
+
         // enforceCallingPermission(perm, msg) → don't throw when it's us asking for our permission.
         hook(ctxImpl, "enforceCallingPermission", String.class, String.class, new XC_MethodHook() {
             @Override protected void beforeHookedMethod(MethodHookParam p) {
@@ -221,7 +251,7 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
                     int id = ((android.content.res.Resources) p.thisObject)
                             .getIdentifier(name, (String) p.args[1], lp.packageName);
                     // What the app doesn't bundle either comes from our own small table.
-                    if (id == 0) id = de.marcely.aahook.gh.SdkResources.idOf(name);
+                    if (id == 0) id = de.marcely.aahook.gearhead.SdkResources.idOf(name);
                     if (id != 0) p.setResult(id);
                 } catch (Throwable ignored) {
                 } finally {
@@ -231,12 +261,12 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
         });
 
         // ClassLoader.loadClass("…appdecor.CarUiEntry"): Maps loads gearhead's car-UI SDK entry class
-        // here. We supply our own reimplementation ([de.marcely.aahook.gh.CarUiEntryImpl]).
+        // here. We supply our own reimplementation ([de.marcely.aahook.gearhead.CarUiEntryImpl]).
         hook(ClassLoader.class, "loadClass", String.class, new XC_MethodHook() {
             @Override protected void beforeHookedMethod(MethodHookParam p) {
                 // With the real Android Auto installed, Maps loads the genuine SDK from it.
                 if (CAR_UI_ENTRY.equals(p.args[0]) && !realAaInstalled()) {
-                    Class<?> c = de.marcely.aahook.gh.CarUiEntryImpl.class;
+                    Class<?> c = de.marcely.aahook.gearhead.CarUiEntryImpl.class;
                     XposedBridge.log(TAG + ": supplying CarUiEntry, ctors=" + c.getConstructors().length);
                     p.setResult(c);
                 }
@@ -248,7 +278,7 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
                 }
             }
         });
-        de.marcely.aahook.gh.SdkResources.installGetters();
+        de.marcely.aahook.gearhead.SdkResources.installGetters();
         HostedKeyboard.install();
         XposedBridge.log(TAG + ": projection permission + CarUiEntry hooks installed in Maps");
     }
@@ -477,6 +507,13 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
         return set.contains(name) || set.contains(GEARHEAD);
     }
 
+    /** In the Google app: a session of our assistant is under way, so its car is ours. */
+    private boolean assistantSession(LoadPackageParam lp) {
+        return AssistantBridge.isGoogleApp(lp.packageName) && AssistantBridge.ours(new AssistantBridge.RealAa() {
+            @Override public boolean installed() { return true; }
+        });
+    }
+
     /**
      * True when the real Android Auto app (gearhead) is installed. Then Maps must use its genuine
      * CarUiEntry SDK and car-startup service; our stand-ins only exist for when it is absent.
@@ -609,19 +646,6 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
         String[] all = Arrays.copyOf(DONORS, DONORS.length + 1);
         all[DONORS.length] = own;
         return all;
-    }
-
-    /** First donor package actually installed (and loadable) in this process, or null. */
-    private String firstInstalledDonor(android.content.Context ctx) {
-        PackageManager pm = ctx.getPackageManager();
-        for (String donor : donors()) {
-            try {
-                pm.getApplicationInfo(donor, 0);
-                return donor;
-            } catch (Throwable ignored) {
-            }
-        }
-        return null;
     }
 
     private int donorUid(PackageManager pm) {

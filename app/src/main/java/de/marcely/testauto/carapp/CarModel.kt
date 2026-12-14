@@ -23,7 +23,7 @@ import androidx.car.app.model.DistanceSpan
 import androidx.car.app.model.DurationSpan
 import androidx.car.app.model.ForegroundCarColorSpan
 import androidx.core.graphics.drawable.IconCompat
-import de.marcely.testauto.MediaAccent
+import de.marcely.testauto.media.MediaAccent
 import de.marcely.testauto.R
 import java.text.DateFormat
 import java.util.Date
@@ -164,7 +164,7 @@ object CarModel {
         fun show(d: Drawable?, arrived: Boolean = false) {
             val shown = d?.let { if (tint != null) it.mutate().apply { setTint(tint) } else it }
             // Glyphs (tinted) fade in from nothing, pictures from their skeleton.
-            if (arrived && shown != null) de.marcely.testauto.ArtLoader.fadeIn(view, shown, fromSkeleton = tint == null)
+            if (arrived && shown != null) de.marcely.testauto.ui.ArtLoader.fadeIn(view, shown, fromSkeleton = tint == null)
             else view.setImageDrawable(shown)
             onLoaded(shown)
         }
@@ -173,7 +173,7 @@ object CarModel {
         // A bitmap that is already here needs no loading.
         val type = runCatching { icon.icon?.type }.getOrNull()
         if (type == IconCompat.TYPE_BITMAP || type == IconCompat.TYPE_ADAPTIVE_BITMAP) { show(load(ctx, icon.icon)); return }
-        view.setImageDrawable(if (tint == null) de.marcely.testauto.SkeletonDrawable() else null)
+        view.setImageDrawable(if (tint == null) de.marcely.testauto.ui.SkeletonDrawable() else null)
         loader(icon.icon).execute {
             val d = load(ctx, icon.icon)
             main.post {

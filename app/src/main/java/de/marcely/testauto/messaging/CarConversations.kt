@@ -21,7 +21,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import com.google.android.material.button.MaterialButton
 import de.marcely.testauto.R
-import de.marcely.testauto.SquareImageView
+import de.marcely.testauto.ui.SquareImageView
 import java.text.DateFormat
 import java.util.Date
 
@@ -69,7 +69,7 @@ class CarConversations(
         send(conv, text)
     }
 
-    private val voiceInput = de.marcely.testauto.VoiceInput(activity)
+    private val voiceInput = de.marcely.testauto.voice.dictation.VoiceInput(activity)
 
     val isOpen: Boolean get() = panel != null
 
@@ -81,7 +81,7 @@ class CarConversations(
     /** Shows Android Auto's heads-up for new messages from other apps while this screen is visible. */
     fun startWatching(exclude: String?) {
         excluded = exclude
-        if (!de.marcely.testauto.CarRail.Settings.messagePopups(activity)) return
+        if (!de.marcely.testauto.ui.CarRail.Settings.messagePopups(activity)) return
         MessageCenter.addListener(incomingListener)
     }
 

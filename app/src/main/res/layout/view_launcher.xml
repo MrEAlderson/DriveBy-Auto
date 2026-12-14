@@ -19,7 +19,7 @@
         android:contentDescription="@string/back" />
 
     <!-- The top margin keeps a strip to tap beside the drawer, however many apps there are. -->
-    <de.marcely.testauto.SwipeDismissLayout
+    <de.marcely.testauto.ui.SwipeDismissLayout
         android:id="@+id/launcher_sheet"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -61,5 +61,5 @@
                 android:paddingTop="8dp"
                 android:paddingBottom="12dp" />
         </LinearLayout>
-    </de.marcely.testauto.SwipeDismissLayout>
+    </de.marcely.testauto.ui.SwipeDismissLayout>
 </FrameLayout>

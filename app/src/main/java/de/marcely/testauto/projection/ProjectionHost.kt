@@ -159,7 +159,10 @@ class ProjectionHost(
         val intent = Intent().setComponent(component)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) intent.identifier = HOST_ID
         val bound = try {
-            context.bindService(intent, conn, Context.BIND_AUTO_CREATE)
+            // With our while-in-use location passed on: Maps has no screen of its own here to have it by.
+            var flags = Context.BIND_AUTO_CREATE
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) flags = flags or Context.BIND_INCLUDE_CAPABILITIES
+            context.bindService(intent, conn, flags)
         } catch (t: Throwable) {
             error("bind threw: ${t.message ?: t.javaClass.simpleName}")
             false

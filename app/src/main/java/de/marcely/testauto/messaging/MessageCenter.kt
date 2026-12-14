@@ -11,7 +11,7 @@ import android.os.Looper
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
-import de.marcely.testauto.sendFromScreen
+import de.marcely.testauto.util.sendFromScreen
 
 /**
  * Conversations from apps' messaging notifications — the way Android Auto supports messengers
@@ -58,7 +58,7 @@ object MessageCenter {
             isGroup = isGroup,
             messages = messages,
             canReply = canReply,
-            bindIcon = { v -> icon?.let { de.marcely.testauto.ArtLoader.icon(v, it, v.drawable) } },
+            bindIcon = { v -> icon?.let { de.marcely.testauto.ui.ArtLoader.icon(v, it, v.drawable) } },
             markRead = { markRead(ctx) },
             reply = { text, done -> done(reply(ctx, text)) },
         )

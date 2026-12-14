@@ -20,7 +20,7 @@ import android.widget.TextView
 import androidx.car.app.model.CarIcon
 import androidx.car.app.model.Row
 import de.marcely.testauto.R
-import de.marcely.testauto.SquareImageView
+import de.marcely.testauto.ui.SquareImageView
 
 /**
  * The parts of a list card beside a map, measured from Android Auto 18. Only map templates use

@@ -34,7 +34,7 @@ import androidx.car.app.model.Shape
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.doOnPreDraw
 import de.marcely.testauto.R
-import de.marcely.testauto.SquareImageView
+import de.marcely.testauto.ui.SquareImageView
 import kotlin.math.roundToInt
 
 /**

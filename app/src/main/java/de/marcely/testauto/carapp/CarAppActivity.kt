@@ -66,37 +66,37 @@ import androidx.core.view.doOnLayout
 import androidx.core.view.doOnPreDraw
 import androidx.core.view.isVisible
 import com.google.android.material.button.MaterialButton
-import de.marcely.testauto.ArtLoader
-import de.marcely.testauto.CarBanner
-import de.marcely.testauto.CarMotion
-import de.marcely.testauto.LaunchRules
-import de.marcely.testauto.CarRail
-import de.marcely.testauto.CarScale
-import de.marcely.testauto.CarSession
-import de.marcely.testauto.LiveSettings
-import de.marcely.testauto.switchForm
-import de.marcely.testauto.CarSearch
-import de.marcely.testauto.MediaAccent
-import de.marcely.testauto.StartupSplash
-import de.marcely.testauto.vdisplay.EmbeddedScreen
-import de.marcely.testauto.vdisplay.LaunchTarget
-import de.marcely.testauto.EqualizerView
+import de.marcely.testauto.ui.ArtLoader
+import de.marcely.testauto.ui.CarBanner
+import de.marcely.testauto.ui.CarMotion
+import de.marcely.testauto.apps.LaunchRules
+import de.marcely.testauto.ui.CarRail
+import de.marcely.testauto.ui.CarScale
+import de.marcely.testauto.session.CarSession
+import de.marcely.testauto.ui.LiveSettings
+import de.marcely.testauto.ui.switchForm
+import de.marcely.testauto.ui.CarSearch
+import de.marcely.testauto.media.MediaAccent
+import de.marcely.testauto.ui.StartupSplash
+import de.marcely.testauto.virtualdisplay.EmbeddedScreen
+import de.marcely.testauto.virtualdisplay.LaunchTarget
+import de.marcely.testauto.media.EqualizerView
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaControllerCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
-import de.marcely.testauto.MediaApp
+import de.marcely.testauto.apps.MediaApp
 import de.marcely.testauto.voice.CarScreen
-import de.marcely.testauto.Navigation
-import de.marcely.testauto.AppIdentity
-import de.marcely.testauto.PlaybackPanel
+import de.marcely.testauto.session.Navigation
+import de.marcely.testauto.apps.AppIdentity
+import de.marcely.testauto.media.PlaybackPanel
 import de.marcely.testauto.R
-import de.marcely.testauto.SetupProblem
-import de.marcely.testauto.SpoofBridge
+import de.marcely.testauto.setup.SetupProblem
+import de.marcely.testauto.setup.SpoofBridge
 import de.marcely.testauto.carapp.map.PhoneLocation
-import de.marcely.testauto.carPillButton
-import de.marcely.testauto.SwipeDismissLayout
-import de.marcely.testauto.SquareImageView
+import de.marcely.testauto.ui.carPillButton
+import de.marcely.testauto.ui.SwipeDismissLayout
+import de.marcely.testauto.ui.SquareImageView
 import de.marcely.testauto.messaging.CarConversations
 import java.text.DateFormat
 import java.util.Date
@@ -188,9 +188,9 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
     private val letGo = Runnable { releaseScreens() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        de.marcely.testauto.CarRail.Settings.applyTheme(this)
+        de.marcely.testauto.ui.CarRail.Settings.applyTheme(this)
         super.onCreate(savedInstanceState)
-        if (de.marcely.testauto.SetupGateActivity.blocks(this)) return
+        if (de.marcely.testauto.setup.SetupGateActivity.blocks(this)) return
         val resolved = MediaApp.fromIntent(this, intent)
         if (resolved == null) {
             Toast.makeText(this, R.string.shortcut_app_missing, Toast.LENGTH_LONG).show()
@@ -221,7 +221,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         statusBox = findViewById(R.id.status_box)
         statusText = findViewById(R.id.status_text)
         statusActions = findViewById(R.id.status_actions)
-        findViewById<ImageView>(R.id.status_icon).setImageDrawable(de.marcely.testauto.SkeletonDrawable())
+        findViewById<ImageView>(R.id.status_icon).setImageDrawable(de.marcely.testauto.ui.SkeletonDrawable())
 
         rail = CarRail(this, findViewById(R.id.root), app.packageName, onMic = null,
             recentSlot = if (app.isNav) "nav" else null, hidden = embedded)
@@ -885,7 +885,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
 
     private fun coverEntries(page: View): View {
         removeEntriesCover()
-        val cover = de.marcely.testauto.LoadingRows(this)
+        val cover = de.marcely.testauto.ui.LoadingRows(this)
         templateHost.addView(cover, FrameLayout.LayoutParams(-1, -1).apply {
             topMargin = renderer.topBarHeight(page)
             bottomMargin = renderer.bottomBarHeight(page)
@@ -1624,7 +1624,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
     override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent?): Boolean {
         // Steering-wheel / hardware media keys go to a templated media app's session.
         val c = mediaController
-        if (c != null && event != null && de.marcely.testauto.MediaKeys.isSessionKey(keyCode)) return c.dispatchMediaButtonEvent(event)
+        if (c != null && event != null && de.marcely.testauto.media.MediaKeys.isSessionKey(keyCode)) return c.dispatchMediaButtonEvent(event)
         return super.onKeyDown(keyCode, event)
     }
 
@@ -1745,7 +1745,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
     /** Replaces this screen with the app's classic media-library screen. False if it has none. */
     private fun openClassicMedia(): Boolean {
         val classic = MediaApp.classicMedia(this, app.packageName) ?: return false
-        val next = de.marcely.testauto.Shortcuts.launchIntent(this, classic).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val next = de.marcely.testauto.apps.Shortcuts.launchIntent(this, classic).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         CarSession.entryOf(intent)?.let { next.putExtra(CarSession.EXTRA_ENTRY, it) }
         startActivity(next)
         finishAndRemoveTask()

@@ -25,13 +25,13 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.doOnPreDraw
 import androidx.core.view.isVisible
 import com.google.android.material.button.MaterialButton
-import de.marcely.testauto.AppIdentity
-import de.marcely.testauto.ArtLoader
-import de.marcely.testauto.CarRail
-import de.marcely.testauto.MediaApp
+import de.marcely.testauto.apps.AppIdentity
+import de.marcely.testauto.ui.ArtLoader
+import de.marcely.testauto.ui.CarRail
+import de.marcely.testauto.apps.MediaApp
 import de.marcely.testauto.R
-import de.marcely.testauto.SquareImageView
-import de.marcely.testauto.startSafely
+import de.marcely.testauto.ui.SquareImageView
+import de.marcely.testauto.util.startSafely
 
 /**
  * Android Auto screen for a messenger without a car app of its own (Telegram, Signal, Messages…):
@@ -44,7 +44,7 @@ class MessagingActivity : AppCompatActivity() {
     private lateinit var rail: CarRail
     private lateinit var conversations: CarConversations
     private lateinit var host: FrameLayout
-    private val notice by lazy { de.marcely.testauto.CarBanner(findViewById(R.id.banner)) }
+    private val notice by lazy { de.marcely.testauto.ui.CarBanner(findViewById(R.id.banner)) }
     private var appIcon: Bitmap? = null
     private var conversationList: ScrollView? = null
     private val d by lazy { resources.displayMetrics.density }
@@ -53,9 +53,9 @@ class MessagingActivity : AppCompatActivity() {
     private val listener = MessageCenter.Listener { render() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        de.marcely.testauto.CarRail.Settings.applyTheme(this)
+        de.marcely.testauto.ui.CarRail.Settings.applyTheme(this)
         super.onCreate(savedInstanceState)
-        if (de.marcely.testauto.SetupGateActivity.blocks(this)) return
+        if (de.marcely.testauto.setup.SetupGateActivity.blocks(this)) return
         val resolved = MediaApp.fromIntent(this, intent)
         if (resolved == null || !resolved.messaging) {
             Toast.makeText(this, R.string.shortcut_app_missing, Toast.LENGTH_LONG).show()
@@ -63,7 +63,7 @@ class MessagingActivity : AppCompatActivity() {
             return
         }
         app = resolved
-        de.marcely.testauto.CarScale.setContentView(this, R.layout.activity_car_app)
+        de.marcely.testauto.ui.CarScale.setContentView(this, R.layout.activity_car_app)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         ViewCompat.setOnApplyWindowInsetsListener(findViewById<View>(R.id.root).parent as View) { v, insets ->
@@ -87,14 +87,14 @@ class MessagingActivity : AppCompatActivity() {
                 }
             }
         })
-        de.marcely.testauto.LiveSettings(this) { changed ->
+        de.marcely.testauto.ui.LiveSettings(this) { changed ->
             if (changed.any { it in CarRail.Settings.CREATION_KEYS }) recreate() else rail.onSettingsChanged()
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        de.marcely.testauto.CarSession.takeIntent(this, intent)
+        de.marcely.testauto.session.CarSession.takeIntent(this, intent)
     }
 
     /** The app's current name and icon, which the user may change inside the app. */
@@ -161,7 +161,7 @@ class MessagingActivity : AppCompatActivity() {
             addView(FrameLayout(context).apply {
                 addView(SquareImageView(context).apply { circle = true; ArtLoader.appIcon(this, app.packageName, px(72)) },
                     FrameLayout.LayoutParams(px(36), px(36), Gravity.CENTER))
-                de.marcely.testauto.CarRail.bindAppButton(this, px(36)) { rail.showLauncher(mediaOnly = false) }
+                de.marcely.testauto.ui.CarRail.bindAppButton(this, px(36)) { rail.showLauncher(mediaOnly = false) }
             }, LinearLayout.LayoutParams(px(56), px(56)))
             addView(TextView(context).apply {
                 text = app.label

@@ -35,6 +35,26 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.switchmaterial.SwitchMaterial
+import de.marcely.testauto.apps.AppIdentity
+import de.marcely.testauto.apps.CarAppPackages
+import de.marcely.testauto.apps.MediaApp
+import de.marcely.testauto.apps.Shortcuts
+import de.marcely.testauto.apps.SwitcherLists
+import de.marcely.testauto.apps.SwitcherListsActivity
+import de.marcely.testauto.apps.UniversalApp
+import de.marcely.testauto.headunit.FytMedia
+import de.marcely.testauto.install.AndroidAutoInstaller
+import de.marcely.testauto.media.quickbuttons.QuickButtons
+import de.marcely.testauto.media.quickbuttons.QuickButtonsActivity
+import de.marcely.testauto.session.Navigation
+import de.marcely.testauto.setup.AppPatches
+import de.marcely.testauto.setup.SpoofModule
+import de.marcely.testauto.setup.SystemCheck
+import de.marcely.testauto.ui.ArtLoader
+import de.marcely.testauto.ui.CarRail
+import de.marcely.testauto.util.launchSafely
+import de.marcely.testauto.util.startSafely
+import de.marcely.testauto.voice.dictation.VoiceInput
 
 /**
  * Lists every Android Auto-capable app; each can be opened, pinned as a launcher shortcut, or
@@ -199,6 +219,18 @@ class MainActivity : AppCompatActivity() {
             Assistants.prepare(this, report = true)
         }
         setupVoiceAssistantsRow()
+        setting(R.id.set_register_assistant, R.drawable.ic_mic, R.string.setting_register_assistant_title,
+            R.string.setting_register_assistant_body, s.registerAssistant(this)) { on ->
+            s.setRegisterAssistant(this, on)
+            registerAssistant(on)
+            showAssistantOptions()
+        }
+        setupGoogleAppRow()
+        setting(R.id.set_hotword, R.drawable.ic_mic, R.string.setting_hotword_title,
+            R.string.setting_hotword_body, s.hotwordCarStyle(this)) { s.setHotwordCarStyle(this, it) }
+        setting(R.id.set_head_unit, R.drawable.ic_car, R.string.setting_head_unit_title,
+            R.string.setting_head_unit_body, s.headUnitSupportChosen(this)) { s.setHeadUnitSupport(this, it) }
+        showAssistantOptions()
         setupSearchModeSetting()
         setupVoiceLanguagesSetting()
         setupVoiceTest()
@@ -371,6 +403,86 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ── Voice assistants ───────────────────────────────────────────────────
+
+    private val assistantRole = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
+
+    /** The setting for being the phone's assistant changed. */
+    private fun registerAssistant(on: Boolean) {
+        Thread {
+            if (!on) {
+                de.marcely.testauto.assistant.AssistantRegistration.release(this)
+            } else if (!de.marcely.testauto.assistant.AssistantRegistration.ensure(this)) {
+                // No root: the system asks the user itself.
+                val request = de.marcely.testauto.assistant.AssistantRegistration.roleRequest(this)
+                if (request != null) runOnUiThread { assistantRole.launch(request) }
+            }
+        }.start()
+    }
+
+    // ── Assistant ──────────────────────────────────────────────────────────
+
+    private fun setupGoogleAppRow() {
+        val row = findViewById<View>(R.id.set_google_app)
+        bindRow(row, R.drawable.ic_apps, R.string.setting_google_app_title, R.string.setting_google_app_body)
+        row.setOnClickListener { chooseGoogleApp() }
+    }
+
+    /** What only matters while this app is the assistant; head units only where there is one. */
+    private fun showAssistantOptions() {
+        val on = CarRail.Settings.registerAssistant(this)
+        findViewById<View>(R.id.set_google_app).isVisible = on
+        val unitRow = findViewById<View>(R.id.set_head_unit)
+        unitRow.isVisible = on
+        val app = applicationContext
+        Thread {
+            val found = de.marcely.testauto.assistant.GoogleApps.installed(app)
+            val chosen = CarRail.Settings.googleApp(app)?.takeIf { it in found }
+            val auto = if (found.isEmpty()) null else de.marcely.testauto.assistant.GoogleApps.automatic(app, found)
+            val unit = de.marcely.testauto.headunit.HeadUnits.current(app)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val label = de.marcely.testauto.assistant.GoogleApps::label
+                findViewById<View>(R.id.set_google_app).findViewById<TextView>(R.id.setting_value).text = when {
+                    auto == null -> getString(R.string.google_app_none)
+                    chosen != null -> label(this, chosen)
+                    else -> getString(R.string.google_app_automatic_is, label(this, auto))
+                }
+                // On other devices there is nothing it would do: shown, but out of reach.
+                unitRow.isEnabled = unit != null
+                unitRow.alpha = if (unit != null) 1f else DISABLED_ALPHA
+                unitRow.findViewById<View>(R.id.setting_switch).isEnabled = unit != null
+                unitRow.findViewById<TextView>(R.id.setting_body).text = getString(R.string.setting_head_unit_body) + "\n" +
+                    if (unit != null) getString(R.string.setting_head_unit_found, unit.name)
+                    else getString(R.string.setting_head_unit_none)
+            }
+        }.start()
+    }
+
+    private fun chooseGoogleApp() {
+        val app = applicationContext
+        Thread {
+            val found = de.marcely.testauto.assistant.GoogleApps.installed(app)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val choices: List<String?> = listOf(null) + found
+                val names = choices.map {
+                    if (it == null) getString(R.string.google_app_automatic)
+                    else de.marcely.testauto.assistant.GoogleApps.label(this, it)
+                }
+                val current = choices.indexOf(CarRail.Settings.googleApp(this)).coerceAtLeast(0)
+                AlertDialog.Builder(this)
+                    .setTitle(R.string.setting_google_app_title)
+                    .setSingleChoiceItems(names.toTypedArray(), current) { dialog, i ->
+                        CarRail.Settings.setGoogleApp(this, choices[i])
+                        de.marcely.testauto.assistant.GoogleApps.forget()
+                        showAssistantOptions()
+                        dialog.dismiss()
+                    }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
+            }
+        }.start()
+    }
 
     private fun setupVoiceAssistantsRow() {
         val row = findViewById<View>(R.id.set_voice_assistants)
@@ -950,6 +1062,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private companion object {
+        /** How a setting that can't be used here looks. */
+        const val DISABLED_ALPHA = 0.45f
         const val STATE_PAGE = "page"
         const val PACKAGE_SETTLE_MS = 500L
     }

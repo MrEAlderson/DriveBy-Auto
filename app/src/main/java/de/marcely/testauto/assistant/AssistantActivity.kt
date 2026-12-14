@@ -1,0 +1,254 @@
+package de.marcely.testauto.assistant
+
+import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.os.Build
+import android.os.SystemClock
+import android.os.Bundle
+import android.util.Log
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.widget.FrameLayout
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import de.marcely.testauto.apps.AppIdentity
+import de.marcely.testauto.ui.CarRail
+import de.marcely.testauto.apps.MediaApp
+import de.marcely.testauto.carapp.LentCarApps
+import de.marcely.testauto.carapp.ModuleScope
+import de.marcely.testauto.projection.ProjectionHost
+import kotlin.math.min
+
+/**
+ * The Android Auto style assistant screen. It runs the session with the Google app
+ * ([GoogleAssistantLink]) and, like a car, hosts the voice plate the Google app draws: a car
+ * screen of its own (`VoicePlateCarService`), transparent around the plate and its scrim.
+ */
+class AssistantActivity : AppCompatActivity(), GoogleAssistantLink.Listener, AssistantEvents.Listener,
+    ProjectionHost.Listener, SurfaceHolder.Callback {
+    private var link: GoogleAssistantLink? = null
+    private lateinit var surface: SurfaceView
+    private var host: ProjectionHost? = null
+    private var width = 0
+    private var height = 0
+    /** What the Google app asked the car to start the plate with; null until it has. */
+    private var plate: Intent? = null
+    /** A session was asked for and the assistant has not ended it. */
+    private var running = false
+    /** When this screen came up: car screens seen since then count as on show. */
+    private var startedAt = 0L
+    /** A further car screen of the assistant, drawn over the car screens ([AssistantPane]). */
+    private var pane: AssistantPane? = null
+    private lateinit var screen: FrameLayout
+
+    private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) begin() else finish()
+    }
+
+    /** The module passes on the Google app's "start your car screen". */
+    private val plateRequest = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            // Only from the Google app: it alone learns the token ([AssistantMicProvider]). Below
+            // Android 14 the sender can't be checked otherwise.
+            if (intent.getStringExtra(EXTRA_TOKEN) != AssistantMicProvider.TOKEN) return
+            if (Build.VERSION.SDK_INT >= 34 && sentFromPackage != plateComponent().packageName) return
+            @Suppress("DEPRECATION")
+            val start: Intent = intent.getParcelableExtra(EXTRA_INTENT) ?: return
+            if (intent.action == ACTION_CAR_INTENT) return carryOut(start)
+            if (intent.action == LentCarApps.ACTION) return showCarApp(start, intent.extras ?: return)
+            Log.i(TAG, "the assistant asks for its voice plate")
+            // Only ever this one of the Google app's services, whoever sent the request.
+            plate = start.setComponent(plateComponent())
+            showPlate()
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        startedAt = SystemClock.elapsedRealtime()
+        surface = SurfaceView(this)
+        surface.setZOrderOnTop(true)
+        surface.holder.setFormat(PixelFormat.TRANSLUCENT)
+        surface.holder.addCallback(this)
+        surface.setOnTouchListener { _, event ->
+            host?.sendMotion(event)
+            if (event.actionMasked == MotionEvent.ACTION_UP && host == null) finish()
+            true
+        }
+        // Along the bottom: the Google app's plate, which draws its own animation.
+        val plateRow = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        plateRow.addView(surface, -1, -1)
+        screen = object : FrameLayout(this) {
+            override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+                // The plate is drawn for a car's wide display: give it a strip of that shape.
+                val width = MeasureSpec.getSize(widthSpec)
+                val height = min(width * PLATE_HEIGHT_DP / PLATE_WIDTH_DP, MeasureSpec.getSize(heightSpec))
+                plateRow.layoutParams.height = height
+                super.onMeasure(widthSpec, heightSpec)
+            }
+        }
+        // The scrim; a touch beside the plate closes the assistant, as in the car.
+        screen.setBackgroundColor(SCRIM)
+        screen.setOnClickListener { finish() }
+        screen.addView(plateRow, FrameLayout.LayoutParams(-1, 0, Gravity.BOTTOM))
+        setContentView(screen)
+        ContextCompat.registerReceiver(this, plateRequest,
+            IntentFilter(ACTION_PLATE).apply { addAction(ACTION_CAR_INTENT); addAction(LentCarApps.ACTION) }, ContextCompat.RECEIVER_EXPORTED)
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) begin()
+        else permission.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    private fun begin() {
+        AssistantMicProvider.sessionRunning = true
+        AssistantEvents.listener = this
+        val app = applicationContext
+        Thread({
+            val googleApp = GoogleApps.chosen(app)
+            GoogleApps.prepare(app, googleApp)
+            runOnUiThread {
+                // Where the module stands in for Android Auto, the Google app must be in its scope.
+                ModuleScope.ensureThen(app, googleApp) {
+                    if (isFinishing || isDestroyed) return@ensureThen
+                    val link = GoogleAssistantLink.of(app)
+                    this.link = link
+                    link.connect(this)
+                }
+            }
+        }, "assistant-start").start()
+    }
+
+    /** The voice plate of the Google app talked to. */
+    private fun plateComponent() = ComponentName(link?.googleApp ?: GoogleApps.STOCK, PLATE_CLASS)
+
+    private fun showPlate() {
+        val start = plate ?: return
+        if (host != null || width <= 0 || height <= 0) return
+        host = ProjectionHost(this, plateComponent(), this).also {
+            it.start(surface.holder.surface, width, height, width * 160 / PLATE_WIDTH_DP,
+                CarRail.Settings.isNight(this), start)
+        }
+    }
+
+    override fun surfaceCreated(holder: SurfaceHolder) {}
+
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        this.width = width
+        this.height = height
+        showPlate()
+    }
+
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+        width = 0
+        height = 0
+        host?.stop()
+        host = null
+    }
+
+    override fun onConnected() {
+        running = true
+        link?.startSession(AssistantMicProvider.URI.toString())
+    }
+
+    override fun onFailure(what: String, error: Throwable) {
+        Log.w(TAG, "$what failed", error)
+        finish()
+    }
+
+    override fun onStarted() {
+        Log.i(TAG, "voice plate drawing")
+    }
+
+    override fun onError(message: String) {
+        Log.w(TAG, "voice plate: $message")
+    }
+
+    override fun onConnectionLost() {
+        finish()
+    }
+
+    override fun onResult(intent: Intent?) {
+        if (intent != null) runOnUiThread { carryOut(intent) }
+    }
+
+    /**
+     * Another car screen of the assistant (Gemini's dashboard, which asks to connect an app),
+     * bound by the Google app itself for us: shown like any car app.
+     */
+    private fun showCarApp(start: Intent, extras: Bundle) {
+        val component = start.component?.takeIf { it.packageName == plateComponent().packageName } ?: return
+        val binder = extras.getBinder(LentCarApps.EXTRA_APP) ?: return
+        val release = extras.getBinder(LentCarApps.EXTRA_RELEASE) ?: return
+        Log.i(TAG, "the assistant shows ${component.shortClassName}")
+        LentCarApps.put(component, LentCarApps.Lent(binder, Intent(start), release))
+        val app = MediaApp(component.packageName, component.className,
+            AppIdentity.label(this, component.packageName) ?: "Gemini", carAppCategory = LentCarApps.CATEGORY)
+        pane?.close()
+        pane = AssistantPane(this, screen, app) { pane = null }.also { it.start() }
+    }
+
+    /** What the assistant has a car screen start ([CarIntents]). Main thread. */
+    private fun carryOut(intent: Intent) {
+        // Nothing of ours: the request reaches us without a sender we could check on every Android.
+        val target = intent.component?.packageName ?: intent.`package`
+        if (target == packageName) return
+        // Status for Android Auto's own screen ("Maps connecting...") is nothing to start.
+        if (intent.action == STATUS_FOR_ANDROID_AUTO) return
+        Log.i(TAG, "the assistant carries out $intent")
+        val app = applicationContext
+        val since = startedAt
+        Thread({ CarIntents.carryOut(app, intent, since) }, "assistant-result").start()
+    }
+
+    override fun onEnded() {
+        runOnUiThread {
+            running = false
+            finish()
+        }
+    }
+
+    override fun onHeard() {}
+
+    override fun onStop() {
+        super.onStop()
+        // Out of sight, the session is over: the assistant is called anew next time.
+        if (!isChangingConfigurations) finish()
+    }
+
+    override fun onDestroy() {
+        unregisterReceiver(plateRequest)
+        pane?.close()
+        pane = null
+        if (AssistantEvents.listener === this) AssistantEvents.listener = null
+        host?.stop()
+        host = null
+        AssistantMicProvider.sessionRunning = false
+        if (running) link?.stopSession()
+        link?.release(this)
+        super.onDestroy()
+    }
+
+    private companion object {
+        const val TAG = "AssistantActivity"
+        /** The size of the car display the plate is given, in its own dp. */
+        const val PLATE_WIDTH_DP = 800
+        const val PLATE_HEIGHT_DP = 130
+        const val SCRIM = 0x99000000.toInt()
+        /** As in :aahook's AssistantPlate. */
+        const val ACTION_PLATE = "de.marcely.testauto.assistant.PLATE"
+        const val STATUS_FOR_ANDROID_AUTO = "com.google.android.voicesearch.UPDATE_TOOL_STATUS_GEARHEAD"
+        const val ACTION_CAR_INTENT = "de.marcely.testauto.assistant.CAR_INTENT"
+        const val EXTRA_INTENT = "intent"
+        const val EXTRA_TOKEN = "token"
+        const val PLATE_CLASS = "com.google.android.libraries.assistant.auto.jumpboost.caractivity.VoicePlateCarService"
+    }
+}

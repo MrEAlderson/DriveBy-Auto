@@ -16,7 +16,7 @@
         android:layout_width="@dimen/list_art"
         android:layout_height="@dimen/list_art">
 
-        <de.marcely.testauto.SquareImageView
+        <de.marcely.testauto.ui.SquareImageView
             android:id="@+id/art"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
@@ -68,7 +68,7 @@
         app:tint="@color/car_text" />
 
     <!-- Queue: Android Auto marks the current item with trailing bars (title stays plain). -->
-    <de.marcely.testauto.EqualizerView
+    <de.marcely.testauto.media.EqualizerView
         android:id="@+id/queue_playing"
         android:layout_width="22dp"
         android:layout_height="22dp"

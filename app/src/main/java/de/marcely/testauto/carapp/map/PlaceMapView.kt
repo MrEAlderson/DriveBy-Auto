@@ -21,7 +21,7 @@ import androidx.car.app.model.CarIcon
 import androidx.car.app.model.Place
 import androidx.car.app.model.PlaceMarker
 import androidx.car.app.model.Row
-import de.marcely.testauto.CarRail
+import de.marcely.testauto.ui.CarRail
 import de.marcely.testauto.carapp.CarModel
 import kotlin.math.abs
 import kotlin.math.floor

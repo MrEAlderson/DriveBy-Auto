@@ -27,7 +27,7 @@ import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
-import de.marcely.testauto.LoadingRows
+import de.marcely.testauto.ui.LoadingRows
 import android.widget.RadioButton
 import android.widget.ScrollView
 import androidx.core.view.doOnPreDraw
@@ -52,7 +52,7 @@ import androidx.car.app.serialization.Bundleable
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
-import de.marcely.testauto.EqualizerView
+import de.marcely.testauto.media.EqualizerView
 import androidx.car.app.messaging.model.ConversationItem
 import androidx.car.app.model.Action
 import androidx.car.app.model.ActionStrip
@@ -70,8 +70,8 @@ import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.LongMessageTemplate
 import androidx.car.app.model.MessageTemplate
-import de.marcely.testauto.BackArrow
-import de.marcely.testauto.CarScale
+import de.marcely.testauto.ui.BackArrow
+import de.marcely.testauto.ui.CarScale
 import androidx.car.app.model.Pane
 import androidx.car.app.model.PaneTemplate
 import androidx.car.app.model.PlaceListMapTemplate
@@ -99,16 +99,16 @@ import androidx.car.app.navigation.model.TravelEstimate
 import androidx.core.view.isVisible
 import com.google.android.material.button.MaterialButton
 import androidx.appcompat.widget.SwitchCompat
-import de.marcely.testauto.CarMotion
-import de.marcely.testauto.CarRail
-import de.marcely.testauto.CarSearch
-import de.marcely.testauto.CarTabs
-import de.marcely.testauto.MediaAccent
-import de.marcely.testauto.HeaderAction
-import de.marcely.testauto.MediaProgressDrawable
-import de.marcely.testauto.PlaybackPanel
+import de.marcely.testauto.ui.CarMotion
+import de.marcely.testauto.ui.CarRail
+import de.marcely.testauto.ui.CarSearch
+import de.marcely.testauto.ui.CarTabs
+import de.marcely.testauto.media.MediaAccent
+import de.marcely.testauto.ui.HeaderAction
+import de.marcely.testauto.media.MediaProgressDrawable
+import de.marcely.testauto.media.PlaybackPanel
 import de.marcely.testauto.R
-import de.marcely.testauto.SquareImageView
+import de.marcely.testauto.ui.SquareImageView
 import kotlin.math.max
 import java.util.WeakHashMap
 

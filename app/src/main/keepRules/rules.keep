@@ -16,4 +16,4 @@
 -dontobfuscate
 
 # Started by name through app_process (vdisplay/RootBridge).
--keep class de.marcely.testauto.vdisplay.RootHelper { *; }
+-keep class de.marcely.testauto.virtualdisplay.RootHelper { *; }

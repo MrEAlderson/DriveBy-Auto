@@ -35,18 +35,18 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.isVisible
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
-import de.marcely.testauto.AndroidAutoInstaller
-import de.marcely.testauto.ArtLoader
-import de.marcely.testauto.carPillButton
-import de.marcely.testauto.CarRail
-import de.marcely.testauto.CarSearch
-import de.marcely.testauto.CarSession
-import de.marcely.testauto.MediaAccent
-import de.marcely.testauto.MediaApp
-import de.marcely.testauto.Navigation
+import de.marcely.testauto.install.AndroidAutoInstaller
+import de.marcely.testauto.ui.ArtLoader
+import de.marcely.testauto.ui.carPillButton
+import de.marcely.testauto.ui.CarRail
+import de.marcely.testauto.ui.CarSearch
+import de.marcely.testauto.session.CarSession
+import de.marcely.testauto.media.MediaAccent
+import de.marcely.testauto.apps.MediaApp
+import de.marcely.testauto.session.Navigation
 import de.marcely.testauto.R
-import de.marcely.testauto.SetupProblem
-import de.marcely.testauto.StartupSplash
+import de.marcely.testauto.setup.SetupProblem
+import de.marcely.testauto.ui.StartupSplash
 import de.marcely.testauto.carapp.ModuleScope
 
 /**
@@ -107,7 +107,7 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener, de.m
     }
 
     /** Listening with the car screen's own look. */
-    private val voiceInput = de.marcely.testauto.VoiceInput(this)
+    private val voiceInput = de.marcely.testauto.voice.dictation.VoiceInput(this)
 
     private fun goTo(query: String) {
         // The way into Maps' car screen is the destination it starts with. With the surface gone
@@ -201,9 +201,9 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener, de.m
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        de.marcely.testauto.CarRail.Settings.applyTheme(this)
+        de.marcely.testauto.ui.CarRail.Settings.applyTheme(this)
         super.onCreate(savedInstanceState)
-        if (de.marcely.testauto.SetupGateActivity.blocks(this)) return
+        if (de.marcely.testauto.setup.SetupGateActivity.blocks(this)) return
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         hideSystemBars()
@@ -236,7 +236,7 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener, de.m
         val reload = app?.let { CarSession.isReload(this, it, savedInstanceState) } ?: (savedInstanceState != null)
 
         // Android Auto's rail sits beside the projected display; Maps renders into the rest.
-        de.marcely.testauto.CarScale.setContentView(this, R.layout.activity_projection)
+        de.marcely.testauto.ui.CarScale.setContentView(this, R.layout.activity_projection)
         findViewById<FrameLayout>(R.id.projection_area).addView(root, 0, FrameLayout.LayoutParams(-1, -1))
         rail = CarRail(this, findViewById(R.id.root), mapsPackage, onMic = null, recentSlot = "nav")
         if (!reload) cover()
@@ -244,7 +244,7 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener, de.m
             mapsIcon = icon
             icon?.let { splash?.setIcon(it) }
         }
-        de.marcely.testauto.LiveSettings(this) { changed ->
+        de.marcely.testauto.ui.LiveSettings(this) { changed ->
             if (changed.any { it in CarRail.Settings.CREATION_KEYS || it == CarRail.Settings.KEY_AA_MODE }) recreate()
             // A rail shown or hidden resizes the surface, which starts Maps again at that size.
             else {
@@ -355,6 +355,7 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener, de.m
         surfaceView.removeCallbacks(startTimeout)
         reconnect?.let(surfaceView::removeCallbacks)
         reconnect = null
+        if (host != null) MapsNavigation.shown(this, mapsPackage, false)
         host?.stop()
         host = null
     }
@@ -460,6 +461,7 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener, de.m
 
     override fun onStarted() {
         surfaceView.removeCallbacks(startTimeout)
+        MapsNavigation.shown(this, mapsPackage, true)
         drawingSince = SystemClock.uptimeMillis()
         // Maps needs a moment for its first frame.
         surfaceView.removeCallbacks(reveal)

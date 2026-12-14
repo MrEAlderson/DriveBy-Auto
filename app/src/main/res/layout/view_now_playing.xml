@@ -5,7 +5,7 @@
     progress bar with "pos / length" bottom start; a pill play button, skip buttons, and the app's
     custom actions along the bottom. Dragging it down closes it.
 -->
-<de.marcely.testauto.SwipeDismissLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<de.marcely.testauto.ui.SwipeDismissLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/now_playing"
     android:layout_width="match_parent"
@@ -15,7 +15,7 @@
     android:focusable="true"
     android:visibility="gone">
 
-    <de.marcely.testauto.BackdropView
+    <de.marcely.testauto.media.BackdropView
         android:id="@+id/np_bg"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
@@ -58,7 +58,7 @@
                 android:layout_marginStart="@dimen/np_player_source_margin"
                 android:background="@drawable/bg_round_button">
 
-                <de.marcely.testauto.SquareImageView
+                <de.marcely.testauto.ui.SquareImageView
                     android:id="@+id/np_app_icon"
                     android:layout_width="@dimen/np_app_icon"
                     android:layout_height="@dimen/np_app_icon"
@@ -103,7 +103,7 @@
             android:layout_height="0dp"
             android:layout_weight="1">
 
-            <de.marcely.testauto.SquareImageView
+            <de.marcely.testauto.ui.SquareImageView
                 android:id="@+id/np_art"
                 android:layout_width="@dimen/np_art"
                 android:layout_height="@dimen/np_art"
@@ -263,4 +263,4 @@
                 android:visibility="gone" />
         </FrameLayout>
     </LinearLayout>
-</de.marcely.testauto.SwipeDismissLayout>
+</de.marcely.testauto.ui.SwipeDismissLayout>

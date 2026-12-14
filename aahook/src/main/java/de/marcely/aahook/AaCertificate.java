@@ -3,10 +3,8 @@ package de.marcely.aahook;
 import android.content.pm.PackageInfo;
 import android.content.pm.Signature;
 import android.content.pm.SigningInfo;
-
 import java.lang.reflect.Field;
 import java.util.Base64;
-
 import de.robv.android.xposed.XposedBridge;
 
 /**
@@ -19,7 +17,7 @@ import de.robv.android.xposed.XposedBridge;
  * the fabricated package is given Android Auto's real, public signing certificate (below), taken
  * from a genuine, Google-signed Android Auto APK. It is a public certificate, not a secret.
  */
-final class AaCertificate {
+public final class AaCertificate {
 
     /**
      * DER of Android Auto's release signing certificate (CN=gearhead, O=Google Inc.; self-signed,

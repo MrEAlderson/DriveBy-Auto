@@ -33,7 +33,7 @@ import androidx.car.app.navigation.INavigationHost
 import androidx.car.app.navigation.INavigationManager
 import androidx.car.app.serialization.Bundleable
 import androidx.car.app.versioning.CarAppApiLevels
-import de.marcely.testauto.SpoofBridge
+import de.marcely.testauto.setup.SpoofBridge
 
 /**
  * A Car App Library host — the same role Android Auto plays for templated car apps (messaging,
@@ -124,6 +124,7 @@ class CarAppHost(
         main.removeCallbacks(rebind)
         if (bound) return
         val ctx = screen ?: return
+        LentCarApps.get(component)?.let { return useLent(it) }
         val intent = Intent(SERVICE_ACTION).setComponent(component)
         // Tells the module in the app that it is us: it then hides the app's own Android toasts.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) intent.identifier = HOST_ID
@@ -134,6 +135,24 @@ class CarAppHost(
         }
         if (!bound) target?.onFailure("Could not bind ${component.flattenToShortString()}", false)
         else main.postDelayed(connectTimeout, CONNECT_TIMEOUT_MS)
+    }
+
+    /** The service its own app bound for us ([LentCarApps]): no binding of ours to make or end. */
+    private var lentNow: LentCarApps.Lent? = null
+
+    private val lentDied = IBinder.DeathRecipient { main.post { connection.onBindingDied(component) } }
+
+    private fun useLent(entry: LentCarApps.Lent) {
+        try {
+            entry.binder.linkToDeath(lentDied, 0)
+        } catch (e: Exception) {
+            target?.onFailure("${component.packageName} closed its car screen", false)
+            return
+        }
+        lentNow = entry
+        bound = true
+        if (waitingIntent == null) waitingIntent = entry.start
+        connection.onServiceConnected(component, entry.binder)
     }
 
     /** A service that crashes while being created never connects, so no callback would tell us. */
@@ -167,14 +186,20 @@ class CarAppHost(
         generation++
         ready = false
         resumed = false
-        if (bound) try { screen?.unbindService(connection) } catch (_: Exception) {}
+        val wasLent = lentNow
+        if (wasLent != null) {
+            lentNow = null
+            try { wasLent.binder.unlinkToDeath(lentDied, 0) } catch (_: Exception) {}
+        } else if (bound) try { screen?.unbindService(connection) } catch (_: Exception) {}
         bound = false
         carApp = null
         appManager = null
     }
 
     /** For good: the screen is going away. */
-    fun destroy() {
+    /** [keepLent]: a lent service ([LentCarApps]) stays lent, for a screen taking over. */
+    fun destroy(keepLent: Boolean = false) {
+        if (!keepLent) LentCarApps.get(component)?.let { LentCarApps.giveBack(component, it) }
         stop()
         screen = null
         target = null
@@ -216,6 +241,7 @@ class CarAppHost(
             // Unpacked where it arrives, off the main thread: templates can be large.
             m.getTemplate(callback("getTemplate", onMain = false) { result ->
                 val wrapper = result?.get() as? TemplateWrapper ?: return@callback
+                AndroidAutoWidgets.standardize(wrapper)
                 main.post { if (asked == generation) target?.onTemplate(wrapper) }
             })
         } catch (e: Exception) {

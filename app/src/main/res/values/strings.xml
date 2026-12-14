@@ -241,6 +241,21 @@
     <string name="setting_show_az_title">A–Z jump button</string>
     <string name="setting_show_az_body">Shown on long lists.</string>
 
+    <string name="setting_register_assistant_title">Android Auto assistant on this phone</string>
+    <string name="setting_register_assistant_body">Registers the app as the phone\'s digital assistant. Calling it (power button, gesture, steering wheel key) opens the Google assistant the way Android Auto shows it. Root sets it up; without, Android asks you.</string>
+    <string name="assistant_label">Android Auto assistant</string>
+    <string name="settings_section_assistant">Assistant</string>
+    <string name="setting_google_app_title">Google app</string>
+    <string name="setting_google_app_body">The copy of the Google app the assistant runs in, such as one patched with Morphe.</string>
+    <string name="google_app_automatic">Automatic</string>
+    <string name="google_app_automatic_is">Automatic (%1$s)</string>
+    <string name="google_app_none">No Google app found</string>
+    <string name="setting_hotword_title">\"Hey Google\" in car style</string>
+    <string name="setting_hotword_body">When \"Hey Google\" calls the Google app\'s assistant, this car style assistant opens instead. Needs the Google app as the phone\'s assistant, and the AA Spoof module.</string>
+    <string name="setting_head_unit_title">Head unit support</string>
+    <string name="setting_head_unit_body">On a head unit, calls the assistant places go through the head unit\'s Bluetooth phone. Supported: FYT.</string>
+    <string name="setting_head_unit_found">Found: %1$s</string>
+    <string name="setting_head_unit_none">⚠ This device isn\'t a supported head unit.</string>
     <string name="setting_voice_style_title">Android Auto voice screen</string>
     <string name="setting_voice_style_body">Listening looks and sounds like Android Auto. Off: the phone\'s own voice search screen.</string>
     <string name="setting_voice_languages_title">Voice languages</string>
@@ -383,4 +398,8 @@
         <item quantity="one">%1$d app</item>
         <item quantity="other">%1$d apps</item>
     </plurals>
+
+    <!-- The permission other apps need to follow Maps' guidance. -->
+    <string name="navigation_permission_label">read your route guidance</string>
+    <string name="navigation_permission_description">Lets the app see the turns, roads and destination of the route Maps is guiding you on in Driveby Auto.</string>
 </resources>

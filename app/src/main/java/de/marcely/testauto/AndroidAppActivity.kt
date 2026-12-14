@@ -22,10 +22,20 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
-import de.marcely.testauto.vdisplay.LaunchTarget
-import de.marcely.testauto.vdisplay.ShrinkingLayout
-import de.marcely.testauto.vdisplay.VirtualDisplayView
+import de.marcely.testauto.virtualdisplay.LaunchTarget
+import de.marcely.testauto.virtualdisplay.ShrinkingLayout
+import de.marcely.testauto.virtualdisplay.VirtualDisplayView
 import kotlin.math.roundToInt
+import de.marcely.testauto.apps.AppIdentity
+import de.marcely.testauto.apps.MediaApp
+import de.marcely.testauto.headunit.FytMedia
+import de.marcely.testauto.session.CarSession
+import de.marcely.testauto.setup.SetupGateActivity
+import de.marcely.testauto.ui.ArtLoader
+import de.marcely.testauto.ui.CarRail
+import de.marcely.testauto.ui.CarScale
+import de.marcely.testauto.ui.LiveSettings
+import de.marcely.testauto.ui.SkeletonDrawable
 
 /**
  * An ordinary Android app the user put into the app switcher, running on a virtual display below

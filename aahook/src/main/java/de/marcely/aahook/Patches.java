@@ -10,12 +10,12 @@ import android.provider.Settings;
  * global system setting; a patch not named there is on. Asked at the time a patch is about to
  * act, so a change takes effect without the patched app restarting.
  */
-final class Patches {
+public final class Patches {
 
-    static final String MAPS_FPS = "maps_high_fps";
-    static final String MORPHE_BUTTONS = "morphe_maps_buttons";
-    static final String FYT_BIGGER_UI = "fyt_bigger_ui";
-    static final String FYT_BT_DEVICES = "fyt_bt_device_setting";
+    public static final String MAPS_FPS = "maps_high_fps";
+    public static final String MORPHE_BUTTONS = "morphe_maps_buttons";
+    public static final String FYT_BIGGER_UI = "fyt_bigger_ui";
+    public static final String FYT_BT_DEVICES = "fyt_bt_device_setting";
 
     /** Must be the same name as in TestAuto's `AppPatches`. */
     private static final String KEY = "testauto_disabled_patches";
@@ -27,17 +27,19 @@ final class Patches {
     private Patches() {
     }
 
-    static synchronized boolean enabled(String patch) {
+    public static synchronized boolean enabled(String patch) {
         long now = SystemClock.elapsedRealtime();
         if (now - readAt >= CACHE_MS) {
             Application app = AndroidAppHelper.currentApplication();
             if (app == null) return true;
+            // A failed read keeps the last answer (all on at first) and is not retried until the
+            // cache runs out: it would throw again on every call.
+            readAt = now;
             try {
                 String value = Settings.Global.getString(app.getContentResolver(), KEY);
                 disabled = value == null ? "" : "," + value + ",";
-                readAt = now;
             } catch (Throwable t) {
-                return true;
+                // Keeps the last answer.
             }
         }
         return !disabled.contains("," + patch + ",");

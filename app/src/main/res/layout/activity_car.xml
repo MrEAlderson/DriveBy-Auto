@@ -21,7 +21,7 @@
         android:background="@drawable/bg_media_panel">
 
         <!-- Swiping down closes the queue. -->
-        <de.marcely.testauto.SwipeDismissLayout
+        <de.marcely.testauto.ui.SwipeDismissLayout
             android:id="@+id/browse_swipe"
             android:layout_width="match_parent"
             android:layout_height="match_parent">
@@ -59,7 +59,7 @@
                     android:background="@drawable/bg_round_button"
                     android:contentDescription="@string/switch_source">
 
-                    <de.marcely.testauto.SquareImageView
+                    <de.marcely.testauto.ui.SquareImageView
                         xmlns:app="http://schemas.android.com/apk/res-auto"
                         android:id="@+id/app_icon"
                         android:layout_width="@dimen/app_header_icon"
@@ -258,7 +258,7 @@
                         android:contentDescription="@string/now_playing"
                         android:visibility="gone">
 
-                        <de.marcely.testauto.EqualizerView
+                        <de.marcely.testauto.media.EqualizerView
                             android:id="@+id/now_playing_eq"
                             android:layout_width="20dp"
                             android:layout_height="14dp"
@@ -286,7 +286,7 @@
                         android:columnCount="7" />
                 </FrameLayout>
 
-                <de.marcely.testauto.LoadingRows
+                <de.marcely.testauto.ui.LoadingRows
                     android:id="@+id/loading"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent" />
@@ -351,7 +351,7 @@
             </LinearLayout>
         </LinearLayout>
 
-        </de.marcely.testauto.SwipeDismissLayout>
+        </de.marcely.testauto.ui.SwipeDismissLayout>
 
         <include layout="@layout/view_startup" />
 
@@ -378,7 +378,7 @@
                 android:layout_height="80dp"
                 android:background="@drawable/bg_round_button">
 
-                <de.marcely.testauto.SquareImageView
+                <de.marcely.testauto.ui.SquareImageView
                     xmlns:app="http://schemas.android.com/apk/res-auto"
                     android:id="@+id/error_icon"
                     android:layout_width="64dp"

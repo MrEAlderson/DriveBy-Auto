@@ -2,10 +2,11 @@ package de.marcely.testauto.voice
 
 import android.content.Context
 import android.util.Log
-import de.marcely.testauto.CarRail
-import de.marcely.testauto.MediaApp
-import de.marcely.testauto.Navigation
-import de.marcely.testauto.SwitcherLists
+import de.marcely.testauto.ui.CarRail
+import de.marcely.testauto.apps.MediaApp
+import de.marcely.testauto.session.Navigation
+import de.marcely.testauto.apps.Shortcuts
+import de.marcely.testauto.apps.SwitcherLists
 import de.marcely.testauto.projection.CarProjection
 
 /**
@@ -79,6 +80,44 @@ object VoiceRedirect {
         return run(ctx, command, window, target)
     }
 
+    /**
+     * Opens a car screen of ours for [command] where none is on show to take it: the named app's,
+     * else for a destination the standard navigation app's (or Maps'). Main thread.
+     */
+    fun open(ctx: Context, command: VoiceCommand, apps: List<MediaApp>): Boolean {
+        val named = command.packageName
+        val target = when (command) {
+            is VoiceCommand.Navigate -> {
+                val maps = Navigation.among(apps).filter { fits(command, it) }
+                named?.let { pkg -> maps.filter { means(ctx, pkg, it) }.maxByOrNull { it.packageName == pkg } }
+                    ?: Navigation.standard(ctx, maps)
+                    ?: maps.firstOrNull { means(ctx, MediaApp.MAPS_PACKAGE, it) }
+                    ?: maps.singleOrNull()
+            }
+            is VoiceCommand.Play -> named?.let { pkg -> apps.firstOrNull { it.packageName == pkg && isMedia(it) } }
+        } ?: return false
+        val player = if (command is VoiceCommand.Play) {
+            MediaApp.classicMedia(ctx, target.packageName) ?: return false
+        } else null
+        Log.i(TAG, "${command.javaClass.simpleName} opens ${target.packageName}'s car screen")
+        CarScreens.dropWaiting()
+        if (command is VoiceCommand.Navigate) Navigation.send(target.packageName, command.destination)
+        else VoicePlayer.play(ctx, player!!, command as VoiceCommand.Play)
+        try {
+            ctx.startActivity(Shortcuts.launchIntent(ctx, target).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            Log.w(TAG, "can't open ${target.packageName}'s car screen", e)
+            return false
+        }
+        // A destination is taken by the screen as it starts; playback is shown once it is there.
+        if (command is VoiceCommand.Play) CarScreens.whenShown { shown ->
+            if (shown.screen.shownApp?.packageName != target.packageName) return@whenShown false
+            shown.screen.showVoicePlayback()
+            true
+        }
+        return true
+    }
+
     /** Has [target] do [command], in the window of [window], which shows it or is changed to it. */
     private fun run(ctx: Context, command: VoiceCommand, window: CarScreens.Entry, target: MediaApp): Outcome {
         val before = window.screen.shownApp!!
@@ -96,13 +135,13 @@ object VoiceRedirect {
             VoicePlayer.play(ctx, player!!, command as VoiceCommand.Play)
         }
         if (switching) {
-            val entry = de.marcely.testauto.CarSession.entryOf(window.activity.intent)
+            val entry = de.marcely.testauto.session.CarSession.entryOf(window.activity.intent)
             // Said at once: a window that is loaded again meanwhile opens the new app by itself.
-            entry?.let { de.marcely.testauto.CarSession.choose(ctx, it, target) }
+            entry?.let { de.marcely.testauto.session.CarSession.choose(ctx, it, target) }
             CarScreens.whenShown { shown ->
                 val app = shown.screen.shownApp
                 val same = shown.activity === window.activity ||
-                    entry != null && de.marcely.testauto.CarSession.entryOf(shown.activity.intent) == entry
+                    entry != null && de.marcely.testauto.session.CarSession.entryOf(shown.activity.intent) == entry
                 when {
                     !same -> false
                     app?.packageName == target.packageName -> true

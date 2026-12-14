@@ -111,6 +111,18 @@
         <item name="carToastEdge">#FF858C97</item>
     </style>
 
+    <!-- The assistant screen: transparent, over whatever is open. -->
+    <style name="Theme.TestAuto.Assistant" parent="Theme.MaterialComponents.NoActionBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowDisablePreview">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
     <!-- OLED option: the app area is pure black too. -->
     <style name="Theme.TestAuto.Car.Oled">
         <item name="carPanelColor">@color/car_bg</item>

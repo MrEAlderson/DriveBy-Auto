@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Makes the app selectable as the phone's digital assistant (see assistant/CarAssistService). -->
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:recognitionService="de.marcely.testauto.assistant.CarRecognitionService"
+    android:sessionService="de.marcely.testauto.assistant.CarAssistSessionService"
+    android:settingsActivity="de.marcely.testauto.MainActivity"
+    android:supportsAssist="true"
+    android:supportsLaunchVoiceAssistFromKeyguard="true" />

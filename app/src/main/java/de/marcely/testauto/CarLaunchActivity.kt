@@ -7,6 +7,12 @@ import android.os.Bundle
 import android.util.Log
 import android.view.Display
 import android.widget.Toast
+import de.marcely.testauto.apps.CarAppPackages
+import de.marcely.testauto.apps.MediaApp
+import de.marcely.testauto.apps.Shortcuts
+import de.marcely.testauto.apps.UniversalApp
+import de.marcely.testauto.session.CarSession
+import de.marcely.testauto.ui.CarRail
 
 /**
  * Entry point for the separately installed car apps ([CarAppPackages]) and the universal app

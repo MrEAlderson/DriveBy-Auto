@@ -12,7 +12,7 @@
     android:orientation="vertical"
     android:visibility="gone">
 
-    <de.marcely.testauto.SquareImageView
+    <de.marcely.testauto.ui.SquareImageView
         android:id="@+id/startup_icon"
         android:layout_width="88dp"
         android:layout_height="88dp"

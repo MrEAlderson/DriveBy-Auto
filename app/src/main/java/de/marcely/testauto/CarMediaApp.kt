@@ -15,6 +15,15 @@ import de.marcely.testauto.carapp.CarModel
 import de.marcely.testauto.carapp.map.OsmTiles
 import de.marcely.testauto.messaging.MessagingActivity
 import de.marcely.testauto.projection.CarProjectionActivity
+import de.marcely.testauto.apps.MediaApp
+import de.marcely.testauto.apps.Shortcuts
+import de.marcely.testauto.session.CarSession
+import de.marcely.testauto.session.CarSwitch
+import de.marcely.testauto.setup.SpoofModule
+import de.marcely.testauto.setup.SystemCheck
+import de.marcely.testauto.ui.ArtLoader
+import de.marcely.testauto.ui.CarRail
+import de.marcely.testauto.util.CrashLog
 
 /**
  * Once per app start (from the launcher or any shortcut): checks that the AA Spoof module matches
@@ -31,12 +40,15 @@ class CarMediaApp : Application() {
         registerActivityLifecycleCallbacks(CarSwitch)
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityResumed(activity: Activity) {
+                // Over another app, the assistant is no place for the app to look after itself.
+                if (activity is de.marcely.testauto.assistant.AssistantActivity) return
                 unregisterActivityLifecycleCallbacks(this)
                 checkModule(activity)
                 // It goes through every installed app, as the screen coming up does for its
                 // sidebar: not both at once.
                 Handler(Looper.getMainLooper()).postDelayed({ syncShortcuts() }, SHORTCUT_SYNC_DELAY_MS)
                 Assistants.prepare(this@CarMediaApp, report = false)
+                Thread { de.marcely.testauto.assistant.AssistantRegistration.ensure(this@CarMediaApp) }.start()
             }
             override fun onActivityCreated(activity: Activity, state: Bundle?) {}
             override fun onActivityStarted(activity: Activity) {}

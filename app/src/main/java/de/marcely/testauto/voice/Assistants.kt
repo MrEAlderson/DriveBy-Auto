@@ -6,9 +6,9 @@ import android.content.pm.PackageManager
 import android.os.Process
 import android.util.Log
 import android.widget.Toast
-import de.marcely.testauto.CarRail
+import de.marcely.testauto.ui.CarRail
 import de.marcely.testauto.R
-import de.marcely.testauto.SpoofModule
+import de.marcely.testauto.setup.SpoofModule
 import de.marcely.testauto.carapp.ModuleScope
 
 /**

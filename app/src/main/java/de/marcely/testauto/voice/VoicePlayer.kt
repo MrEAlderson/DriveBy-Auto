@@ -9,8 +9,8 @@ import android.support.v4.media.session.MediaControllerCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import android.util.Log
 import android.widget.Toast
-import de.marcely.testauto.MediaApp
-import de.marcely.testauto.MediaConnection
+import de.marcely.testauto.apps.MediaApp
+import de.marcely.testauto.media.MediaConnection
 import de.marcely.testauto.R
 
 /**

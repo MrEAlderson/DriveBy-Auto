@@ -60,6 +60,14 @@
         </intent>
     </queries>
 
+    <!-- What another app needs to follow Maps' guidance (projection/NavigationService): it says where
+         the user is going. -->
+    <permission
+        android:name="de.marcely.testauto.permission.NAVIGATION"
+        android:description="@string/navigation_permission_description"
+        android:label="@string/navigation_permission_label"
+        android:protectionLevel="dangerous" />
+
     <application
         android:name=".CarMediaApp"
         android:allowBackup="true"
@@ -83,14 +91,14 @@
         </activity>
 
         <activity
-            android:name=".QuickButtonsActivity"
+            android:name=".media.quickbuttons.QuickButtonsActivity"
             android:exported="false"
             android:label="@string/quick_title"
             android:parentActivityName=".MainActivity"
             android:theme="@style/Theme.TestAuto.Main" />
 
         <activity
-            android:name=".SwitcherListsActivity"
+            android:name=".apps.SwitcherListsActivity"
             android:exported="false"
             android:label="@string/switcher_lists_title"
             android:parentActivityName=".MainActivity"
@@ -114,7 +122,7 @@
 
         <!-- In a car screen's place while root or the Vector setup is missing (see SystemCheck). -->
         <activity
-            android:name=".SetupGateActivity"
+            android:name=".setup.SetupGateActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|touchscreen|colorMode|uiMode|density"
             android:exported="false"
             android:theme="@style/Theme.TestAuto.Car" />
@@ -185,8 +193,62 @@
             android:exported="true"
             tools:ignore="ExportedContentProvider" />
 
+        <!--
+            Makes the app selectable (and by default chosen, see AssistantRegistration) as the
+            phone's digital assistant; what it shows is AssistantActivity.
+        -->
+        <service
+            android:name=".assistant.CarAssistService"
+            android:exported="true"
+            android:label="@string/assistant_label"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <meta-data
+                android:name="android.voice_interaction"
+                android:resource="@xml/assistant_interaction" />
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".assistant.CarAssistSessionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION" />
+        <service
+            android:name=".assistant.CarRecognitionService"
+            android:exported="true"
+            android:label="@string/assistant_label"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
+
+        <!-- The car's side of the Google assistant (see CarAssistantCallbacksService, :aahook). -->
+        <service
+            android:name=".assistant.CarAssistantCallbacksService"
+            android:exported="true"
+            tools:ignore="ExportedService" />
+
+        <!-- Where the Google assistant listens to the microphone (see AssistantMicProvider). -->
+        <provider
+            android:name=".assistant.AssistantMicProvider"
+            android:authorities="de.marcely.testauto.assistant.mic"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
+
+        <!-- The Android Auto style assistant screen: scrim and voice plate over whatever is open. -->
+        <activity
+            android:name=".assistant.AssistantActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|touchscreen|colorMode|uiMode|density"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:taskAffinity=""
+            android:theme="@style/Theme.TestAuto.Assistant" />
+
         <receiver
-            android:name=".ApkInstaller$ResultReceiver"
+            android:name=".install.ApkInstaller$ResultReceiver"
             android:exported="false" />
 
         <service
@@ -196,6 +258,15 @@
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".projection.NavigationService"
+            android:exported="true"
+            android:permission="de.marcely.testauto.permission.NAVIGATION">
+            <intent-filter>
+                <action android:name="de.marcely.testauto.action.NAVIGATION" />
             </intent-filter>
         </service>
     </application>

@@ -379,6 +379,37 @@
 
             <TextView
                 style="@style/Ui.Section"
+                android:text="@string/settings_section_assistant" />
+
+            <com.google.android.material.card.MaterialCardView style="@style/Ui.Card">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:divider="@drawable/ui_divider"
+                    android:orientation="vertical"
+                    android:showDividers="middle">
+
+                    <include
+                        android:id="@+id/set_register_assistant"
+                        layout="@layout/item_setting" />
+
+                    <include
+                        android:id="@+id/set_google_app"
+                        layout="@layout/item_setting_dropdown" />
+
+                    <include
+                        android:id="@+id/set_hotword"
+                        layout="@layout/item_setting" />
+
+                    <include
+                        android:id="@+id/set_head_unit"
+                        layout="@layout/item_setting" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <TextView
+                style="@style/Ui.Section"
                 android:text="@string/settings_section_switcher" />
 
             <com.google.android.material.card.MaterialCardView style="@style/Ui.Card">

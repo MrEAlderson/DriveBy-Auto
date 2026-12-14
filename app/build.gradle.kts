@@ -1,4 +1,4 @@
-﻿import java.io.ByteArrayOutputStream
+import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 
 plugins {
@@ -191,7 +191,10 @@ android {
     // would add some 30 MB. On an x86 emulator voice input listens in one language (see LanguageId).
     packaging {
         jniLibs {
-            excludes += setOf("lib/x86/**", "lib/x86_64/**")
+            // -Ptestauto.x86=true keeps them, to run on an x86 emulator.
+            if (providers.gradleProperty("testauto.x86").orNull != "true") {
+                excludes += setOf("lib/x86/**", "lib/x86_64/**")
+            }
         }
     }
 }
@@ -208,6 +211,8 @@ dependencies {
     implementation(libs.zxing.core)
     implementation(libs.androidx.palette)
     implementation(libs.onnxruntime.android)
+    implementation(libs.grpc.binder)
+    implementation(libs.grpc.stub)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.test.runner)

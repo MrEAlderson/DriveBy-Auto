@@ -69,7 +69,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content">
 
-                        <de.marcely.testauto.QuickButtonsDemoView
+                        <de.marcely.testauto.media.quickbuttons.QuickButtonsDemoView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_gravity="center_horizontal"

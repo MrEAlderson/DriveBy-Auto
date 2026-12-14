@@ -9,7 +9,7 @@ import android.content.res.Configuration
 import android.graphics.Rect
 import android.os.Parcel
 import android.view.Surface
-import de.marcely.testauto.MediaApp
+import de.marcely.testauto.apps.MediaApp
 
 /**
  * Constants and parcel builders for the private `com.google.android.gms.car.ICarProjection`

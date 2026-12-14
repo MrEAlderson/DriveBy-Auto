@@ -98,7 +98,7 @@
                     android:background="@drawable/bg_round_button"
                     android:contentDescription="@string/apps">
 
-                    <de.marcely.testauto.SquareImageView
+                    <de.marcely.testauto.ui.SquareImageView
                         android:id="@+id/app_icon"
                         android:layout_width="@dimen/app_header_icon"
                         android:layout_height="@dimen/app_header_icon"

@@ -18,6 +18,8 @@ zxing = "3.5.4"
 palette = "1.1.0"
 # Runs Whisper on the phone, to tell the spoken language (VoiceInput's LanguageId).
 onnxruntime = "1.32.0"
+# gRPC over binder: how the Google app talks to a car host (assistant/).
+grpc = "1.74.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -35,6 +37,8 @@ zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" 
 androidx-palette = { group = "androidx.palette", name = "palette", version.ref = "palette" }
 material = { group = "com.google.android.material", name = "material", version.ref = "material" }
 onnxruntime-android = { group = "com.microsoft.onnxruntime", name = "onnxruntime-android", version.ref = "onnxruntime" }
+grpc-binder = { group = "io.grpc", name = "grpc-binder", version.ref = "grpc" }
+grpc-stub = { group = "io.grpc", name = "grpc-stub", version.ref = "grpc" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

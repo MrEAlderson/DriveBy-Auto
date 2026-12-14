@@ -13,8 +13,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.util.Log
-import de.marcely.testauto.CarRail
-import de.marcely.testauto.MediaApp
+import de.marcely.testauto.ui.CarRail
+import de.marcely.testauto.apps.MediaApp
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference

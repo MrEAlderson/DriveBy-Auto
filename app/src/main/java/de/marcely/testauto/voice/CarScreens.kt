@@ -4,7 +4,7 @@ import android.app.Activity
 import android.app.Application
 import android.os.Bundle
 import android.os.SystemClock
-import de.marcely.testauto.MediaApp
+import de.marcely.testauto.apps.MediaApp
 
 /** A car screen a voice command can be meant for. */
 interface CarScreen {
@@ -20,7 +20,7 @@ interface CarScreen {
     /** Shows [app] in this screen's window instead, as the app switcher does. */
     fun switchTo(app: MediaApp)
 
-    /** Takes the destination waiting for its app ([de.marcely.testauto.Navigation]). */
+    /** Takes the destination waiting for its app ([de.marcely.testauto.session.Navigation]). */
     fun takeVoiceDestination() {}
 
     /** Something was asked for by voice: its playback view comes up once that plays. */
