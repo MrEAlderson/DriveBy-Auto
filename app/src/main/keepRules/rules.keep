@@ -15,5 +15,5 @@
 # package-private parents stay behind: IllegalAccessError at app start. Shrinking alone is fine.
 -dontobfuscate
 
-# Started by name through app_process (vdisplay/RootBridge).
+# Started by name through app_process (virtualdisplay/RootBridge).
 -keep class de.marcely.testauto.virtualdisplay.RootHelper { *; }

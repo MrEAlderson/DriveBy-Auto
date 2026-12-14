@@ -121,18 +121,18 @@ object UniversalApp {
         val supported = sm.isRequestPinShortcutSupported
         ArtLoader.background {
             val info = shortcut(ctx)
-            refreshShortcut(ctx)
+            refreshShortcut(ctx, info)
             if (supported) sm.requestPinShortcut(info, null)
         }
         return supported
     }
 
-    /** Gives the pinned shortcut the current icon. Blocking. */
-    fun refreshShortcut(ctx: Context) {
+    /** Gives the pinned shortcut the current icon ([info], if it is built already). Blocking. */
+    fun refreshShortcut(ctx: Context, info: ShortcutInfo? = null) {
         val sm = manager(ctx)
         if (sm.pinnedShortcuts.none { it.id == SHORTCUT_ID }) return
         sm.enableShortcuts(listOf(SHORTCUT_ID))
-        sm.updateShortcuts(listOf(shortcut(ctx)))
+        sm.updateShortcuts(listOf(info ?: shortcut(ctx)))
     }
 
     // ---------------------------------------------------------------- installed app

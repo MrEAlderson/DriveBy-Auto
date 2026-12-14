@@ -620,7 +620,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         }
     }
 
-    /** Shown inside another car screen (see vdisplay.EmbeddedScreen). */
+    /** Shown inside another car screen (see virtualdisplay.EmbeddedScreen). */
     private val embedded: Boolean by lazy { intent?.getBooleanExtra(EXTRA_EMBEDDED, false) == true }
 
     /** Embedded, there is nothing behind to go back to: closing hands the place back. */

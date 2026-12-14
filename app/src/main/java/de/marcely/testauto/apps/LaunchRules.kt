@@ -4,7 +4,7 @@ import de.marcely.testauto.session.Navigation
 
 /**
  * What other apps may have started for them. We can start more than they can, as an app on screen
- * and above all as root ([vdisplay.RootHelper]): that must never be at their disposal.
+ * and above all as root ([de.marcely.testauto.virtualdisplay.RootHelper]): that must never be at their disposal.
  */
 object LaunchRules {
     enum class CarAppStart {

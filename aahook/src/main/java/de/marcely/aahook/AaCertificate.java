@@ -43,7 +43,19 @@ public final class AaCertificate {
         "4tPygEzD2d8hFlh/yfhWkMizOeIXcayVAQdNn5zpBkuay1skGOjQQ5kTbDcDzigO2R2rqn6HCd9l5Z0W" +
         "IQ==");
 
+    /** Its SHA-256, made once: car apps check the host on every connection. */
+    private static volatile byte[] aaCertSha256;
+
     private AaCertificate() {}
+
+    private static byte[] aaCertSha256() throws java.security.NoSuchAlgorithmException {
+        byte[] hash = aaCertSha256;
+        if (hash == null) {
+            hash = java.security.MessageDigest.getInstance("SHA-256").digest(AA_CERT);
+            aaCertSha256 = hash;
+        }
+        return hash;
+    }
 
     /**
      * Whether [cert] (as PackageManager.hasSigningCertificate takes it: raw X.509 for type 0, its
@@ -52,10 +64,7 @@ public final class AaCertificate {
     static boolean matches(byte[] cert, int type) {
         if (cert == null) return false;
         try {
-            if (type == 1) {
-                return java.util.Arrays.equals(cert,
-                        java.security.MessageDigest.getInstance("SHA-256").digest(AA_CERT));
-            }
+            if (type == 1) return java.util.Arrays.equals(cert, aaCertSha256());
             return java.util.Arrays.equals(cert, AA_CERT);
         } catch (Throwable t) {
             return false;

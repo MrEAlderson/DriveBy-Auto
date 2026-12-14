@@ -2,7 +2,6 @@ package de.marcely.aahook.gearhead;
 
 import android.app.AndroidAppHelper;
 import android.app.Application;
-import android.app.BroadcastOptions;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -15,6 +14,9 @@ import android.os.Parcel;
 import android.util.Log;
 import java.util.HashMap;
 import java.util.Map;
+import de.marcely.aahook.AndroidAutoSpoof;
+import de.marcely.aahook.assistant.AssistantBridge;
+import de.marcely.aahook.hosted.HostedApp;
 
 /**
  * The assistant of the Google app asks the car to start its voice plate, a car screen of its own.
@@ -28,8 +30,6 @@ public final class AssistantPlate {
     private static final String EXTRA_TOKEN = "token";
     private static final android.net.Uri OUR_SESSION = android.net.Uri.parse("content://de.marcely.testauto.assistant.mic");
     private static final String ACTION_CAR_INTENT = "de.marcely.testauto.assistant.CAR_INTENT";
-    private static final String OUR_APP = "de.marcely.testauto";
-    private static final String GOOGLE_APP = "com.google.android.googlequicksearchbox";
 
     /** As in our app's LentCarApps. */
     private static final String ACTION_LENT = "de.marcely.testauto.assistant.CAR_APP";
@@ -90,7 +90,7 @@ public final class AssistantPlate {
     }
 
     private static void tell(Application app, Intent told) {
-        told.setPackage(OUR_APP);
+        told.setPackage(AndroidAutoSpoof.OUR_APP);
         // Our app listens only to what carries the token it gives the Google app alone.
         try {
             android.os.Bundle answer = app.getContentResolver().call(OUR_SESSION, "token", null, null);
@@ -98,11 +98,7 @@ public final class AssistantPlate {
         } catch (Throwable t) {
             Log.w("AAHook-UI", "no token from our app", t);
         }
-        if (Build.VERSION.SDK_INT >= 34) {
-            app.sendBroadcast(told, null, BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle());
-        } else {
-            app.sendBroadcast(told);
-        }
+        HostedApp.send(app, told);
     }
 
     /**
@@ -113,7 +109,7 @@ public final class AssistantPlate {
         ComponentName component = start.getComponent();
         boolean plate = component != null && component.getClassName().endsWith("VoicePlateCarService");
         String current = AndroidAppHelper.currentPackageName();
-        if (!plate && !(GOOGLE_APP.equals(current) || current != null && current.startsWith(GOOGLE_APP + "."))) return false;
+        if (!plate && !AssistantBridge.isGoogleApp(current)) return false;
         Application app = AndroidAppHelper.currentApplication();
         if (app == null) return false;
         try {
