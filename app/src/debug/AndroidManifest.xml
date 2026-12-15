@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only: a test conversation for trying the assistant's read-out and replies. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <application>
+        <receiver
+            android:name="de.marcely.testauto.debug.TestConversation"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="de.marcely.testauto.debug.POST_TEST_CONVERSATION" />
+                <action android:name="de.marcely.testauto.debug.TEST_REPLY" />
+                <action android:name="de.marcely.testauto.debug.TEST_READ" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

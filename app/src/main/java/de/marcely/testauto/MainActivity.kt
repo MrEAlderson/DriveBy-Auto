@@ -1,10 +1,13 @@
 package de.marcely.testauto
 
+import de.marcely.testauto.assistant.actions.NotifSyncBridge
+import de.marcely.testauto.assistant.actions.PhoneActions
 import de.marcely.testauto.voice.Assistants
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -154,9 +157,6 @@ class MainActivity : AppCompatActivity() {
         setting(R.id.set_rail, R.drawable.ic_car, R.string.setting_rail_title, R.string.setting_rail_body,
             s.showRail(this)) { s.setShowRail(this, it) }
 
-        setting(R.id.set_popups, R.drawable.ic_reply, R.string.setting_popups_title, R.string.setting_popups_body,
-            s.messagePopups(this)) { s.setMessagePopups(this, it) }
-
         setting(R.id.set_car_icon, R.drawable.ic_car, R.string.setting_car_icon_title, R.string.setting_car_icon_body,
             s.carIconBadge(this)) {
             s.setCarIconBadge(this, it)
@@ -230,6 +230,15 @@ class MainActivity : AppCompatActivity() {
             R.string.setting_hotword_body, s.hotwordCarStyle(this)) { s.setHotwordCarStyle(this, it) }
         setting(R.id.set_head_unit, R.drawable.ic_car, R.string.setting_head_unit_title,
             R.string.setting_head_unit_body, s.headUnitSupportChosen(this)) { s.setHeadUnitSupport(this, it) }
+        setting(R.id.set_phone_actions, R.drawable.ic_alarm, R.string.setting_phone_actions_title,
+            R.string.setting_phone_actions_body, s.phoneActions(this)) {
+            s.setPhoneActions(this, it)
+            showAssistantOptions()
+        }
+        setupPhoneActionsTargetRow()
+        setting(R.id.set_phone_actions_notice, R.drawable.ic_smartphone, R.string.setting_phone_actions_notice_title,
+            R.string.setting_phone_actions_notice_body, s.phoneActionsNotice(this)) { s.setPhoneActionsNotice(this, it) }
+        setupPhoneActionsLinkRow()
         showAssistantOptions()
         setupSearchModeSetting()
         setupVoiceLanguagesSetting()
@@ -433,6 +442,8 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.set_google_app).isVisible = on
         val unitRow = findViewById<View>(R.id.set_head_unit)
         unitRow.isVisible = on
+        findViewById<View>(R.id.set_phone_actions).isVisible = on
+        showPhoneActionsTarget()
         val app = applicationContext
         Thread {
             val found = de.marcely.testauto.assistant.GoogleApps.installed(app)
@@ -454,6 +465,78 @@ class MainActivity : AppCompatActivity() {
                 unitRow.findViewById<TextView>(R.id.setting_body).text = getString(R.string.setting_head_unit_body) + "\n" +
                     if (unit != null) getString(R.string.setting_head_unit_found, unit.name)
                     else getString(R.string.setting_head_unit_none)
+            }
+        }.start()
+    }
+
+    // ── Alarms, timers & messages ──────────────────────────────────────────
+
+    private fun setupPhoneActionsTargetRow() {
+        val row = findViewById<View>(R.id.set_phone_actions_target)
+        bindRow(row, R.drawable.ic_smartphone, R.string.setting_phone_actions_target_title, R.string.setting_phone_actions_target_body)
+        row.setOnClickListener { choosePhoneActionsTarget() }
+    }
+
+    private fun setupPhoneActionsLinkRow() {
+        val row = findViewById<View>(R.id.set_phone_actions_link)
+        bindRow(row, R.drawable.ic_open_in_new, R.string.setting_phone_actions_link_title, R.string.setting_phone_actions_link_body)
+        row.findViewById<TextView>(R.id.setting_value).setText(R.string.setting_phone_actions_link_value)
+        row.setOnClickListener {
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(NOTIF_SYNC_URL))) }
+        }
+    }
+
+    private fun choosePhoneActionsTarget() {
+        val targets = PhoneActions.Target.entries
+        val names = targets.map { getString(targetLabel(it)) }.toTypedArray()
+        val current = targets.indexOf(CarRail.Settings.phoneActionsTarget(this))
+        AlertDialog.Builder(this)
+            .setTitle(R.string.setting_phone_actions_target_title)
+            .setSingleChoiceItems(names, current) { dialog, i ->
+                CarRail.Settings.setPhoneActionsTarget(this, targets[i])
+                showPhoneActionsTarget()
+                // Messages through the phone: the Google app may now send them (the module catches them).
+                val app = applicationContext
+                Thread { de.marcely.testauto.assistant.GoogleApps.prepare(app, de.marcely.testauto.assistant.GoogleApps.chosen(app)) }.start()
+                dialog.dismiss()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun targetLabel(target: PhoneActions.Target) =
+        if (target == PhoneActions.Target.PHONE) R.string.phone_actions_phone else R.string.phone_actions_this_device
+
+    /** The choice, and for the phone whether InsaneNotifSync is ready to pass them on. */
+    private fun showPhoneActionsTarget() {
+        val row = findViewById<View>(R.id.set_phone_actions_target)
+        row.isVisible = CarRail.Settings.registerAssistant(this) && CarRail.Settings.phoneActions(this)
+        val target = CarRail.Settings.phoneActionsTarget(this)
+        findViewById<View>(R.id.set_phone_actions_link).isVisible = row.isVisible && target == PhoneActions.Target.PHONE
+        findViewById<View>(R.id.set_phone_actions_notice).isVisible = row.isVisible && target == PhoneActions.Target.PHONE
+        if (!row.isVisible) return
+        row.findViewById<TextView>(R.id.setting_value).setText(targetLabel(target))
+        val body = row.findViewById<TextView>(R.id.setting_body)
+        val intro = getString(R.string.setting_phone_actions_target_body)
+        if (target == PhoneActions.Target.THIS_DEVICE) {
+            body.text = intro + "\n" + getString(R.string.phone_actions_this_device_hint)
+            return
+        }
+        body.text = intro + "\n" + getString(R.string.phone_actions_phone_hint) + "\n" + getString(R.string.phone_actions_status_checking)
+        val app = applicationContext
+        Thread {
+            val installed = NotifSyncBridge.installed(app)
+            val status = if (installed) NotifSyncBridge.status(app) else null
+            runOnUiThread {
+                if (isFinishing || isDestroyed || CarRail.Settings.phoneActionsTarget(this) != PhoneActions.Target.PHONE) return@runOnUiThread
+                val line = when {
+                    !installed -> getString(R.string.phone_actions_status_missing)
+                    status == null -> getString(R.string.phone_actions_status_unknown)
+                    !status.enabled -> getString(R.string.phone_actions_status_off)
+                    status.connectedTo == null -> getString(R.string.phone_actions_status_disconnected)
+                    else -> getString(R.string.phone_actions_status_connected, status.connectedTo)
+                }
+                body.text = intro + "\n" + getString(R.string.phone_actions_phone_hint) + "\n" + line
             }
         }.start()
     }
@@ -934,6 +1017,8 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         refreshAaMode()
         refreshNavigationAppRow()
+        // On the way back from InsaneNotifSync's settings.
+        showPhoneActionsTarget()
         // On the way back from the switcher lists.
         showSwitcherOptions()
         checkSetup()
@@ -1062,6 +1147,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private companion object {
+        const val NOTIF_SYNC_URL = "https://github.com/MrEAlderson/Insane-NotifSync"
         /** How a setting that can't be used here looks. */
         const val DISABLED_ALPHA = 0.45f
         const val STATE_PAGE = "page"

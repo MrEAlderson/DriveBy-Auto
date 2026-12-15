@@ -28,7 +28,7 @@ import java.util.Date
 /**
  * Android Auto's messaging experience for any source (templated ConversationItems or apps'
  * MessagingStyle notifications): the conversation view, reading messages aloud, replying by voice
- * (keyboard when there is no recognizer), marking as read, and incoming-message heads-up cards.
+ * (keyboard when there is no recognizer) and marking as read.
  *
  * Create it in onCreate (it registers an activity result).
  */
@@ -60,7 +60,6 @@ class CarConversations(
     private var destroyed = false
     private var pendingReply: Conversation? = null
     private var panel: View? = null
-    private var headsUp: View? = null
 
     private val voiceReply = activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val conv = pendingReply ?: return@registerForActivityResult
@@ -73,26 +72,8 @@ class CarConversations(
 
     val isOpen: Boolean get() = panel != null
 
-    private var excluded: String? = null
-    private val incomingListener = MessageCenter.Listener { incoming ->
-        if (incoming != null && incoming.packageName != excluded && panel == null) showHeadsUp(incoming.toCar(activity))
-    }
-
-    /** Shows Android Auto's heads-up for new messages from other apps while this screen is visible. */
-    fun startWatching(exclude: String?) {
-        excluded = exclude
-        if (!de.marcely.testauto.ui.CarRail.Settings.messagePopups(activity)) return
-        MessageCenter.addListener(incomingListener)
-    }
-
-    fun stopWatching() {
-        MessageCenter.removeListener(incomingListener)
-        dismissHeadsUp(animate = false)
-    }
-
-    /** Back handling: closes the heads-up or conversation; true if something was closed. */
+    /** Back handling: closes the conversation; true if something was closed. */
     fun handleBack(): Boolean {
-        headsUp?.let { dismissHeadsUp(); return true }
         if (panel != null) { close(); return true }
         return false
     }
@@ -104,15 +85,10 @@ class CarConversations(
 
     fun stopSpeech() = speaker.stop()
 
-    /** A card [dp] wide, narrower where the screen is. */
-    private fun cardWidth(dp: Int) =
-        if (overlay.width > 0) minOf(px(dp), overlay.width - px(24)) else px(dp)
-
     // ---------------------------------------------------------------- conversation view
 
     fun open(c: Conversation) {
         close(animate = false)
-        dismissHeadsUp()
         val view = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(activity.getColor(R.color.car_bg))
@@ -190,52 +166,6 @@ class CarConversations(
         panel = null
         if (!animate) { overlay.removeView(v); return }
         v.animate().alpha(0f).translationY(32 * d).setDuration(180).withEndAction { overlay.removeView(v) }.start()
-    }
-
-    // ---------------------------------------------------------------- heads-up
-
-    /** Incoming message card at the top, like Android Auto's message notification. */
-    fun showHeadsUp(c: Conversation) {
-        dismissHeadsUp(animate = false)
-        val last = c.messages.lastOrNull() ?: return
-        val card = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            background = activity.getDrawable(R.drawable.bg_card_panel)
-            setPadding(px(20), px(14), px(20), px(14))
-            elevation = 12 * d
-            isClickable = true
-            setOnClickListener { open(c) }
-        }
-        val top = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        top.addView(avatar(c), LinearLayout.LayoutParams(px(44), px(44)))
-        val texts = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        texts.addView(TextView(activity).apply {
-            val sender = last.sender?.toString()
-            text = if (!sender.isNullOrBlank() && sender != c.title.toString()) "$sender · ${c.title}" else c.title
-            textSize = 18f; setTextColor(WHITE); maxLines = 1
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        })
-        texts.addView(TextView(activity).apply { text = last.text; textSize = 16f; setTextColor(activity.getColor(R.color.car_text2)); maxLines = 2 })
-        top.addView(texts, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = px(16) })
-        card.addView(top)
-        val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, px(12), 0, 0) }
-        row.addView(pill(activity.getString(R.string.msg_read_aloud), true, R.drawable.ic_volume) { dismissHeadsUp(); readAloud(c) })
-        if (c.canReply) row.addView(pill(activity.getString(R.string.msg_reply), false, R.drawable.ic_reply) { dismissHeadsUp(); reply(c) },
-            LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(12) })
-        card.addView(row)
-
-        overlay.addView(card, FrameLayout.LayoutParams(cardWidth(560), -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = px(12) })
-        card.translationY = -160 * d
-        card.animate().translationY(0f).setDuration(320).setInterpolator(emphasized).start()
-        card.postDelayed({ if (headsUp === card) dismissHeadsUp() }, HEADS_UP_MS)
-        headsUp = card
-    }
-
-    fun dismissHeadsUp(animate: Boolean = true) {
-        val v = headsUp ?: return
-        headsUp = null
-        if (!animate) { overlay.removeView(v); return }
-        v.animate().translationY(-v.height - 32 * d).alpha(0f).setDuration(200).withEndAction { overlay.removeView(v) }.start()
     }
 
     // ---------------------------------------------------------------- speech
@@ -337,6 +267,5 @@ class CarConversations(
 
     companion object {
         private const val WHITE = 0xFFFFFFFF.toInt()
-        private const val HEADS_UP_MS = 8000L
     }
 }

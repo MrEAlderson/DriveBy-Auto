@@ -37,4 +37,12 @@ class VoiceCommandTest {
         )
         assertNull(VoiceCommand.of("android.intent.action.MAIN", null, "com.spotify.music") { null })
     }
+
+    @Test fun navigationActionIsAControlNotADestination() {
+        val link = "geo.action:?act=exit_navigation"
+        assertEquals(
+            VoiceCommand.Control(link, "com.google.android.apps.maps"),
+            VoiceCommand.of("android.intent.action.VIEW", link, "com.google.android.apps.maps") { null },
+        )
+    }
 }

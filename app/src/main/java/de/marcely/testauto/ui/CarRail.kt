@@ -465,10 +465,6 @@ class CarRail(
         fun showRail(ctx: Context) = prefs(ctx).getBoolean(KEY_RAIL, false)
         fun setShowRail(ctx: Context, show: Boolean) = prefs(ctx).edit().putBoolean(KEY_RAIL, show).apply()
 
-        private const val KEY_POPUPS = "message_popups"
-        /** Incoming-message pop-ups over car screens. Off unless the user turns them on. */
-        fun messagePopups(ctx: Context) = prefs(ctx).getBoolean(KEY_POPUPS, false)
-        fun setMessagePopups(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_POPUPS, on).apply()
 
         const val KEY_SWITCHER = "app_switcher"
         /**
@@ -624,6 +620,30 @@ class CarRail(
         fun headUnitSupport(ctx: Context) = registerAssistant(ctx) && prefs(ctx).getBoolean(KEY_HEAD_UNIT, true)
         fun headUnitSupportChosen(ctx: Context) = prefs(ctx).getBoolean(KEY_HEAD_UNIT, true)
         fun setHeadUnitSupport(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_HEAD_UNIT, on).apply()
+
+        private const val KEY_PHONE_ACTIONS = "assistant_phone_actions"
+        /** The assistant may set alarms and timers and send text messages ([PhoneActions]). */
+        fun phoneActions(ctx: Context) = prefs(ctx).getBoolean(KEY_PHONE_ACTIONS, true)
+        fun setPhoneActions(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_PHONE_ACTIONS, on).apply()
+
+        private const val KEY_PHONE_ACTIONS_NOTICE = "assistant_phone_actions_notice"
+        /** A toast when the phone has carried one out; failures always show. */
+        fun phoneActionsNotice(ctx: Context) = prefs(ctx).getBoolean(KEY_PHONE_ACTIONS_NOTICE, true)
+        fun setPhoneActionsNotice(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_PHONE_ACTIONS_NOTICE, on).apply()
+
+        private const val KEY_PHONE_ACTIONS_TARGET = "assistant_phone_actions_target"
+        /**
+         * Where they are carried out. Not chosen: on a head unit, the phone (it has neither the
+         * SIM nor the alarms), anywhere else this device.
+         */
+        fun phoneActionsTarget(ctx: Context): de.marcely.testauto.assistant.actions.PhoneActions.Target {
+            val saved = prefs(ctx).getString(KEY_PHONE_ACTIONS_TARGET, null)
+            de.marcely.testauto.assistant.actions.PhoneActions.Target.entries.firstOrNull { it.name == saved }?.let { return it }
+            return if (de.marcely.testauto.headunit.HeadUnits.current(ctx) != null) de.marcely.testauto.assistant.actions.PhoneActions.Target.PHONE
+            else de.marcely.testauto.assistant.actions.PhoneActions.Target.THIS_DEVICE
+        }
+        fun setPhoneActionsTarget(ctx: Context, target: de.marcely.testauto.assistant.actions.PhoneActions.Target) =
+            prefs(ctx).edit().putString(KEY_PHONE_ACTIONS_TARGET, target.name).apply()
 
         private const val KEY_VOICE_LANGUAGES = "voice_languages"
         /**

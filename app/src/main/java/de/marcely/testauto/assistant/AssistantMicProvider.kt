@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.app.PendingIntent
 import android.content.Intent
 import de.marcely.testauto.ui.CarRail
+import de.marcely.testauto.assistant.actions.PhoneActions
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -55,6 +56,30 @@ class AssistantMicProvider : ContentProvider() {
                 val start = Intent(ctx, AssistantActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 putParcelable("start", PendingIntent.getActivity(ctx, HOTWORD_REQUEST, start,
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            }
+            // The phone's timers and alarms, as Google Clock's would be (:aahook's ClockHooks), so
+            // Gemini can stop or snooze them: during our session, when they go to the phone.
+            "clock" -> {
+                val ctx = context ?: return null
+                if (!sessionRunning || PhoneActions.target(ctx) != PhoneActions.Target.PHONE) return null
+                val items = de.marcely.testauto.assistant.actions.NotifSyncBridge.clock(ctx)
+                Bundle().apply {
+                    putByteArray("timers", de.marcely.testauto.assistant.actions.ClockContext.timers(items))
+                    putByteArray("alarms", de.marcely.testauto.assistant.actions.ClockContext.alarms(items))
+                }
+            }
+            // How a text message of the assistant goes out (:aahook's PhoneActionHooks): during our session only.
+            "sms_route" -> Bundle().apply {
+                val ctx = context ?: return null
+                putString("route", if (sessionRunning) PhoneActions.smsRoute(ctx) else "local")
+            }
+            // The message itself, to go out through the connected phone. Blocks the module's own thread.
+            "sms" -> {
+                val ctx = context ?: return null
+                if (!sessionRunning) return null
+                val to = extras?.getString("to") ?: return null
+                val text = extras.getString("text") ?: return null
+                Bundle().apply { putString("result", PhoneActions.sendSms(ctx, to, text).name) }
             }
             else -> null
         }

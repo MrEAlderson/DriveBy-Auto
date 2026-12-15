@@ -1,5 +1,12 @@
 package de.marcely.testauto.assistant
 
+import com.google.android.gearhead.sdk.assistant.MessagingInfo
+import de.marcely.testauto.apps.MediaApp
+import de.marcely.testauto.assistant.actions.PhoneActions
+import de.marcely.testauto.ui.CarRail
+import de.marcely.testauto.voice.CarScreens
+import java.util.concurrent.TimeUnit
+import de.marcely.testauto.assistant.actions.NotifSyncBridge
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -54,15 +61,31 @@ class GoogleAssistantLink private constructor(
         override fun checkAuthorization(uid: Int) = Status.OK
     }).executor(executor).build().also { channel = it }
 
-    private fun unary(name: String, request: ByteArray, onResponse: (Wire.Message) -> Unit) {
-        val call = open().newCall(GrpcBytes.method(SERVICE, name, MethodType.UNARY), CallOptions.DEFAULT)
+    private fun unary(
+        name: String,
+        request: ByteArray,
+        conversation: MessagingInfo? = null,
+        /** False: a failure is only logged, the link stays (what the call was for is merely missing). */
+        essential: Boolean = true,
+        onResponse: (Wire.Message) -> Unit,
+    ) {
+        // A conversation rides along in the call's metadata, as with Android Auto.
+        val channel: io.grpc.Channel = if (conversation == null) open() else io.grpc.ClientInterceptors.intercept(
+            open(),
+            io.grpc.stub.MetadataUtils.newAttachHeadersInterceptor(io.grpc.Metadata().apply {
+                put(MessagingInfo.METADATA, conversation)
+            }),
+        )
+        val call = channel.newCall(GrpcBytes.method(SERVICE, name, MethodType.UNARY), CallOptions.DEFAULT)
         ClientCalls.asyncUnaryCall(call, request, object : StreamObserver<ByteArray> {
             override fun onNext(value: ByteArray) {
                 val response = runCatching { Wire.parse(value) }.getOrNull() ?: return
                 Log.i(TAG, "$name -> $response")
                 main.post { onResponse(response) }
             }
-            override fun onError(t: Throwable) = failed(name, t)
+            override fun onError(t: Throwable) {
+                if (essential) failed(name, t) else Log.w(TAG, "$name failed", t)
+            }
             override fun onCompleted() {}
         })
     }
@@ -90,6 +113,7 @@ class GoogleAssistantLink private constructor(
     fun release(listener: Listener) {
         if (this.listener !== listener) return
         this.listener = null
+        starts++
         // The Google app takes one car at a time: a real Android Auto must find it free.
         drop()
     }
@@ -127,6 +151,20 @@ class GoogleAssistantLink private constructor(
 
     private fun defaultApp(candidates: List<String>): String? = candidates.firstOrNull(::installed)
 
+    /**
+     * The map in front of the driver: the one on a car screen, else the standard one. The assistant
+     * asks that app what it can do (mute, stop, other routes, ...) and sends it there. Main thread.
+     */
+    private fun navigationApp(): String? {
+        val since = android.os.SystemClock.elapsedRealtime() - SCREEN_COVERED_MS
+        val shown = CarScreens.seen(since).sortedByDescending { it.resumedAt }
+            .firstNotNullOfOrNull { entry -> entry.screen.shownApp?.takeIf { it.isNav } }
+        // A patched or renamed copy of Maps shown here is Maps to the assistant.
+        if (shown?.projection == true && installed(MediaApp.MAPS_PACKAGE)) return MediaApp.MAPS_PACKAGE
+        return shown?.packageName ?: CarRail.Settings.navigationApp(context)?.takeIf(::installed)
+            ?: defaultApp(NAVIGATION_APPS)
+    }
+
     /** The apps the car offers: those with a car screen or a media library of their own. */
     private fun carApps(): List<String> {
         val pm = context.packageManager
@@ -148,8 +186,71 @@ class GoogleAssistantLink private constructor(
         channel = null
     }
 
-    /** Starts a voice session; the Google app opens the microphone itself, at [microphone]. */
+    /**
+     * Starts a voice session; the Google app opens the microphone itself, at [microphone]. Like
+     * Android Auto, it hands the assistant the unread conversations with it (InsaneNotifSync's),
+     * for "read my messages": the first with the start, the others as the assistant asks for them.
+     */
     fun startSession(microphone: String, sessionType: Int = 1, trigger: Int = 1) {
+        val start = ++starts
+        // InsaneNotifSync may have to start first: the microphone doesn't wait long for it.
+        val fetch = executor.submit<List<MessagingInfo>> { conversationsFor() }
+        executor.execute {
+            val conversations = try {
+                fetch.get(CONVERSATIONS_WAIT_MS, TimeUnit.MILLISECONDS)
+            } catch (e: Exception) {
+                Log.i(TAG, "no conversations for the assistant: $e")
+                fetch.cancel(true)
+                emptyList()
+            }
+            main.post {
+                // Stopped or let go in the meantime.
+                if (start == starts && listener != null) startSession(microphone, sessionType, trigger, conversations)
+            }
+        }
+    }
+
+    /** Counts session starts and their ends: a start still fetching sees that it's no longer wanted. Main thread. */
+    private var starts = 0
+
+    private fun conversationsFor(): List<MessagingInfo> {
+        if (PhoneActions.target(context) == null) return emptyList()
+        val all = NotifSyncBridge.conversations(context)
+        // Debug builds: with this file, only the debug test conversation (no real chat is answered in tests).
+        val testOnly = context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0 &&
+            java.io.File(context.filesDir, "assistant-test-conversation-only").exists()
+        return if (testOnly) all.filter { it.packageName == context.packageName } else all
+    }
+
+    /** The conversations of the session now starting; the assistant asks for them by number. */
+    private var conversations: List<MessagingInfo> = emptyList()
+    private var conversationsId = 0
+
+    /** The conversation the assistant asks for next (a page token in [response]'s field 1). */
+    private fun sendConversation(response: Wire.Message) {
+        val page = response.message(1) ?: return
+        val list = conversations
+        if (page.int(1)?.toInt() != conversationsId) return
+        val index = page.int(2)?.toInt() ?: return
+        val conversation = list.getOrNull(index) ?: return
+        unary("SendActiveNotification", activeConversation(index, list.size), conversation, essential = false) { sendConversation(it) }
+    }
+
+    /** Android Auto's "active notification": one conversation in the metadata, and where the next is. */
+    private fun activeConversation(index: Int, count: Int): ByteArray = Wire.Writer()
+        .bool(1, true)
+        .also { if (index + 1 < count) it.message(2) { int(1, conversationsId); int(2, index + 1) } }
+        .toByteArray()
+
+    private fun startSession(
+        microphone: String,
+        sessionType: Int,
+        trigger: Int,
+        conversations: List<MessagingInfo>,
+    ) {
+        this.conversations = conversations
+        conversationsId = Random.nextInt(1, Int.MAX_VALUE)
+        if (conversations.isNotEmpty()) Log.i(TAG, "${conversations.size} conversations for the assistant")
         val now = System.currentTimeMillis()
         val request = Wire.Writer()
             .message(1) { // the session
@@ -164,7 +265,7 @@ class GoogleAssistantLink private constructor(
             }
             .message(2) { // the car's state: where the user is in it
                 // Categories as the Google app numbers them: 1 is media, 2 is navigation.
-                val map = defaultApp(NAVIGATION_APPS)
+                val map = navigationApp()
                 message(1) { int(1, 2); string(2, map.orEmpty()) }
                 bool(2, false)
                 int(3, 0)
@@ -175,14 +276,18 @@ class GoogleAssistantLink private constructor(
                 defaultApp(MEDIA_APPS)?.let { app -> message(4) { int(1, 1); string(2, app) } }
                 message(7) { }
             }
+            .also { if (conversations.isNotEmpty()) it.bytes(3, activeConversation(0, conversations.size)) }
             .bool(4, false)
             .message(5) { message(1) { int(1, now / 1000); int(2, ((now % 1000) * 1_000_000).toInt()) }; int(3, 3) }
             .toByteArray()
-        unary("StartAssistantSession", request) {}
+        unary("StartAssistantSession", request, conversations.firstOrNull()) { sendConversation(it) }
     }
 
     /** The user is done with the session before the assistant is: its microphone closes. */
-    fun stopSession() = unary("StopAssistantSession", ByteArray(0)) {}
+    fun stopSession() {
+        starts++
+        unary("StopAssistantSession", ByteArray(0)) {}
+    }
 
     /** What the car tells the assistant (a gearhead signal). */
     fun signal(event: Int) {
@@ -202,6 +307,9 @@ class GoogleAssistantLink private constructor(
         }
 
         private const val REGISTER_MS = 700L
+        private const val CONVERSATIONS_WAIT_MS = 600L
+        /** How long ago the assistant may have covered a car screen that still counts as on show. */
+        private const val SCREEN_COVERED_MS = 5_000L
         private val NAVIGATION_APPS = listOf("com.google.android.apps.maps", "com.waze")
         private val MEDIA_APPS = listOf("com.spotify.music", "com.google.android.apps.youtube.music")
         private const val TAG = "GoogleAssistantLink"

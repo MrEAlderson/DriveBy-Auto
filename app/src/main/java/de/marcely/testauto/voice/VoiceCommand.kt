@@ -13,12 +13,19 @@ sealed class VoiceCommand {
     /** Take me to [destination], a `geo:` or `google.navigation:` address. */
     data class Navigate(val destination: String, override val packageName: String?) : VoiceCommand()
 
+    /**
+     * Do something with the guidance under way: [link] is a navigation app action such as
+     * `geo.action:?act=mute` (or `exit_navigation`, `show_alternates`, `eta`, ...).
+     */
+    data class Control(val link: String, override val packageName: String?) : VoiceCommand()
+
     companion object {
         // As in Intent and MediaStore, spelled out so that this runs in plain unit tests.
         private const val ACTION_VIEW = "android.intent.action.VIEW"
         private const val ACTION_PLAY_FROM_SEARCH = "android.media.action.MEDIA_PLAY_FROM_SEARCH"
         private const val ACTION_NAVIGATE = "androidx.car.app.action.NAVIGATE"
         private const val EXTRA_QUERY = "query"
+        const val CONTROL_SCHEME = "geo.action:"
         /** What a play request may say besides its query (MediaStore's extras). */
         val PLAY_EXTRAS = listOf(
             "android.intent.extra.focus", "android.intent.extra.artist", "android.intent.extra.album",
@@ -35,6 +42,7 @@ sealed class VoiceCommand {
                 PLAY_EXTRAS.mapNotNull { key -> extra(key)?.let { key to it } }.toMap(),
                 packageName,
             )
+            action == ACTION_VIEW && data != null && data.startsWith(CONTROL_SCHEME) -> Control(data, packageName)
             (action == ACTION_VIEW || action == ACTION_NAVIGATE) && data != null ->
                 destination(data)?.let { Navigate(it, packageName) }
             else -> null

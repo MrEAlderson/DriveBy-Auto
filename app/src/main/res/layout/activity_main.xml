@@ -317,10 +317,6 @@
                         layout="@layout/item_setting_dropdown" />
 
                     <include
-                        android:id="@+id/set_popups"
-                        layout="@layout/item_setting" />
-
-                    <include
                         android:id="@+id/set_car_icon"
                         layout="@layout/item_setting" />
                 </LinearLayout>
@@ -405,6 +401,22 @@
                     <include
                         android:id="@+id/set_head_unit"
                         layout="@layout/item_setting" />
+
+                    <include
+                        android:id="@+id/set_phone_actions"
+                        layout="@layout/item_setting" />
+
+                    <include
+                        android:id="@+id/set_phone_actions_target"
+                        layout="@layout/item_setting_dropdown" />
+
+                    <include
+                        android:id="@+id/set_phone_actions_notice"
+                        layout="@layout/item_setting" />
+
+                    <include
+                        android:id="@+id/set_phone_actions_link"
+                        layout="@layout/item_setting_dropdown" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 

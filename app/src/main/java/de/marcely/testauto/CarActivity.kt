@@ -386,7 +386,6 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener, CarScreen {
         // The tabs may have been moved in the settings meanwhile.
         if (placeTabs()) bindTabs()
         conn.start()
-        conversations.startWatching(exclude = null)
     }
 
     override fun onStop() {
@@ -400,7 +399,6 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener, CarScreen {
             prefetching.clear()
             conn.stop()
             playback.stop()
-            conversations.stopWatching()
             conversations.stopSpeech()
             // Full-page pictures and built lists are large, and made again as needed. Not while
             // dictating, which returns to the search over them.

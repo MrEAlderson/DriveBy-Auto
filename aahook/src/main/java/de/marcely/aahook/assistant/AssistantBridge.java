@@ -55,6 +55,8 @@ public final class AssistantBridge {
         listenThroughOurMicrophone(realAa);
         openOursOnHotword();
         seeOurMediaSessions(ctxImpl);
+        PhoneActionHooks.install(realAa);
+        ClockHooks.install(lp.classLoader, realAa);
         for (String name : new String[] {"bindService", "bindServiceAsUser", "bindIsolatedService"}) {
             XposedBridge.hookAllMethods(ctxImpl, name, redirect);
         }

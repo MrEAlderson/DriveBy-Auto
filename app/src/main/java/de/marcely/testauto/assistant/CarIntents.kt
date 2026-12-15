@@ -1,5 +1,6 @@
 package de.marcely.testauto.assistant
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -9,6 +10,7 @@ import android.os.Looper
 import android.util.Log
 import de.marcely.testauto.ui.CarRail
 import de.marcely.testauto.apps.MediaApp
+import de.marcely.testauto.assistant.actions.PhoneActions
 import de.marcely.testauto.util.RootShell
 import de.marcely.testauto.headunit.HeadUnits
 import de.marcely.testauto.voice.VoiceCommand
@@ -46,13 +48,16 @@ object CarIntents {
 
     /** Carries out [intent]; [since] is when the assistant came up over the car screens. Not on the main thread. */
     fun carryOut(context: Context, intent: Intent, since: Long) {
+        // An alarm or timer may belong on the connected phone.
+        if (PhoneActions.carryOut(context, intent)) return
         // On a head unit, a call goes through its Bluetooth phone, not the head unit's own SIM.
         if (HeadUnits.call(context, intent)) return
+        if (HeadUnits.number(intent) != null) return call(context, intent)
         val command = command(intent)
         if (command != null && onCarScreen(context, command, since)) return
         val start = startFor(context, intent, command)
         // Anything else (a web page, an app) starts as the assistant said.
-        if (command !is VoiceCommand.Navigate) {
+        if (command !is VoiceCommand.Navigate && command !is VoiceCommand.Control) {
             if (command != null && onNewCarScreen(context, command)) return
             runCatching { context.startActivity(start) }.onFailure { Log.w(TAG, "can't start $start", it) }
             return
@@ -68,8 +73,22 @@ object CarIntents {
             start.`package` = handlers.first()
         }
         if (onItsDisplay(start, handlers)) return
-        if (onNewCarScreen(context, command)) return
+        if (command != null && onNewCarScreen(context, command)) return
         runCatching { context.startActivity(start) }.onFailure { Log.w(TAG, "can't start $start", it) }
+    }
+
+    /** Places the call [intent] asks for; where this app may not, the dialer opens with the number. */
+    private fun call(context: Context, intent: Intent) {
+        val start = Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (context.checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
+            // CALL_PRIVILEGED is for system apps alone.
+            start.action = Intent.ACTION_CALL
+        } else {
+            start.action = Intent.ACTION_DIAL
+            start.component = null
+            start.`package` = null
+        }
+        runCatching { context.startActivity(start) }.onFailure { Log.w(TAG, "can't call with $start", it) }
     }
 
     /**
@@ -97,9 +116,12 @@ object CarIntents {
      */
     private fun onCarScreen(context: Context, command: VoiceCommand, since: Long): Boolean {
         val apps = MediaApp.discover(context)
-        val tries = if (command is VoiceCommand.Navigate) {
-            listOf(command.copy(packageName = null), command.copy(packageName = command.packageName ?: MediaApp.MAPS_PACKAGE))
-        } else listOf(command)
+        val tries = when (command) {
+            is VoiceCommand.Navigate ->
+                listOf(command.copy(packageName = null), command.copy(packageName = command.packageName ?: MediaApp.MAPS_PACKAGE))
+            is VoiceCommand.Control -> listOf(command.copy(packageName = null))
+            is VoiceCommand.Play -> listOf(command)
+        }
         return tries.any { attempt -> onMain { VoiceRedirect.handle(context, attempt, apps, since).handled } }
     }
 

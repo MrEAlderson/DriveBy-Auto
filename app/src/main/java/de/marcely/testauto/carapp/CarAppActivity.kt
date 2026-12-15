@@ -88,6 +88,7 @@ import android.support.v4.media.session.PlaybackStateCompat
 import de.marcely.testauto.apps.MediaApp
 import de.marcely.testauto.voice.CarScreen
 import de.marcely.testauto.session.Navigation
+import de.marcely.testauto.voice.VoiceCommand
 import de.marcely.testauto.apps.AppIdentity
 import de.marcely.testauto.media.PlaybackPanel
 import de.marcely.testauto.R
@@ -310,7 +311,6 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         // The tabs may have been moved in the settings meanwhile.
         if (renderedTabsAtBottom != CarRail.Settings.tabsAtBottom(this)) current?.let { onTemplate(it) }
         // Embedded, the screen around this one shows the messages.
-        if (!embedded) conversations.startWatching(exclude = app.packageName)
     }
 
     /** Loaded off the main thread; what was drawn without it is drawn again once it is there. */
@@ -414,7 +414,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
             }
         }
         if (::playback.isInitialized) playback.stop()
-        if (::conversations.isInitialized) { conversations.stopWatching(); conversations.stopSpeech() }
+        if (::conversations.isInitialized) conversations.stopSpeech()
         super.onStop()
     }
 
@@ -1584,8 +1584,9 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
     private fun takeDestination() {
         if (app.carAppCategory != MediaApp.CATEGORY_NAVIGATION) return
         val destination = Navigation.take(app.packageName) ?: return
-        host.newIntent(Intent(Navigation.ACTION_NAVIGATE, Uri.parse(Navigation.forCarApp(destination)))
-            .setComponent(app.component))
+        // What acts on the guidance under way ([VoiceCommand.Control]) is viewed, not navigated to.
+        val action = if (destination.startsWith(VoiceCommand.CONTROL_SCHEME)) Intent.ACTION_VIEW else Navigation.ACTION_NAVIGATE
+        host.newIntent(Intent(action, Uri.parse(Navigation.forCarApp(destination))).setComponent(app.component))
     }
 
     /** Other activities shown as a screen of this one. */

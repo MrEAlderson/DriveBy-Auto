@@ -55,6 +55,9 @@ class AssistantActivity : AppCompatActivity(), GoogleAssistantLink.Listener, Ass
         if (granted) begin() else finish()
     }
 
+    /** Asked before the session starts; without it the dialer opens instead. */
+    private val callPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { connect() }
+
     /** The module passes on the Google app's "start your car screen". */
     private val plateRequest = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -115,16 +118,25 @@ class AssistantActivity : AppCompatActivity(), GoogleAssistantLink.Listener, Ass
         Thread({
             val googleApp = GoogleApps.chosen(app)
             GoogleApps.prepare(app, googleApp)
+            val ask = GoogleApps.askToCall(app)
             runOnUiThread {
-                // Where the module stands in for Android Auto, the Google app must be in its scope.
-                ModuleScope.ensureThen(app, googleApp) {
-                    if (isFinishing || isDestroyed) return@ensureThen
-                    val link = GoogleAssistantLink.of(app)
-                    this.link = link
-                    link.connect(this)
-                }
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (ask) callPermission.launch(Manifest.permission.CALL_PHONE) else connect()
             }
         }, "assistant-start").start()
+    }
+
+    private fun connect() {
+        val app = applicationContext
+        // Looked up by [begin] already, off the main thread.
+        val googleApp = GoogleApps.chosen(app)
+        // Where the module stands in for Android Auto, the Google app must be in its scope.
+        ModuleScope.ensureThen(app, googleApp) {
+            if (isFinishing || isDestroyed) return@ensureThen
+            val link = GoogleAssistantLink.of(app)
+            this.link = link
+            link.connect(this)
+        }
     }
 
     /** The voice plate of the Google app talked to. */

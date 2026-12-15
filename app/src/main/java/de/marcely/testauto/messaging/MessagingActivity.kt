@@ -115,14 +115,12 @@ class MessagingActivity : AppCompatActivity() {
         bindIdentity()
         rail.refresh()
         MessageCenter.addListener(listener)
-        conversations.startWatching(exclude = app.packageName)
         render()
     }
 
     override fun onStop() {
         if (::app.isInitialized) {
             MessageCenter.removeListener(listener)
-            conversations.stopWatching()
             conversations.stopSpeech()
         }
         super.onStop()

@@ -1,5 +1,6 @@
 package de.marcely.testauto.assistant
 
+import android.Manifest
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
@@ -70,15 +71,25 @@ object GoogleApps {
 
     /**
      * Gives [pkg] what the assistant needs in the car and could only ask for on the phone's screen:
-     * the microphone it hears through, calling, and the contacts it calls and writes to by name.
+     * the microphone it hears through, calling, the contacts it calls and writes to by name, and
+     * where the car is (the weather, places nearby).
      * A newly installed or patched copy has none of them yet. Needs root; without it the user
      * allows them in the app's settings. Blocking.
      */
     fun prepare(ctx: Context, pkg: String) {
         if (!isGoogleApp(pkg)) return
-        // On a head unit, a message would leave from its own SIM, not the phone's: not there.
-        val needed = if (HeadUnits.active(ctx) != null) NEEDED else NEEDED + SEND_SMS
-        // Each once: one the user takes away again stays away.
+        // On a head unit, a message would leave from its own SIM, not the phone's: not there,
+        // unless messages go through the connected phone (the module catches them on the way).
+        val viaPhone = de.marcely.testauto.assistant.actions.PhoneActions.target(ctx) ==
+            de.marcely.testauto.assistant.actions.PhoneActions.Target.PHONE
+        val needed = if (HeadUnits.active(ctx) != null && !viaPhone) NEEDED else NEEDED + SEND_SMS
+        grant(ctx, pkg, needed)
+        // The calls the assistant places are started by this app ([CarIntents]).
+        grant(ctx, ctx.packageName, listOf(Manifest.permission.CALL_PHONE))
+    }
+
+    /** With root: each once, so that one the user takes away again stays away. */
+    private fun grant(ctx: Context, pkg: String, needed: List<String>) {
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val missing = needed.filter {
             ctx.packageManager.checkPermission(it, pkg) != PackageManager.PERMISSION_GRANTED && !prefs.getBoolean("$pkg/$it", false)
@@ -96,12 +107,28 @@ object GoogleApps {
         }
     }
 
+    /**
+     * Whether to ask the user to let this app call: once, where root has not granted it and this
+     * device places the calls itself.
+     */
+    fun askToCall(ctx: Context): Boolean {
+        if (ctx.checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) return false
+        if (!ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY) || HeadUnits.active(ctx) != null) return false
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_ASKED_TO_CALL, false)) return false
+        prefs.edit().putBoolean(KEY_ASKED_TO_CALL, true).apply()
+        return true
+    }
+
+    private const val KEY_ASKED_TO_CALL = "asked_to_call"
     private const val PREFS = "assistant_grants"
     private const val SEND_SMS = "android.permission.SEND_SMS"
     private val NEEDED = listOf(
         "android.permission.RECORD_AUDIO",
         "android.permission.CALL_PHONE",
         "android.permission.READ_CONTACTS",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
     )
 
     /** "Google" or "Google (Morphe)". */

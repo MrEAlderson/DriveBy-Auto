@@ -65,8 +65,7 @@ object MessageCenter {
     }
 
     fun interface Listener {
-        /** [incoming] is the conversation that just received a new message, if any. */
-        fun onConversationsChanged(incoming: Conversation?)
+        fun onConversationsChanged()
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -92,30 +91,29 @@ object MessageCenter {
             conversations.clear()
             active?.forEach { parse(it)?.let { c -> conversations[c.key] = c } }
         }
-        notifyListeners(null)
+        notifyListeners()
     }
 
     internal fun onDisconnected() {
         connected = false
         // Screens say that messages aren't coming in.
-        notifyListeners(null)
+        notifyListeners()
     }
 
     internal fun onPosted(sbn: StatusBarNotification) {
         val c = parse(sbn) ?: return
-        val previous = synchronized(conversations) { conversations.put(c.key, c) }
-        val isNew = previous == null || (c.messages.lastOrNull()?.time ?: 0) > (previous.messages.lastOrNull()?.time ?: 0)
-        notifyListeners(if (isNew && c.messages.any { !it.read }) c else null)
+        synchronized(conversations) { conversations.put(c.key, c) }
+        notifyListeners()
     }
 
     internal fun onRemoved(sbn: StatusBarNotification) = remove(sbn.key)
 
     private fun remove(key: String) {
         val removed = synchronized(conversations) { conversations.remove(key) }
-        if (removed != null) notifyListeners(null)
+        if (removed != null) notifyListeners()
     }
 
-    private fun notifyListeners(incoming: Conversation?) = main.post { listeners.toList().forEach { it.onConversationsChanged(incoming) } }
+    private fun notifyListeners() = main.post { listeners.toList().forEach { it.onConversationsChanged() } }
 
     /** Another app made this notification: one that can't be read is left out. */
     private fun parse(sbn: StatusBarNotification): Conversation? = try {

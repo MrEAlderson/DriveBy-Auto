@@ -30,7 +30,7 @@ object VoiceRedirect {
 
     private fun fits(command: VoiceCommand, app: MediaApp) = when (command) {
         is VoiceCommand.Play -> isMedia(app)
-        is VoiceCommand.Navigate -> app.isNav && (app.projection || app.isCarApp)
+        is VoiceCommand.Navigate, is VoiceCommand.Control -> app.isNav && (app.projection || app.isCarApp)
     }
 
     /** Whether [app] is what a request naming [pkg] means: any installed copy of Maps is Maps. */
@@ -54,7 +54,7 @@ object VoiceRedirect {
         if (screens.isEmpty()) return LEFT_ALONE
         val named = command.packageName
         val ofKind = screens.filter { fits(command, it.screen.shownApp!!) }
-        val standard = if (command is VoiceCommand.Navigate) CarRail.Settings.navigationApp(ctx) else null
+        val standard = if (command !is VoiceCommand.Play) CarRail.Settings.navigationApp(ctx) else null
         // The one that plays, or is the standard one; then the one used last.
         val best = compareBy<CarScreens.Entry> { it.screen.isPlayingMedia }
             .thenBy { it.screen.shownApp?.packageName == standard }
@@ -64,7 +64,8 @@ object VoiceRedirect {
         val there = (if (named == null) ofKind else ofKind.filter { means(ctx, named, it.screen.shownApp!!) })
             .maxWithOrNull(best)
         if (there != null) return run(ctx, command, there, there.screen.shownApp!!)
-        if (named == null) return LEFT_ALONE
+        // Guidance is acted on where it is shown: no window is changed for that.
+        if (named == null || command is VoiceCommand.Control) return LEFT_ALONE
 
         val target = apps.filter { fits(command, it) && means(ctx, named, it) }
             .maxByOrNull { it.packageName == named } ?: return LEFT_ALONE
@@ -95,6 +96,8 @@ object VoiceRedirect {
                     ?: maps.singleOrNull()
             }
             is VoiceCommand.Play -> named?.let { pkg -> apps.firstOrNull { it.packageName == pkg && isMedia(it) } }
+            // Nothing to stop or mute in a screen that was not there.
+            is VoiceCommand.Control -> null
         } ?: return false
         val player = if (command is VoiceCommand.Play) {
             MediaApp.classicMedia(ctx, target.packageName) ?: return false
@@ -129,10 +132,10 @@ object VoiceRedirect {
             if (switching) " in the window of ${before.packageName}" else "")
         val covered = !window.started
         CarScreens.dropWaiting()
-        if (command is VoiceCommand.Navigate) {
-            Navigation.send(target.packageName, command.destination)
-        } else {
-            VoicePlayer.play(ctx, player!!, command as VoiceCommand.Play)
+        when (command) {
+            is VoiceCommand.Navigate -> Navigation.send(target.packageName, command.destination)
+            is VoiceCommand.Control -> Navigation.send(target.packageName, command.link)
+            is VoiceCommand.Play -> VoicePlayer.play(ctx, player!!, command)
         }
         if (switching) {
             val entry = de.marcely.testauto.session.CarSession.entryOf(window.activity.intent)
@@ -154,8 +157,8 @@ object VoiceRedirect {
         }
         CarScreens.whenShown { shown ->
             if (shown.screen.shownApp?.packageName != target.packageName) return@whenShown false
-            if (command is VoiceCommand.Navigate) shown.screen.takeVoiceDestination()
-            else shown.screen.showVoicePlayback()
+            if (command is VoiceCommand.Play) shown.screen.showVoicePlayback()
+            else shown.screen.takeVoiceDestination()
             true
         }
         return Outcome(true, covered)
