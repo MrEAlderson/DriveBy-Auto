@@ -55,7 +55,9 @@ class AssistantMicProvider : ContentProvider() {
                 if (!CarRail.Settings.hotwordCarStyle(ctx) || sessionRunning) return@apply
                 val start = Intent(ctx, AssistantActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 putParcelable("start", PendingIntent.getActivity(ctx, HOTWORD_REQUEST, start,
-                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                    // On the real screen, not on a car app's virtual display (AssistantController).
+                    android.app.ActivityOptions.makeBasic().setLaunchDisplayId(android.view.Display.DEFAULT_DISPLAY).toBundle()))
             }
             // The phone's timers and alarms, as Google Clock's would be (:aahook's ClockHooks), so
             // Gemini can stop or snooze them: during our session, when they go to the phone.

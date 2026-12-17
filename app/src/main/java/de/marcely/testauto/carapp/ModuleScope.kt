@@ -50,10 +50,14 @@ object ModuleScope {
             then()
             return
         }
+        val app = context.applicationContext
         Thread {
             // The screen waits for this: it goes on whatever happens here.
             try {
-                ensure(pkg)
+                // The Google app also needs the patched GmsCore it talks to to take it for Google.
+                val packages = listOf(pkg) +
+                    if (de.marcely.testauto.assistant.GoogleApps.isGoogleApp(pkg)) de.marcely.testauto.assistant.GoogleApps.microg(app) else emptyList()
+                packages.forEach { ensureKnown(app, it) }
             } catch (e: Exception) {
                 android.util.Log.w("ModuleScope", "can't ensure $pkg", e)
             }
@@ -62,16 +66,31 @@ object ModuleScope {
     }
 
     /**
+     * [ensure] for one app. A reinstalled app gets a new uid, and the framework then no longer
+     * injects the module into it although it is still listed in the scope: it is put into the
+     * scope anew.
+     */
+    private fun ensureKnown(context: android.content.Context, pkg: String) {
+        val uid = try { context.packageManager.getApplicationInfo(pkg, 0).uid } catch (_: Exception) { null }
+        val known = context.getSharedPreferences("module_scope_uids", android.content.Context.MODE_PRIVATE)
+        val before = known.getInt(pkg, -1)
+        val result = ensure(pkg, rescope = uid != null && before != -1 && before != uid)
+        if (uid != null && result != Result.FAILED) known.edit().putInt(pkg, uid).apply()
+    }
+
+    /**
      * Makes sure [pkg] is in the module scope (and [disabledService], a car service the caller
      * found disabled, gets enabled), without touching it if nothing is missing. Only a changed app
      * is force-stopped, so a running app the module is already injected into keeps playing.
      */
     @Synchronized // One at a time: two screens must not stop the same app over each other.
-    fun ensure(pkg: String, disabledService: String? = null): Result {
+    fun ensure(pkg: String, disabledService: String? = null, rescope: Boolean = false): Result {
         val service = disabledService
-        synchronized(ensured) { if (pkg in ensured && service == null) return Result.ALREADY }
+        synchronized(ensured) { if (pkg in ensured && service == null && !rescope) return Result.ALREADY }
         checkNames(pkg, service)
-        val script = "[ -x $CLI ] || exit 1; need=${if (service != null) 1 else 0}; " +
+        val script = "[ -x $CLI ] || exit 1; need=${if (service != null || rescope) 1 else 0}; " +
+            // Listed but stale (see [ensureThen]): taken out first, so that adding it counts.
+            (if (rescope) "$CLI scope rm $MODULE $pkg/0 >/dev/null 2>&1; " else "") +
             "$CLI scope ls $MODULE | awk -v p='$pkg' '\$1==p{f=1} END{exit !f}' || need=1; " +
             "[ \$need = 0 ] && exit $EXIT_ALREADY; " +
             (service?.let { "pm enable '$pkg/$it' >/dev/null; " } ?: "") +

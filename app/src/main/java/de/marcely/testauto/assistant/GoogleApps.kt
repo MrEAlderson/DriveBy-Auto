@@ -39,6 +39,21 @@ object GoogleApps {
         false
     }
 
+    /**
+     * The patched GmsCore (microG) copies: the ones with their own GServices provider, not the
+     * stock Google services. The module must be in them, so that they take [pkg] for Google.
+     * Blocking.
+     */
+    fun microg(ctx: Context): List<String> = try {
+        ctx.packageManager.getInstalledPackages(PackageManager.GET_PROVIDERS).filter { pi ->
+            pi.providers?.any { p ->
+                p.authority?.split(';')?.any { it.endsWith(".gsf.gservices") && it != "com.google.android.gsf.gservices" } == true
+            } == true
+        }.map { it.packageName }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
     /** The one to use: as chosen, else [automatic]. */
     fun chosen(ctx: Context): String {
         // Asked on every call the Google app makes: looked up again only now and then.
@@ -76,8 +91,8 @@ object GoogleApps {
      * A newly installed or patched copy has none of them yet. Needs root; without it the user
      * allows them in the app's settings. Blocking.
      */
-    fun prepare(ctx: Context, pkg: String) {
-        if (!isGoogleApp(pkg)) return
+    fun prepare(ctx: Context, pkg: String): List<String> {
+        if (!isGoogleApp(pkg)) return emptyList()
         // On a head unit, a message would leave from its own SIM, not the phone's: not there,
         // unless messages go through the connected phone (the module catches them on the way).
         val viaPhone = de.marcely.testauto.assistant.actions.PhoneActions.target(ctx) ==
@@ -86,20 +101,36 @@ object GoogleApps {
         grant(ctx, pkg, needed)
         // The calls the assistant places are started by this app ([CarIntents]).
         grant(ctx, ctx.packageName, listOf(Manifest.permission.CALL_PHONE))
+        // What is still missing now (no root, or taken away): the caller tells the user.
+        return needed.filter { ctx.packageManager.checkPermission(it, pkg) != PackageManager.PERMISSION_GRANTED }
+            .map { NAMES[it] ?: it.substringAfterLast('.') }.distinct()
     }
+
+    private val NAMES = mapOf(
+        "android.permission.RECORD_AUDIO" to "microphone",
+        "android.permission.CALL_PHONE" to "phone",
+        "android.permission.READ_PHONE_STATE" to "phone",
+        "android.permission.READ_CONTACTS" to "contacts",
+        "android.permission.ACCESS_COARSE_LOCATION" to "location",
+        "android.permission.ACCESS_FINE_LOCATION" to "location",
+        "android.permission.SEND_SMS" to "SMS",
+    )
 
     /** With root: each once, so that one the user takes away again stays away. */
     private fun grant(ctx: Context, pkg: String, needed: List<String>) {
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // A reinstalled app has none of its permissions any more: what was given before counts
+        // for that install only.
+        val install = try { ctx.packageManager.getPackageInfo(pkg, 0).firstInstallTime } catch (_: Exception) { 0L }
         val missing = needed.filter {
-            ctx.packageManager.checkPermission(it, pkg) != PackageManager.PERMISSION_GRANTED && !prefs.getBoolean("$pkg/$it", false)
+            ctx.packageManager.checkPermission(it, pkg) != PackageManager.PERMISSION_GRANTED && !prefs.getBoolean("$pkg/$install/$it", false)
         }
         if (missing.isEmpty()) return
         try {
             // Remembered once given: without root it is tried again next time.
             if (RootShell.run(missing.joinToString(" && ") { "pm grant $pkg $it" }, 8).code == 0) {
                 val edit = prefs.edit()
-                missing.forEach { edit.putBoolean("$pkg/$it", true) }
+                missing.forEach { edit.putBoolean("$pkg/$install/$it", true) }
                 edit.apply()
             }
         } catch (e: Exception) {
@@ -127,6 +158,7 @@ object GoogleApps {
         "android.permission.RECORD_AUDIO",
         "android.permission.CALL_PHONE",
         "android.permission.READ_CONTACTS",
+        "android.permission.READ_PHONE_STATE",
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION",
     )

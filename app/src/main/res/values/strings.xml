@@ -241,6 +241,7 @@
 
     <string name="setting_register_assistant_title">Android Auto assistant on this phone</string>
     <string name="setting_register_assistant_body">Registers the app as the phone\'s digital assistant. Calling it (power button, gesture, steering wheel key) opens the Google assistant the way Android Auto shows it. Root sets it up; without, Android asks you.</string>
+    <string name="assistant_missing_permissions">The Google app is missing permissions (%1$s), so the assistant may fail. Allow them in the system settings under Apps &gt; Google.</string>
     <string name="assistant_label">Android Auto assistant</string>
     <string name="settings_section_assistant">Assistant</string>
     <string name="setting_google_app_title">Google app</string>

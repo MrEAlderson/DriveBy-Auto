@@ -87,6 +87,8 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
             }
             return;
         }
+        // A patched GmsCore: it only has to take the patched Google app for Google.
+        if (de.marcely.aahook.assistant.MicrogGoogleApp.install(lp)) return;
         // Nothing of ours belongs inside a real Android Auto.
         if (isAndroidAuto(lp.packageName)) return;
         // The head unit's own media app is no car app: only its screens in our pane are enlarged.

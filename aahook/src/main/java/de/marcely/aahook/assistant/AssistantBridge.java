@@ -26,6 +26,8 @@ public final class AssistantBridge {
     }
     private static final String GEARHEAD = "com.google.android.projection.gearhead";
     private static final String CALLBACKS = "CarAssistantCallbacksService";
+    private static final String GMM_ENDPOINT = "gmm.car.assistant.service.AssistantEndpointService";
+    private static final String OUR_GMM_SERVICE = AndroidAutoSpoof.OUR_APP + ".assistant.GmmStateService";
     private static final String OUR_SERVICE = AndroidAutoSpoof.OUR_APP + ".assistant.CarAssistantCallbacksService";
 
     private AssistantBridge() { }
@@ -46,12 +48,18 @@ public final class AssistantBridge {
                     if (cn != null && GEARHEAD.equals(cn.getPackageName()) && cn.getClassName().endsWith(CALLBACKS)) {
                         intent.setComponent(new ComponentName(AndroidAutoSpoof.OUR_APP, OUR_SERVICE));
                         XposedBridge.log("AAHook: the assistant's car callbacks go to our app");
+                    } else if (cn != null && cn.getPackageName().isEmpty() && cn.getClassName().endsWith(GMM_ENDPOINT)) {
+                        // The Google app has no Maps to ask for the navigation state, and fails the request
+                        // when it gets no answer: ours answers that there is none.
+                        intent.setComponent(new ComponentName(AndroidAutoSpoof.OUR_APP, OUR_GMM_SERVICE));
+                        XposedBridge.log("AAHook: the assistant's navigation state goes to our app");
                     }
                 } catch (Throwable t) {
                     XposedBridge.log("AAHook: assistant redirect: " + t);
                 }
             }
         };
+        forceClassicPlate(lp, realAa);
         listenThroughOurMicrophone(realAa);
         openOursOnHotword();
         seeOurMediaSessions(ctxImpl);
@@ -59,6 +67,34 @@ public final class AssistantBridge {
         ClockHooks.install(lp.classLoader, realAa);
         for (String name : new String[] {"bindService", "bindServiceAsUser", "bindIsolatedService"}) {
             XposedBridge.hookAllMethods(ctxImpl, name, redirect);
+        }
+    }
+
+    /**
+     * Keeps the car on the classic projected Assistant voice plate instead of Gemini Live.
+     *
+     * Once set up, the Google app routes an Android Auto assistant call into Gemini Live, which
+     * opens its own full phone activity ({@code ...voice.robin.main.MainActivity}) on the main
+     * display rather than drawing the plate into our projected surface. Our car hosts the plate,
+     * not a full phone screen, so during our session we turn Live-on-AAP off and the app falls
+     * back to the plate. The phone's own Gemini (outside our session) is untouched.
+     *
+     * The gate is {@code alnq.f()} (it logs "enableLiveOnAap: true/false"). The class name is
+     * obfuscated and version-specific; if it is absent or its shape changed, nothing is forced and
+     * Gemini Live simply stays. Pinned to Google app 17.82.x; revisit per version.
+     */
+    private static void forceClassicPlate(LoadPackageParam lp, final RealAa realAa) {
+        Class<?> cls = XposedHelpers.findClassIfExists("alnq", lp.classLoader);
+        if (cls == null) return;
+        try {
+            XposedBridge.hookAllMethods(cls, "f", new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam p) {
+                    if (!(p.getResult() instanceof Boolean) || p.args.length != 0) return;
+                    if (Boolean.TRUE.equals(p.getResult()) && ours(realAa)) p.setResult(false);
+                }
+            });
+        } catch (Throwable t) {
+            XposedBridge.log("AAHook: forceClassicPlate: " + t);
         }
     }
 
@@ -132,6 +168,25 @@ public final class AssistantBridge {
         for (String name : new String[] {"openAssetFileDescriptor", "openTypedAssetFileDescriptor", "openFileDescriptor", "openInputStream"}) {
             XposedBridge.hookAllMethods(android.content.ContentResolver.class, name, reroute);
         }
+        // Gemini Live's audio path first checks the gearhead mic provider exists
+        // (PackageManager.resolveContentProvider) and gives up with "content provider not found"
+        // when no real Android Auto is installed, before it ever opens the stream. During our
+        // session we point that lookup at our own provider, so it goes on to the open call above,
+        // which the reroute then redirects to our microphone.
+        XC_MethodHook provider = new XC_MethodHook() {
+            @Override protected void afterHookedMethod(MethodHookParam p) {
+                try {
+                    if (p.getResult() != null || p.args.length < 1 || !GEARHEAD_MIC.equals(p.args[0]) || !ours(realAa)) return;
+                    android.content.pm.PackageManager pm = (android.content.pm.PackageManager) p.thisObject;
+                    android.content.pm.ProviderInfo ours = pm.resolveContentProvider(OUR_SESSION.getAuthority(), 0);
+                    if (ours != null) p.setResult(ours);
+                } catch (Throwable t) {
+                    XposedBridge.log("AAHook: mic provider lookup: " + t);
+                }
+            }
+        };
+        Class<?> apm = XposedHelpers.findClassIfExists("android.app.ApplicationPackageManager", null);
+        if (apm != null) XposedBridge.hookAllMethods(apm, "resolveContentProvider", provider);
     }
 
     private static final String MEDIA_CONTENT_CONTROL = "android.permission.MEDIA_CONTENT_CONTROL";

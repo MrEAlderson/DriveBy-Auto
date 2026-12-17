@@ -3,6 +3,7 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Artwork from media apps is often served over HTTPS. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Where the phone is, for the map behind car apps' place lists. Asked for when one is shown. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
@@ -228,6 +229,11 @@
         </service>
 
         <!-- The car's side of the Google assistant (see CarAssistantCallbacksService, :aahook). -->
+        <!-- Stands in for Maps' assistant endpoint (see GmmStateService, :aahook). -->
+        <service
+            android:name=".assistant.GmmStateService"
+            android:exported="true"
+            tools:ignore="ExportedService" />
         <service
             android:name=".assistant.CarAssistantCallbacksService"
             android:exported="true"

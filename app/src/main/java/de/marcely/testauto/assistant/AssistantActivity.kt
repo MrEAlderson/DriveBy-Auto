@@ -17,10 +17,19 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.provider.Settings
+import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.Toast
+import de.marcely.testauto.util.RootShell
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import de.marcely.testauto.R
 import de.marcely.testauto.apps.AppIdentity
 import de.marcely.testauto.ui.CarRail
 import de.marcely.testauto.apps.MediaApp
@@ -78,6 +87,7 @@ class AssistantActivity : AppCompatActivity(), GoogleAssistantLink.Listener, Ass
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        watchNavigationBar()
         startedAt = SystemClock.elapsedRealtime()
         surface = SurfaceView(this)
         surface.setZOrderOnTop(true)
@@ -104,11 +114,88 @@ class AssistantActivity : AppCompatActivity(), GoogleAssistantLink.Listener, Ass
         screen.setBackgroundColor(SCRIM)
         screen.setOnClickListener { finish() }
         screen.addView(plateRow, FrameLayout.LayoutParams(-1, 0, Gravity.BOTTOM))
-        setContentView(screen)
+        attachScreen()
         ContextCompat.registerReceiver(this, plateRequest,
             IntentFilter(ACTION_PLATE).apply { addAction(ACTION_CAR_INTENT); addAction(LentCarApps.ACTION) }, ContextCompat.RECEIVER_EXPORTED)
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) begin()
         else permission.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    /** Whether the navigation bar is to be kept hidden; decided once, by how it was when we came up. */
+    private var keepNavigationBarHidden = false
+
+    /**
+     * The system's navigation bar is left as it was: where it was hidden it stays hidden (this
+     * window taking the focus would bring it up), where it was seen it stays seen. What counts is
+     * the first insets this window gets, before it asks for anything.
+     */
+    private fun watchNavigationBar() {
+        var decided = false
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { view, insets ->
+            if (!decided) {
+                decided = true
+                keepNavigationBarHidden = !insets.isVisible(WindowInsetsCompat.Type.navigationBars())
+                Log.i(TAG, "navigation bar was ${if (keepNavigationBarHidden) "hidden" else "seen"}")
+                if (keepNavigationBarHidden) hideNavigationBar()
+            }
+            androidx.core.view.ViewCompat.onApplyWindowInsets(view, insets)
+        }
+    }
+
+    private fun hideNavigationBar() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.navigationBars())
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && keepNavigationBarHidden) hideNavigationBar()
+    }
+
+    /** The screen is a window of its own, above the overlays of other apps ([attachScreen]). */
+    private var overlay = false
+
+    /**
+     * Where the screen is shown. With the permission to draw over other apps it is an overlay
+     * window added now, so above those that were there before; otherwise it is the content of
+     * this (transparent) activity, which lies below every overlay.
+     */
+    private fun attachScreen() {
+        if (isFinishing || isDestroyed) return
+        if (!Settings.canDrawOverlays(this)) {
+            if (screen.parent == null) setContentView(screen)
+            return
+        }
+        if (overlay) return
+        (screen.parent as? ViewGroup)?.removeView(screen)
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            // Not focusable: the activity keeps the focus, and with it the back key.
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            PixelFormat.TRANSLUCENT)
+        try {
+            applicationContext.getSystemService(WindowManager::class.java).addView(screen, params)
+            overlay = true
+        } catch (e: Exception) {
+            Log.w(TAG, "no overlay window", e)
+            if (screen.parent == null) setContentView(screen)
+        }
+    }
+
+    private fun detachOverlay() {
+        if (!overlay) return
+        overlay = false
+        runCatching { applicationContext.getSystemService(WindowManager::class.java).removeViewImmediate(screen) }
+    }
+
+    override fun finish() {
+        detachOverlay()
+        super.finish()
     }
 
     private fun begin() {
@@ -117,10 +204,20 @@ class AssistantActivity : AppCompatActivity(), GoogleAssistantLink.Listener, Ass
         val app = applicationContext
         Thread({
             val googleApp = GoogleApps.chosen(app)
-            GoogleApps.prepare(app, googleApp)
+            val missing = GoogleApps.prepare(app, googleApp)
+            // Over the other overlays needs the permission for that; with root it is given here.
+            if (!Settings.canDrawOverlays(app)) {
+                try { RootShell.run("appops set ${app.packageName} SYSTEM_ALERT_WINDOW allow", 8) } catch (_: Exception) {}
+            }
             val ask = GoogleApps.askToCall(app)
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
+                attachScreen()
+                if (missing.isNotEmpty()) {
+                    // What the Google app can't do without them shows up as "something went wrong".
+                    Toast.makeText(this, getString(R.string.assistant_missing_permissions, missing.joinToString(", ")),
+                        Toast.LENGTH_LONG).show()
+                }
                 if (ask) callPermission.launch(Manifest.permission.CALL_PHONE) else connect()
             }
         }, "assistant-start").start()
@@ -237,6 +334,7 @@ class AssistantActivity : AppCompatActivity(), GoogleAssistantLink.Listener, Ass
     }
 
     override fun onDestroy() {
+        detachOverlay()
         unregisterReceiver(plateRequest)
         pane?.close()
         pane = null
