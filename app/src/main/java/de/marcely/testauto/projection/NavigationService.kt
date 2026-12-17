@@ -20,14 +20,17 @@ import java.util.concurrent.ConcurrentHashMap
  * `replyTo`, and gets [MSG_STATE] at once and on every change, the state as the message's data:
  *
  * - `active` Boolean: whether Maps is guiding.
+ * - `rerouting` Boolean: present (true) while Maps works out a new route during guidance.
  * - `error` String: why Maps' guidance can't be read, for people to read; absent while it can.
  * - `speedLimit` Int, `speedLimitMph` Boolean: the limit Maps' sign shows, while it shows one, guiding
  *   or not. The rest is only there while Maps guides, and each only where Maps says it.
  * - `turnEvent` Int: what comes next, as Android Auto's turn events: 1 depart, 2 the road changes
  *   name, 3 slight turn, 4 turn, 5 sharp turn, 6 U-turn, 7 on-ramp, 8 off-ramp, 9 fork, 10 merge,
  *   11 enter a roundabout, 12 leave it, 13 go through it, 14 straight on, 16/17 ferry, 19 arrive.
- * - `turnSide` Int: 1 left, 2 right, 3 neither.
- * - `turnAngle`, `turnNumber` Int: a roundabout's exit angle and number.
+ * - `turnSide` Int: 1 left, 2 right, 3 neither. For an arrival it is the side of the road the destination is
+ *   on; for a roundabout (13) it is the side traffic keeps to: 2 drives anti-clockwise, 1 clockwise.
+ * - `turnAngle`, `turnNumber` Int: a roundabout's exit angle (1..360, measured along the roundabout's direction
+ *   from the way in: 180 straight on, below it exits on the traffic side) and its number.
  * - `road` String: the road turned into. `currentRoad` String: the one driven on.
  * - `meters` Int: to the turn. `metersLeft` Int, `secondsLeft` Long: to the destination.
  * - `destination` String: its name as Maps showed it when the route was started, else its address.

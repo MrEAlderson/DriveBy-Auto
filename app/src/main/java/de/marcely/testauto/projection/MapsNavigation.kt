@@ -61,6 +61,8 @@ internal object MapsNavigation {
     private const val ON_ROUTE = 5
 
     private const val STATUS_ACTIVE = 1
+    /** Maps sets it while it works out a new route during guidance (26.44: its only other guiding status). */
+    private const val STATUS_REROUTING = 5
     /** How often Maps may tell the next turn. */
     private const val MIN_INTERVAL_MS = 500
     /** Maps is let go this long after it stops being shown or guiding: a reroute shouldn't unbind it. */
@@ -91,6 +93,7 @@ internal object MapsNavigation {
     private var isReceiving = false
 
     private var active = false
+    private var rerouting = false
     private var turn: Bundle? = null
     private var routeName: String? = null
     /** The destination's name as it was on show when guidance started. */
@@ -344,7 +347,12 @@ internal object MapsNavigation {
 
     private fun received(code: Int, bundle: Bundle) {
         when (code) {
-            ON_STATUS -> setActive(bundle.getInt("nav_status") == STATUS_ACTIVE)
+            ON_STATUS -> {
+                val status = bundle.getInt("nav_status")
+                // A reroute is still guidance: the turn and the destination must survive it.
+                rerouting = status == STATUS_REROUTING
+                setActive(status == STATUS_ACTIVE || rerouting)
+            }
             ON_TURN -> {
                 turn = bundle
                 setActive(true)
@@ -468,6 +476,7 @@ internal object MapsNavigation {
     private fun state(): Map<String, Any> {
         val state = LinkedHashMap<String, Any>()
         state["active"] = active
+        if (active && rerouting) state["rerouting"] = true
         error?.let { state["error"] = it }
         if (speedLimit > 0) {
             state["speedLimit"] = speedLimit
