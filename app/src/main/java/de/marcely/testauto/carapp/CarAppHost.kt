@@ -31,6 +31,7 @@ import androidx.car.app.model.Alert
 import androidx.car.app.model.TemplateWrapper
 import androidx.car.app.navigation.INavigationHost
 import androidx.car.app.navigation.INavigationManager
+import androidx.car.app.navigation.model.Trip
 import androidx.car.app.serialization.Bundleable
 import androidx.car.app.versioning.CarAppApiLevels
 import de.marcely.testauto.setup.SpoofBridge
@@ -57,6 +58,7 @@ class CarAppHost(
         fun onSurfaceCallback(callback: ISurfaceCallback?)
         fun onStartCarApp(intent: Intent)
         fun onNavigationActive(active: Boolean)
+        fun onTrip(trip: Trip) {}
         /** The app started or stopped listening through the microphone. */
         fun onMicrophone(recording: Boolean)
         /** The app asked for the microphone, which this app may not use yet. */
@@ -194,6 +196,7 @@ class CarAppHost(
         bound = false
         carApp = null
         appManager = null
+        CarAppNavigationEvents.notifyEnded(component.packageName)
     }
 
     /** For good: the screen is going away. */
@@ -367,9 +370,21 @@ class CarAppHost(
     }
 
     private val navigationHost = object : INavigationHost.Stub() {
-        override fun navigationStarted() = deliver { onNavigationActive(true) }
-        override fun navigationEnded() = deliver { onNavigationActive(false) }
-        override fun updateTrip(trip: Bundleable?) {}
+        override fun navigationStarted() = deliver {
+            CarAppNavigationEvents.notifyActive(component.packageName, true)
+            onNavigationActive(true)
+        }
+        override fun navigationEnded() = deliver {
+            CarAppNavigationEvents.notifyActive(component.packageName, false)
+            onNavigationActive(false)
+        }
+        override fun updateTrip(trip: Bundleable?) {
+            val t = try { trip?.get() as? Trip } catch (_: Exception) { null } ?: return
+            deliver {
+                CarAppNavigationEvents.notifyTrip(component.packageName, t)
+                onTrip(t)
+            }
+        }
         override fun setVoiceAssistantCapabilities(capabilities: Bundleable?) {}
         override fun getInterfaceVersion() = INavigationHost.VERSION
     }

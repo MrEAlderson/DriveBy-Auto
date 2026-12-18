@@ -1602,6 +1602,10 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         navigating = active
     }
 
+    override fun onTrip(trip: androidx.car.app.navigation.model.Trip) {
+        navigating = true
+    }
+
     override fun isNavigating() = navigating
 
     override fun stopNavigation() = host.stopNavigation()

@@ -38,7 +38,10 @@ import de.marcely.testauto.install.AndroidAutoInstaller
  * there goes on. Being bound keeps Maps' process alive. Whatever Maps answers, or fails to, ends up as
  * the `error` it reports, never as a crash of ours.
  */
-internal object MapsNavigation {
+internal object MapsNavigation : ProjectionNavigationSource {
+
+    override val id: String = "maps"
+    override val currentState: Map<String, Any> get() = told
 
     private const val TAG = "MapsNavigation"
     private const val CATEGORY = "com.google.android.car.category.NAVIGATION_PROVIDER"
@@ -96,6 +99,7 @@ internal object MapsNavigation {
     private var rerouting = false
     private var turn: Bundle? = null
     private var routeName: String? = null
+    private var totalStops = 0
     /** The destination's name as it was on show when guidance started. */
     private var startedPlace: String? = null
     private var place: String? = null
@@ -133,7 +137,7 @@ internal object MapsNavigation {
     }
 
     /** [listener] is told the state now and on every change, on a thread of ours, until removed. */
-    fun addListener(context: Context, key: Any, listener: (Map<String, Any>) -> Unit) {
+    override fun addListener(context: Context, key: Any, listener: (Map<String, Any>) -> Unit) {
         val app = context.applicationContext
         safely {
             appContext = app
@@ -143,7 +147,7 @@ internal object MapsNavigation {
         }
     }
 
-    fun removeListener(key: Any) {
+    override fun removeListener(key: Any) {
         safely { if (listeners.remove(key) != null) update() }
     }
 
@@ -358,7 +362,10 @@ internal object MapsNavigation {
                 setActive(true)
                 rememberDestination(bundle)
             }
-            ON_ROUTE -> routeName = routeName(bundle) ?: routeName
+            ON_ROUTE -> {
+                routeName = routeName(bundle) ?: routeName
+                routeStops(bundle)?.let { totalStops = it }
+            }
             else -> return
         }
         publish()
@@ -375,6 +382,7 @@ internal object MapsNavigation {
         } else {
             turn = null
             routeName = null
+            totalStops = 0
             startedPlace = null
         }
     }
@@ -411,6 +419,10 @@ internal object MapsNavigation {
     private fun routeName(route: Bundle): String? =
         route.getBundle("route_bundle")?.getParcelableArrayList<Bundle>("legs_bundles")
             ?.lastOrNull()?.getBundle("destination_bundle")?.getString("name")?.takeIf { it.isNotEmpty() }
+
+    @Suppress("DEPRECATION")
+    private fun routeStops(route: Bundle): Int? =
+        route.getBundle("route_bundle")?.getParcelableArrayList<Bundle>("legs_bundles")?.size?.takeIf { it > 0 }
 
     private fun ended() {
         setActive(false)
@@ -490,10 +502,24 @@ internal object MapsNavigation {
         turn.getCharSequence("turn_event_road")?.toString()?.takeIf { it.isNotEmpty() }?.let { state["road"] = it }
         turn.getString("current_road")?.takeIf { it.isNotEmpty() }?.let { state["currentRoad"] = it }
         turn.getInt("turn_distance", -1).takeIf { it >= 0 }?.let { state["meters"] = it }
+        turn.getInt("turn_distance_unit", 0).takeIf { it > 0 }?.let { state["distanceUnit"] = it }
         // One entry for each stop still ahead; the last is the end of the trip.
-        turn.getParcelableArrayList<Bundle>("destination_distances_bundles")?.lastOrNull()?.let { last ->
-            last.getBundle("distance_bundle")?.getInt("meters", -1)?.takeIf { it >= 0 }?.let { state["metersLeft"] = it }
-            last.getLong("time_to_destination_seconds", -1).takeIf { it >= 0 }?.let { state["secondsLeft"] = it }
+        val stops = turn.getParcelableArrayList<Bundle>("destination_distances_bundles")
+        if (!stops.isNullOrEmpty()) {
+            state["stopsLeft"] = stops.size
+            if (stops.size > 1) {
+                val index = if (totalStops >= stops.size) totalStops - stops.size + 1 else 1
+                state["waypoint"] = index.coerceIn(1, 4)
+            }
+            stops.last().let { last ->
+                last.getBundle("distance_bundle")?.let { dist ->
+                    dist.getInt("meters", -1).takeIf { it >= 0 }?.let { state["metersLeft"] = it }
+                    if ("distanceUnit" !in state) {
+                        dist.getInt("display_unit", 0).takeIf { it > 0 }?.let { state["distanceUnit"] = it }
+                    }
+                }
+                last.getLong("time_to_destination_seconds", -1).takeIf { it >= 0 }?.let { state["secondsLeft"] = it }
+            }
         }
         val address = turn.getStringArrayList("destination_addresses")?.lastOrNull { it.isNotBlank() }
         (startedPlace ?: routeName ?: address)?.let { state["destination"] = it }
