@@ -52,7 +52,13 @@ public final class HostedApp {
             @Override protected void beforeHookedMethod(MethodHookParam p) {
                 try {
                     Intent intent = (Intent) XposedHelpers.getObjectField(p.args[0], "intent");
-                    if (intent != null) note(new Intent.FilterComparison(intent.cloneFilter()), bound);
+                    if (intent != null) {
+                        note(new Intent.FilterComparison(intent.cloneFilter()), bound);
+                        // Our host has bound a car app: its process holds on to it (see CarAppKeep).
+                        if (bound && CAR_APP_HOST_ID.equals(intent.getIdentifier())) {
+                            CarAppKeep.onHostBound(intent.cloneFilter());
+                        }
+                    }
                 } catch (Throwable t) {
                     XposedBridge.log("AAHook: " + method + " hook: " + t);
                 }
@@ -82,6 +88,18 @@ public final class HostedApp {
                 }
             }
             if (!shared) return true;
+        }
+        return false;
+    }
+
+    /** What our app's ProjectionHost binds a projection service (Maps' car screen) with. */
+    private static final String PROJECTION_HOST_ID = "testauto:projection-host";
+
+    /** Whether our app is bound to a projection service of this process right now. */
+    public static synchronized boolean projectionHosted() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false;
+        for (Intent.FilterComparison binding : bindings) {
+            if (PROJECTION_HOST_ID.equals(binding.getIntent().getIdentifier())) return true;
         }
         return false;
     }

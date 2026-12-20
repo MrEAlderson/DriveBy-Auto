@@ -55,6 +55,7 @@ public final class MapsFullLayout {
                             install((Context) p.thisObject, apk, loader);
                             MorpheMapsButtons.onHosted((Context) p.thisObject, loader);
                             MapsCarButtons.install();
+                            MapsGuidanceKeep.onHosted((Context) p.thisObject, loader);
                         }
                     }
                 });
