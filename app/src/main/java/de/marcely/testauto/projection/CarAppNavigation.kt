@@ -107,6 +107,8 @@ internal fun carAppTripState(active: Boolean, trip: Trip?): Map<String, Any> {
         carAppManeuver(maneuver.type)?.let { (event, side) ->
             state["turnEvent"] = event
             state["turnSide"] = side
+            // These name the roundabout's direction with the side: 1 clockwise, 2 anti-clockwise.
+            if (event in 11..13) state["roundaboutClockwise"] = side == 1
         }
         val angle = maneuver.roundaboutExitAngle
         if (angle in 1..360) state["turnAngle"] = angle
@@ -126,7 +128,6 @@ internal fun carAppTripState(active: Boolean, trip: Trip?): Map<String, Any> {
     val stops = maxOf(destinations.size, destEstimates.size)
     if (stops > 0) {
         state["stopsLeft"] = stops
-        if (stops > 1) state["waypoint"] = 1
     }
     destEstimates.lastOrNull()?.let { last ->
         last.remainingDistance?.let { d ->

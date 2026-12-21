@@ -28,14 +28,14 @@ import java.util.concurrent.ConcurrentHashMap
  * - `turnEvent` Int: what comes next, as Android Auto's turn events: 1 depart, 2 the road changes
  *   name, 3 slight turn, 4 turn, 5 sharp turn, 6 U-turn, 7 on-ramp, 8 off-ramp, 9 fork, 10 merge,
  *   11 enter a roundabout, 12 leave it, 13 go through it, 14 straight on, 16/17 ferry, 19 arrive.
- * - `turnSide` Int: 1 left, 2 right, 3 neither. For an arrival it is the side of the road the destination is
- *   on; for a roundabout (11..13) it is the side traffic keeps to: 2 drives anti-clockwise, 1 clockwise.
+ * - `turnSide` Int: 1 left, 2 right, 3 neither. For an arrival it is the side of the road the destination is on.
+ * - `roundaboutClockwise` Boolean: which way the roundabout is driven, where the app says it.
  * - `turnAngle`, `turnNumber` Int: a roundabout's exit angle (1..360, measured along the roundabout's direction
  *   from the way in: 180 straight on, below it exits on the traffic side) and its number.
  * - `road` String: the road turned into. `currentRoad` String: the one driven on.
  * - `meters` Int: to the turn. `metersLeft` Int, `secondsLeft` Long: to the destination.
  * - `distanceUnit` Int: `androidx.car.app.model.Distance` unit code (1 m, 2/3 km, 4/5 mi, 6 ft, 7 yd).
- * - `stopsLeft` Int: remaining stops including the final destination; `waypoint` Int: 1..4 when heading to an intermediate stop.
+ * - `stopsLeft` Int: remaining stops including the final destination; only Car App Library apps say it.
  * - `destination` String: its name as shown when the route was started, else its address.
  */
 class NavigationService : Service() {
