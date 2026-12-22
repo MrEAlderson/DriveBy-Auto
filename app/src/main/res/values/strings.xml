@@ -102,6 +102,8 @@
     <string name="aa_install_done">Android Auto installed.</string>
     <string name="aa_use_spoof">Use the spoof instead</string>
     <string name="aa_no_store">No app store found. Use \"Install from APK file\" with an APK you downloaded yourself.</string>
+    <string name="setting_follow_playback_title">Follow what plays</string>
+    <string name="setting_follow_playback_body">The universal app switches to a media app when that app starts playing, whoever started it. Needs notification access.</string>
     <string name="setting_switcher_title">App switcher</string>
     <string name="setting_switcher_body">Switch car apps from inside a mirrored app.</string>
     <string name="app_dpi_title">DPI of %1$s</string>
@@ -235,6 +237,8 @@
     <string name="patch_fyt_ui_body">Larger radio and Bluetooth music controls.</string>
     <string name="patch_fyt_bt_title">FYT Bt Music: Device setting</string>
     <string name="patch_fyt_bt_body">Opens the paired devices popup from the Connect button and a button at the top right.</string>
+    <string name="patch_fyt_phone_title">FYT Bluetooth Phone: Adaptive layout</string>
+    <string name="patch_fyt_phone_body">Fits the dialler to the car screen. Where the lists have no room beside it, tabs switch between them.</string>
 
     <string name="setting_show_az_title">A–Z jump button</string>
     <string name="setting_show_az_body">Shown on long lists.</string>
@@ -252,7 +256,7 @@
     <string name="setting_hotword_title">\"Hey Google\" in car style</string>
     <string name="setting_hotword_body">When \"Hey Google\" calls the Google app\'s assistant, this car style assistant opens instead. Needs the Google app as the phone\'s assistant, and the AA Spoof module.</string>
     <string name="setting_head_unit_title">Head unit support</string>
-    <string name="setting_head_unit_body">On a head unit, calls the assistant places go through the head unit\'s Bluetooth phone. Supported: FYT.</string>
+    <string name="setting_head_unit_body">On a head unit, calls the assistant places go through the head unit\'s Bluetooth phone, and the connected phone\'s contacts and last calls are added to this device\'s so it can find them. Supported: FYT.</string>
     <string name="setting_head_unit_found">Found: %1$s</string>
     <string name="setting_head_unit_none">⚠ This device isn\'t a supported head unit.</string>
     <string name="setting_phone_actions_title">Alarms, timers &amp; messages</string>
@@ -389,7 +393,7 @@
     <!-- The app switcher's lists -->
     <string name="switcher_lists_title">Switcher lists</string>
     <string name="switcher_lists_row_body">Group apps and add Android apps.</string>
-    <string name="switcher_lists_intro">The switcher in the car only shows the apps that share a list with the one you are in. An app can be in one list.</string>
+    <string name="switcher_lists_intro">The switcher in the car only shows the apps that share a list with the one you are in. An app can be in one list. Drag apps by their handle to change the order.</string>
     <string name="switcher_lists_off">The app switcher is off. Your lists apply once you turn it on.</string>
     <string name="switcher_lists_empty_title">All apps are together</string>
     <string name="switcher_lists_empty_body">Every app can switch to every other. Make lists to keep, say, music apart from navigation.</string>

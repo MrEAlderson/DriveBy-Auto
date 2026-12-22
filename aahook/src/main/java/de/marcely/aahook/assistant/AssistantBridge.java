@@ -19,10 +19,16 @@ import de.marcely.aahook.AndroidAutoSpoof;
 public final class AssistantBridge {
 
     static final String GOOGLE_APP = "com.google.android.googlequicksearchbox";
+    public static final String STOCK_GOOGLE_APP = GOOGLE_APP;
 
     /** Google's own app or a patched copy named after it (Morphe adds ".morphe"). */
     public static boolean isGoogleApp(String pkg) {
         return GOOGLE_APP.equals(pkg) || pkg != null && pkg.startsWith(GOOGLE_APP + ".");
+    }
+
+    /** Google's own app, which others know by its name and key. */
+    public static boolean isStockGoogleApp(String pkg) {
+        return GOOGLE_APP.equals(pkg);
     }
     private static final String GEARHEAD = "com.google.android.projection.gearhead";
     private static final String CALLBACKS = "CarAssistantCallbacksService";
@@ -48,11 +54,14 @@ public final class AssistantBridge {
                     if (cn != null && GEARHEAD.equals(cn.getPackageName()) && cn.getClassName().endsWith(CALLBACKS)) {
                         intent.setComponent(new ComponentName(AndroidAutoSpoof.OUR_APP, OUR_SERVICE));
                         XposedBridge.log("AAHook: the assistant's car callbacks go to our app");
-                    } else if (cn != null && cn.getPackageName().isEmpty() && cn.getClassName().endsWith(GMM_ENDPOINT)) {
+                    } else if (cn != null && cn.getClassName().endsWith(GMM_ENDPOINT)
+                            && isMissing((android.content.Context) p.thisObject, cn.getPackageName())) {
                         // The Google app has no Maps to ask for the navigation state, and fails the request
                         // when it gets no answer: ours answers that there is none.
                         intent.setComponent(new ComponentName(AndroidAutoSpoof.OUR_APP, OUR_GMM_SERVICE));
                         XposedBridge.log("AAHook: the assistant's navigation state goes to our app");
+                    } else if (cn == null) {
+                        findMicrogLocation((android.content.Context) p.thisObject, intent);
                     }
                 } catch (Throwable t) {
                     XposedBridge.log("AAHook: assistant redirect: " + t);
@@ -63,11 +72,48 @@ public final class AssistantBridge {
         listenThroughOurMicrophone(realAa);
         openOursOnHotword();
         seeOurMediaSessions(ctxImpl);
+        PatchedPlayers.install(realAa);
         PhoneActionHooks.install(realAa);
         ClockHooks.install(lp.classLoader, realAa);
+        SpokenLanguages.install(lp.classLoader, realAa);
+        MapStateHook.install(lp.classLoader, realAa);
         for (String name : new String[] {"bindService", "bindServiceAsUser", "bindIsolatedService"}) {
             XposedBridge.hookAllMethods(ctxImpl, name, redirect);
         }
+    }
+
+    private static boolean isMissing(android.content.Context ctx, String pkg) {
+        if (pkg.isEmpty()) return true;
+        try {
+            ctx.getPackageManager().getPackageInfo(pkg, 0);
+            return false;
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            return true;
+        }
+    }
+
+    private static final String GOOGLE_PREFIX = "com.google.android.";
+    private static final String LOCATION_ACTION = GOOGLE_PREFIX + "location.internal.GoogleLocationManagerService.START";
+
+    /**
+     * A patched Google app asks its GmsCore (microG) for the location by Google's own action, but
+     * GmsCore offers it under its own name (`app.revanced.android.location…`). Without an answer the
+     * Google app cancels each voice query. Only where Google's action finds nothing there.
+     */
+    private static void findMicrogLocation(android.content.Context ctx, Intent intent) {
+        String gms = intent.getPackage();
+        if (!LOCATION_ACTION.equals(intent.getAction()) || gms == null) return;
+        if (gms.startsWith(GOOGLE_PREFIX) || !gms.endsWith(".android.gms")) return;
+        android.content.pm.PackageManager pm = ctx.getPackageManager();
+        if (pm.resolveService(intent, 0) != null) return;
+        String vendor = gms.substring(0, gms.length() - "gms".length());
+        Intent renamed = new Intent(intent).setAction(vendor + LOCATION_ACTION.substring(GOOGLE_PREFIX.length()));
+        if (pm.resolveService(renamed, 0) == null) {
+            XposedBridge.log("AAHook: no location service in " + gms);
+            return;
+        }
+        intent.setAction(renamed.getAction());
+        XposedBridge.log("AAHook: the assistant's location comes from " + gms);
     }
 
     /**

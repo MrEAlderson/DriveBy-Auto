@@ -33,11 +33,15 @@ class CarMediaApp : Application() {
     override fun onCreate() {
         super.onCreate()
         CrashLog.install(this)
+        if (CarRail.Settings.registerAssistant(this)) de.marcely.testauto.projection.Guidance.follow(this)
+        de.marcely.testauto.headunit.PhoneBook.update(this)
+        Thread { de.marcely.testauto.assistant.actions.ClockActivity.update(this) }.start()
         AppCompatDelegate.setDefaultNightMode(CarRail.Settings.appTheme(this).nightMode)
         registerActivityLifecycleCallbacks(CarSession.keepEntry)
         registerActivityLifecycleCallbacks(closeCarScreens)
         registerActivityLifecycleCallbacks(CarScreens)
         registerActivityLifecycleCallbacks(CarSwitch)
+        registerActivityLifecycleCallbacks(de.marcely.testauto.media.PlaybackFollower)
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityResumed(activity: Activity) {
                 // Over another app, the assistant is no place for the app to look after itself.

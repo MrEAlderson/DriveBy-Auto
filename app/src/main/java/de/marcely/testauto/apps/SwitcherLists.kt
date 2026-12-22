@@ -20,8 +20,11 @@ object SwitcherLists {
     /** The single choice of apps there was before the lists. */
     private const val KEY_OLD_CHOICE = "app_switcher_apps"
 
-    /** [ids] are the apps' [MediaApp.shortcutId]s. */
-    data class AppList(val name: String, val ids: Set<String>)
+    /**
+     * [ids] are the apps' [MediaApp.shortcutId]s. Their order only counts once the user chose
+     * one ([ordered]); until then the apps are shown in the order they are found in.
+     */
+    data class AppList(val name: String, val ids: Set<String>, val ordered: Boolean = false)
 
     /** Every list, also the empty ones, which only the settings care about. */
     fun load(ctx: Context): List<AppList> {
@@ -38,7 +41,8 @@ object SwitcherLists {
             List(array.length()) { i ->
                 val list = array.getJSONObject(i)
                 val ids = list.getJSONArray("apps")
-                AppList(list.getString("name"), List(ids.length()) { ids.getString(it) }.toSet())
+                AppList(list.getString("name"), List(ids.length()) { ids.getString(it) }.toSet(),
+                    list.optBoolean("ordered"))
             }
         } catch (e: JSONException) {
             android.util.Log.w("SwitcherLists", "can't read the lists", e)
@@ -59,7 +63,7 @@ object SwitcherLists {
         val edit = CarRail.Settings.preferences(ctx).edit().remove(KEY_OLD_CHOICE)
         if (lists.isEmpty()) edit.remove(KEY)
         else edit.putString(KEY, JSONArray(lists.map {
-            JSONObject().put("name", it.name).put("apps", JSONArray(it.ids.sorted()))
+            JSONObject().put("name", it.name).put("apps", JSONArray(it.ids.toList())).put("ordered", it.ordered)
         }).toString())
         edit.apply()
     }
@@ -79,9 +83,34 @@ object SwitcherLists {
 
     /** [lists] with [app] in the one at [target] and nowhere else; null takes it out of all. */
     fun move(lists: List<AppList>, app: MediaApp, target: Int?): List<AppList> = lists.mapIndexed { i, list ->
-        val without = list.ids.filterNotTo(HashSet()) { contains(setOf(it), app) }
+        val without = list.ids.filterNotTo(LinkedHashSet()) { contains(setOf(it), app) }
         if (i == target) without += app.shortcutId
         list.copy(ids = without)
+    }
+
+    /** Those of [apps] that are in [list], in its order. */
+    fun arrange(list: AppList, apps: List<MediaApp>): List<MediaApp> {
+        val mine = apps.filter { contains(list.ids, it) }
+        if (!list.ordered) return mine
+        val ids = list.ids.toList()
+        return mine.sortedBy { app ->
+            ids.indexOf(app.shortcutId).takeIf { it >= 0 } ?: ids.indexOfFirst { contains(setOf(it), app) }
+        }
+    }
+
+    /**
+     * [list] with its apps in the order of [apps]. Ids of apps that are not among them, such as
+     * one that is not installed right now, keep their place.
+     */
+    fun reorder(list: AppList, apps: List<MediaApp>): AppList {
+        val next = apps.iterator()
+        val ids = LinkedHashSet<String>()
+        for (id in list.ids) {
+            if (apps.none { contains(setOf(id), it) }) ids += id
+            else if (next.hasNext()) ids += next.next().shortcutId
+        }
+        next.forEach { ids += it.shortcutId }
+        return list.copy(ids = ids, ordered = true)
     }
 
     /**

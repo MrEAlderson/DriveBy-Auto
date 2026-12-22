@@ -28,6 +28,22 @@ object FytHeadUnit : HeadUnit {
 
     override fun detect(ctx: Context) = ctx.packageManager.resolveService(service(), 0) != null
 
+    private var phoneBook: FytPhoneBook? = null
+
+    override fun followPhoneBook(
+        ctx: Context,
+        onContacts: (List<PhoneBook.Entry>) -> Unit,
+        onCalls: (PhoneBook.CallKind, List<PhoneBook.Call>) -> Unit,
+    ) {
+        stopPhoneBook()
+        phoneBook = FytPhoneBook(ctx.applicationContext, onContacts, onCalls).also { it.start() }
+    }
+
+    override fun stopPhoneBook() {
+        phoneBook?.stop()
+        phoneBook = null
+    }
+
     override fun dial(ctx: Context, number: String): Boolean {
         val binder = AtomicReference<IBinder>()
         val connected = CountDownLatch(1)

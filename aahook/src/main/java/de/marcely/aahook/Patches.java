@@ -16,6 +16,7 @@ public final class Patches {
     public static final String MORPHE_BUTTONS = "morphe_maps_buttons";
     public static final String FYT_BIGGER_UI = "fyt_bigger_ui";
     public static final String FYT_BT_DEVICES = "fyt_bt_device_setting";
+    public static final String FYT_PHONE_LAYOUT = "fyt_phone_layout";
 
     /** Must be the same name as in TestAuto's `AppPatches`. */
     private static final String KEY = "testauto_disabled_patches";

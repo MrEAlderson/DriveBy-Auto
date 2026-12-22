@@ -218,7 +218,8 @@ class CarRail(
             // From an app that is in none, and as nothing was picked yet, every listed app.
             val address = activity.intent?.data?.takeIf { it.scheme == "testauto" }
             val own = if (showingEveryList || address == null) null else SwitcherLists.ofScreen(lists, address)
-            shown = apps.filter { app -> (own?.let(::listOf) ?: lists).any { SwitcherLists.contains(it.ids, app) } }
+            // Several lists come one after the other, each in its own order.
+            shown = (own?.let(::listOf) ?: lists).flatMap { SwitcherLists.arrange(it, apps) }.distinctBy { it.shortcutId }
             // With more than one list, the drawer says which one this is, if the user named it.
             if (own != null && lists.size > 1 && !SwitcherLists.hasDefaultName(activity, own)) {
                 launcherTitle?.text = own.name
@@ -491,6 +492,11 @@ class CarRail(
             return lists.isEmpty() || SwitcherLists.ofScreen(lists, address) != null
         }
 
+        private const val KEY_FOLLOW_PLAYBACK = "follow_playback"
+        /** The universal app changes to the media app that starts playing ([PlaybackFollower]). */
+        fun followPlayback(ctx: Context) = prefs(ctx).getBoolean(KEY_FOLLOW_PLAYBACK, true)
+        fun setFollowPlayback(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_FOLLOW_PLAYBACK, on).apply()
+
         const val KEY_ANDROID_APPS_ENABLED = "android_apps_enabled"
         const val KEY_ANDROID_APPS = "android_apps"
         /** The packages of the ordinary Android apps the user added to the app switcher. */
@@ -556,6 +562,7 @@ class CarRail(
             FYT_ADAPTIVE_RATIO("fyt_adaptive_ratio", false),
             FYT_BIGGER_UI("fyt_bigger_ui", true),
             FYT_BT_DEVICES("fyt_bt_device_setting", true),
+            FYT_PHONE_LAYOUT("fyt_phone_layout", true),
         }
 
         private fun patchKey(patch: Patch) = "patch_" + patch.key
@@ -624,7 +631,12 @@ class CarRail(
         private const val KEY_PHONE_ACTIONS = "assistant_phone_actions"
         /** The assistant may set alarms and timers and send text messages ([PhoneActions]). */
         fun phoneActions(ctx: Context) = prefs(ctx).getBoolean(KEY_PHONE_ACTIONS, true)
-        fun setPhoneActions(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_PHONE_ACTIONS, on).apply()
+        fun setPhoneActions(ctx: Context, on: Boolean) {
+            prefs(ctx).edit().putBoolean(KEY_PHONE_ACTIONS, on).apply()
+            updateClock(ctx)
+        }
+        private fun updateClock(ctx: Context) =
+            Thread { de.marcely.testauto.assistant.actions.ClockActivity.update(ctx.applicationContext) }.start()
 
         private const val KEY_PHONE_ACTIONS_NOTICE = "assistant_phone_actions_notice"
         /** A toast when the phone has carried one out; failures always show. */
@@ -642,8 +654,10 @@ class CarRail(
             return if (de.marcely.testauto.headunit.HeadUnits.current(ctx) != null) de.marcely.testauto.assistant.actions.PhoneActions.Target.PHONE
             else de.marcely.testauto.assistant.actions.PhoneActions.Target.THIS_DEVICE
         }
-        fun setPhoneActionsTarget(ctx: Context, target: de.marcely.testauto.assistant.actions.PhoneActions.Target) =
+        fun setPhoneActionsTarget(ctx: Context, target: de.marcely.testauto.assistant.actions.PhoneActions.Target) {
             prefs(ctx).edit().putString(KEY_PHONE_ACTIONS_TARGET, target.name).apply()
+            updateClock(ctx)
+        }
 
         private const val KEY_VOICE_LANGUAGES = "voice_languages"
         /**

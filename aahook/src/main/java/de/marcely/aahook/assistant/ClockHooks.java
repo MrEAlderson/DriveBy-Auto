@@ -19,7 +19,8 @@ import java.util.List;
  * it gets ours. Gemini then stops or snoozes them with DISMISS_TIMER / DISMISS_ALARM /
  * SNOOZE_ALARM, which our app forwards to the phone like the alarms and timers it sets.
  *
- * Names of the Google app 17.82's own classes: elsewhere nothing is hooked (checked by signature).
+ * Goes by the names of the Google app's own classes, which every version changes ([VERSIONS]): in
+ * others nothing is hooked (checked by signature).
  */
 final class ClockHooks {
 
@@ -29,7 +30,69 @@ final class ClockHooks {
     private static volatile long askedAt;
     private static volatile boolean phone;
 
+    /** What this needs is called in one version of the Google app. */
+    private static final class Names {
+        final String message, timerList, alarmList, timers, timersResult, alarms, apps;
+
+        /**
+         * [message]: what all protobuf messages extend. [timerList], [alarmList]: Google Clock's
+         * answers. [timers], [alarms]: what reads them into Gemini's context, the former as a
+         * [timersResult]. [apps]: tells whether an app is installed.
+         */
+        Names(String message, String timerList, String alarmList, String timers, String timersResult, String alarms, String apps) {
+            this.message = message;
+            this.timerList = timerList;
+            this.alarmList = alarmList;
+            this.timers = timers;
+            this.timersResult = timersResult;
+            this.alarms = alarms;
+            this.apps = apps;
+        }
+    }
+
+    /**
+     * To find them in a new version: the two lists by the text of their newMessageInfo (it stays the
+     * same), the readers by "Failed to fetch timers context" and "... alarms context", [apps] by
+     * "Ma-Robin-ProviderUtil".
+     */
+    private static final Names[] VERSIONS = {
+        new Names("hunx", "hdxe", "hdrp", "arku", "aqxn", "arbh", "asro"), // 17.85.19
+        new Names("hnqp", "gxei", "gwyt", "aqwe", "aqjr", "aqnk", "asca"), // 17.82
+    };
+
     private ClockHooks() { }
+
+    /** The names that fit this Google app; null if none do. */
+    private static Names names(ClassLoader loader) {
+        for (Names n : VERSIONS) {
+            Class<?> message = XposedHelpers.findClassIfExists(n.message, loader);
+            Class<?> timerList = XposedHelpers.findClassIfExists(n.timerList, loader);
+            Class<?> alarmList = XposedHelpers.findClassIfExists(n.alarmList, loader);
+            Class<?> timers = XposedHelpers.findClassIfExists(n.timers, loader);
+            Class<?> alarms = XposedHelpers.findClassIfExists(n.alarms, loader);
+            if (message == null || timerList == null || alarmList == null || timers == null || alarms == null) continue;
+            if (timerList.getSuperclass() != message || alarmList.getSuperclass() != message) continue;
+            if (parser(message) == null || timersReader(timers, n) == null || alarmsReader(alarms, alarmList) == null) continue;
+            return n;
+        }
+        return null;
+    }
+
+    private static Method timersReader(Class<?> timers, Names n) {
+        for (Method m : timers.getDeclaredMethods()) {
+            Class<?>[] params = m.getParameterTypes();
+            if (params.length == 2 && params[1] == List.class && n.timersResult.equals(m.getReturnType().getName())) return m;
+        }
+        return null;
+    }
+
+    private static Method alarmsReader(Class<?> alarms, Class<?> alarmList) {
+        for (Method m : alarms.getDeclaredMethods()) {
+            Class<?>[] params = m.getParameterTypes();
+            if (params.length == 2 && params[1] == alarmList) return m;
+        }
+        return null;
+    }
 
     /** Whether alarms and timers go to the phone now: our session, and our app says so. */
     private static boolean phone(AssistantBridge.RealAa realAa) {
@@ -52,47 +115,37 @@ final class ClockHooks {
 
     static void install(ClassLoader loader, final AssistantBridge.RealAa realAa) {
         try {
-            final Method parse = parser(loader);
-            final Class<?> timerList = XposedHelpers.findClassIfExists("gxei", loader);
-            final Class<?> alarmList = XposedHelpers.findClassIfExists("gwyt", loader);
-            Class<?> timers = XposedHelpers.findClassIfExists("aqwe", loader);
-            Class<?> alarms = XposedHelpers.findClassIfExists("aqnk", loader);
-            if (parse == null || timerList == null || alarmList == null || timers == null || alarms == null) {
+            Names names = names(loader);
+            if (names == null) {
                 XposedBridge.log("AAHook: clock: another Google app version, timers and alarms not handed over");
                 return;
             }
-            int hooked = 0;
-            for (Method m : timers.getDeclaredMethods()) {
-                Class<?>[] params = m.getParameterTypes();
-                if (params.length != 2 || params[1] != List.class || !"aqjr".equals(m.getReturnType().getName())) continue;
-                XposedBridge.hookMethod(m, new XC_MethodHook() {
-                    @Override protected void beforeHookedMethod(MethodHookParam p) {
-                        if (p.args[1] instanceof List && !((List<?>) p.args[1]).isEmpty()) return;
-                        Object list = ours(realAa, "timers", parse, timerList);
-                        Object entries = list == null ? null : XposedHelpers.getObjectField(list, "c");
-                        if (entries instanceof List && !((List<?>) entries).isEmpty()) p.args[1] = entries;
-                    }
-                });
-                hooked++;
-            }
-            for (Method m : alarms.getDeclaredMethods()) {
-                Class<?>[] params = m.getParameterTypes();
-                if (params.length != 2 || params[1] != alarmList) continue;
-                XposedBridge.hookMethod(m, new XC_MethodHook() {
-                    @Override protected void beforeHookedMethod(MethodHookParam p) {
-                        Object own = p.args[1];
-                        Object ownEntries = own == null ? null : XposedHelpers.getObjectField(own, "c");
-                        if (ownEntries instanceof List && !((List<?>) ownEntries).isEmpty()) return;
-                        Object list = ours(realAa, "alarms", parse, alarmList);
-                        Object entries = list == null ? null : XposedHelpers.getObjectField(list, "c");
-                        if (entries instanceof List && !((List<?>) entries).isEmpty()) p.args[1] = list;
-                    }
-                });
-                hooked++;
-            }
+            final Method parse = parser(XposedHelpers.findClass(names.message, loader));
+            final Class<?> timerList = XposedHelpers.findClass(names.timerList, loader);
+            final Class<?> alarmList = XposedHelpers.findClass(names.alarmList, loader);
+            Class<?> timers = XposedHelpers.findClass(names.timers, loader);
+            Class<?> alarms = XposedHelpers.findClass(names.alarms, loader);
+            XposedBridge.hookMethod(timersReader(timers, names), new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam p) {
+                    if (p.args[1] instanceof List && !((List<?>) p.args[1]).isEmpty()) return;
+                    Object list = ours(realAa, "timers", parse, timerList);
+                    Object entries = list == null ? null : XposedHelpers.getObjectField(list, "c");
+                    if (entries instanceof List && !((List<?>) entries).isEmpty()) p.args[1] = entries;
+                }
+            });
+            XposedBridge.hookMethod(alarmsReader(alarms, alarmList), new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam p) {
+                    Object own = p.args[1];
+                    Object ownEntries = own == null ? null : XposedHelpers.getObjectField(own, "c");
+                    if (ownEntries instanceof List && !((List<?>) ownEntries).isEmpty()) return;
+                    Object list = ours(realAa, "alarms", parse, alarmList);
+                    Object entries = list == null ? null : XposedHelpers.getObjectField(list, "c");
+                    if (entries instanceof List && !((List<?>) entries).isEmpty()) p.args[1] = list;
+                }
+            });
             // Stopping, pausing or snoozing one, Gemini only asks Google Clock (by links our app
             // reads): in our session it is "installed".
-            Class<?> apps = XposedHelpers.findClassIfExists("asca", loader);
+            Class<?> apps = XposedHelpers.findClassIfExists(names.apps, loader);
             Method installed = apps == null ? null : XposedHelpers.findMethodExactIfExists(apps, "h", String.class);
             if (installed != null && installed.getReturnType() == boolean.class) {
                 XposedBridge.hookMethod(installed, new XC_MethodHook() {
@@ -100,12 +153,13 @@ final class ClockHooks {
                         if (GOOGLE_CLOCK.equals(p.args[0]) && !Boolean.TRUE.equals(p.getResult()) && phone(realAa)) p.setResult(true);
                     }
                 });
-                hooked++;
+            } else {
+                XposedBridge.log("AAHook: clock: can't stand in for Google Clock, nothing stops an alarm");
             }
             // Android compiles the small private readers into their callers: those have to call them.
             deoptimize(timers);
             deoptimize(alarms);
-            if (hooked != 3) XposedBridge.log("AAHook: clock: hooked " + hooked + " of 3");
+            XposedBridge.log("AAHook: clock: timers and alarms are handed over");
         } catch (Throwable t) {
             XposedBridge.log("AAHook: clock: " + t);
         }
@@ -165,9 +219,7 @@ final class ClockHooks {
     }
 
     /** The Google app's protobuf: GeneratedMessageLite.parseFrom(defaultInstance, bytes, registry). */
-    private static Method parser(ClassLoader loader) {
-        Class<?> lite = XposedHelpers.findClassIfExists("hnqp", loader);
-        if (lite == null) return null;
+    static Method parser(Class<?> lite) {
         for (Method m : lite.getDeclaredMethods()) {
             Class<?>[] p = m.getParameterTypes();
             if (Modifier.isStatic(m.getModifiers()) && p.length == 3 && p[0] == lite && p[1] == byte[].class

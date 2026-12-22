@@ -438,6 +438,10 @@
                         layout="@layout/item_setting" />
 
                     <include
+                        android:id="@+id/set_follow_playback"
+                        layout="@layout/item_setting" />
+
+                    <include
                         android:id="@+id/set_switcher_apps"
                         layout="@layout/item_setting_dropdown" />
                 </LinearLayout>
@@ -502,6 +506,10 @@
 
                     <include
                         android:id="@+id/set_patch_fyt_bt"
+                        layout="@layout/item_setting" />
+
+                    <include
+                        android:id="@+id/set_patch_fyt_phone"
                         layout="@layout/item_setting" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>

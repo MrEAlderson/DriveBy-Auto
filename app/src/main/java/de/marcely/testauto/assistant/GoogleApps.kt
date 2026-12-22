@@ -11,6 +11,7 @@ import de.marcely.testauto.apps.AppIdentity
 import de.marcely.testauto.ui.CarRail
 import de.marcely.testauto.util.RootShell
 import de.marcely.testauto.headunit.HeadUnits
+import de.marcely.testauto.headunit.PhoneBook
 
 /**
  * The copies of the Google app the assistant can run in: Google's own and patched ones, which
@@ -97,10 +98,17 @@ object GoogleApps {
         // unless messages go through the connected phone (the module catches them on the way).
         val viaPhone = de.marcely.testauto.assistant.actions.PhoneActions.target(ctx) ==
             de.marcely.testauto.assistant.actions.PhoneActions.Target.PHONE
-        val needed = if (HeadUnits.active(ctx) != null && !viaPhone) NEEDED else NEEDED + SEND_SMS
+        val onHeadUnit = HeadUnits.active(ctx) != null
+        val needed = if (onHeadUnit && !viaPhone) NEEDED else NEEDED + SEND_SMS
         grant(ctx, pkg, needed)
+        // There the last calls are those of the connected phone (PhoneBook). Android may keep this one
+        // to itself: not together with the others, which it would hold up.
+        if (onHeadUnit) grant(ctx, pkg, listOf(Manifest.permission.READ_CALL_LOG))
         // The calls the assistant places are started by this app ([CarIntents]).
         grant(ctx, ctx.packageName, listOf(Manifest.permission.CALL_PHONE))
+        // The contacts and last calls it looks up come from the head unit, through this app too.
+        PhoneBook.permissions(ctx).forEach { grant(ctx, ctx.packageName, listOf(it)) }
+        PhoneBook.update(ctx)
         // What is still missing now (no root, or taken away): the caller tells the user.
         return needed.filter { ctx.packageManager.checkPermission(it, pkg) != PackageManager.PERMISSION_GRANTED }
             .map { NAMES[it] ?: it.substringAfterLast('.') }.distinct()

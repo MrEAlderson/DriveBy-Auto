@@ -1,8 +1,11 @@
 package de.marcely.testauto.assistant
 
 import com.google.android.gearhead.sdk.assistant.MessagingInfo
+import de.marcely.testauto.apps.AppCopies
 import de.marcely.testauto.apps.MediaApp
 import de.marcely.testauto.assistant.actions.PhoneActions
+import de.marcely.testauto.projection.CarProjection
+import de.marcely.testauto.projection.Guidance
 import de.marcely.testauto.ui.CarRail
 import de.marcely.testauto.voice.CarScreens
 import java.util.concurrent.TimeUnit
@@ -12,6 +15,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import io.grpc.CallOptions
 import io.grpc.ManagedChannel
@@ -23,6 +27,7 @@ import io.grpc.binder.SecurityPolicy
 import io.grpc.stub.ClientCalls
 import io.grpc.stub.StreamObserver
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import kotlin.random.Random
 
 /**
@@ -67,6 +72,8 @@ class GoogleAssistantLink private constructor(
         conversation: MessagingInfo? = null,
         /** False: a failure is only logged, the link stays (what the call was for is merely missing). */
         essential: Boolean = true,
+        /** Instead of failing, if it returns true. Main thread. */
+        recover: () -> Boolean = { false },
         onResponse: (Wire.Message) -> Unit,
     ) {
         // A conversation rides along in the call's metadata, as with Android Auto.
@@ -84,7 +91,11 @@ class GoogleAssistantLink private constructor(
                 main.post { onResponse(response) }
             }
             override fun onError(t: Throwable) {
-                if (essential) failed(name, t) else Log.w(TAG, "$name failed", t)
+                if (!essential) {
+                    Log.w(TAG, "$name failed", t)
+                    return
+                }
+                main.post { if (!recover()) failed(name, t) }
             }
             override fun onCompleted() {}
         })
@@ -106,19 +117,25 @@ class GoogleAssistantLink private constructor(
     fun connect(listener: Listener) {
         this.listener = listener
         if (requests != null) return listener.onConnected()
-        unary("GetAssistantFeatureFlags", ByteArray(0)) { register() }
+        // Meanwhile: the session needs them as soon as it can start.
+        early = fetchConversations()
+        val asked = SystemClock.elapsedRealtime()
+        unary("GetAssistantFeatureFlags", ByteArray(0)) { register(SystemClock.elapsedRealtime() - asked) }
     }
 
     /** [listener] is gone and must not be told anything more. */
     fun release(listener: Listener) {
         if (this.listener !== listener) return
         this.listener = null
+        early?.cancel(true)
+        early = null
         starts++
         // The Google app takes one car at a time: a real Android Auto must find it free.
         drop()
     }
 
-    private fun register() {
+    /** [answeredIn]: how long the Google app just took to answer, in ms. */
+    private fun register(answeredIn: Long) {
         if (requests != null) return
         val config = Wire.Writer()
             .int(1, API_VERSION)
@@ -142,8 +159,28 @@ class GoogleAssistantLink private constructor(
         })
         stream.onNext(first)
         requests = stream
-        // Nothing answers a registration: give the assistant a moment to take it.
-        main.postDelayed({ listener?.onConnected() }, REGISTER_MS)
+        // Nothing answers a registration: give the assistant a moment to take it. It goes through
+        // the same checks for it as for its last answer, which says how fast it is just now.
+        val wait = (answeredIn * 5 / 4).coerceIn(REGISTER_MIN_MS, REGISTER_MAX_MS)
+        hurried = wait < REGISTER_MAX_MS
+        Log.i(TAG, "registered, answer took $answeredIn ms, waiting $wait ms")
+        main.postDelayed({ listener?.onConnected() }, wait)
+    }
+
+    /** The session was started sooner than is safe for every phone: worth a second try. Main thread. */
+    private var hurried = false
+
+    /**
+     * Starts the session once more if the registration may not have been through the first time.
+     * For when the assistant doesn't react to the start; false if there is no reason to.
+     */
+    fun retryIfHurried(microphone: String, delayMs: Long = 0): Boolean {
+        if (!hurried || listener == null || requests == null) return false
+        hurried = false
+        val start = starts
+        Log.w(TAG, "starting the session again")
+        main.postDelayed({ if (start == starts && listener != null) startSession(microphone) }, delayMs)
+        return true
     }
 
     private fun installed(packageName: String): Boolean =
@@ -170,7 +207,10 @@ class GoogleAssistantLink private constructor(
         val pm = context.packageManager
         val media = pm.queryIntentServices(Intent("android.media.browse.MediaBrowserService"), 0)
         val car = pm.queryIntentServices(Intent("androidx.car.app.CarAppService"), 0)
-        return ((media + car).map { it.serviceInfo.packageName } + (NAVIGATION_APPS + MEDIA_APPS).filter(::installed))
+        val installed = (media + car).map { it.serviceInfo.packageName }
+        // A patched player goes by the original's name too, the only one the assistant asks for.
+        val copied = MEDIA_APPS.filter { stock -> installed.any { AppCopies.isCopy(it, stock) } }
+        return (installed + (NAVIGATION_APPS + MEDIA_APPS).filter(::installed) + copied)
             .distinct()
     }
 
@@ -194,7 +234,8 @@ class GoogleAssistantLink private constructor(
     fun startSession(microphone: String, sessionType: Int = 1, trigger: Int = 1) {
         val start = ++starts
         // InsaneNotifSync may have to start first: the microphone doesn't wait long for it.
-        val fetch = executor.submit<List<MessagingInfo>> { conversationsFor() }
+        val fetch = early ?: fetchConversations()
+        early = null
         executor.execute {
             val conversations = try {
                 fetch.get(CONVERSATIONS_WAIT_MS, TimeUnit.MILLISECONDS)
@@ -209,6 +250,12 @@ class GoogleAssistantLink private constructor(
             }
         }
     }
+
+    /** The conversations for the next session, asked for while still connecting. Main thread. */
+    private var early: Future<List<MessagingInfo>>? = null
+
+    private fun fetchConversations(): Future<List<MessagingInfo>> =
+        executor.submit<List<MessagingInfo>> { conversationsFor() }
 
     /** Counts session starts and their ends: a start still fetching sees that it's no longer wanted. Main thread. */
     private var starts = 0
@@ -266,13 +313,19 @@ class GoogleAssistantLink private constructor(
             .message(2) { // the car's state: where the user is in it
                 // Categories as the Google app numbers them: 1 is media, 2 is navigation.
                 val map = navigationApp()
+                // A patched copy of Maps is Maps to the assistant, which only knows that by name: of
+                // that it asks what it is doing ([GmmStateService]).
+                val usual = if (map in CarProjection.projectionPackages(context)) MediaApp.MAPS_PACKAGE else map
                 message(1) { int(1, 2); string(2, map.orEmpty()) }
-                bool(2, false)
-                int(3, 0)
-                string(5, "")
-                int(6, 0)
+                // Without guidance under way, it says so instead of ending it.
+                bool(2, Guidance.isActive(context))
+                // For "when do I arrive?": the seconds left, and the distance as it is shown.
+                val rest = Guidance.rest()
+                int(3, rest.secondsLeft)
+                string(5, rest.distance)
+                int(6, rest.unit)
                 // The car's usual app for each.
-                map?.let { app -> message(4) { int(1, 2); string(2, app) } }
+                usual?.let { app -> message(4) { int(1, 2); string(2, app) } }
                 defaultApp(MEDIA_APPS)?.let { app -> message(4) { int(1, 1); string(2, app) } }
                 message(7) { }
             }
@@ -280,7 +333,10 @@ class GoogleAssistantLink private constructor(
             .bool(4, false)
             .message(5) { message(1) { int(1, now / 1000); int(2, ((now % 1000) * 1_000_000).toInt()) }; int(3, 3) }
             .toByteArray()
-        unary("StartAssistantSession", request, conversations.firstOrNull()) { sendConversation(it) }
+        val start = starts
+        unary("StartAssistantSession", request, conversations.firstOrNull(),
+            // One that was stopped meanwhile is nobody's failure to recover from.
+            recover = { start == starts && retryIfHurried(microphone, REGISTER_MAX_MS) }) { sendConversation(it) }
     }
 
     /** The user is done with the session before the assistant is: its microphone closes. */
@@ -306,7 +362,8 @@ class GoogleAssistantLink private constructor(
             return GoogleAssistantLink(context.applicationContext, app).also { shared = it }
         }
 
-        private const val REGISTER_MS = 700L
+        private const val REGISTER_MIN_MS = 250L
+        private const val REGISTER_MAX_MS = 700L
         private const val CONVERSATIONS_WAIT_MS = 600L
         /** How long ago the assistant may have covered a car screen that still counts as on show. */
         private const val SCREEN_COVERED_MS = 5_000L

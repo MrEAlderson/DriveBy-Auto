@@ -12,6 +12,15 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Calls the assistant places (assistant/CarIntents). Head units without telephony install too. -->
     <uses-permission android:name="android.permission.CALL_PHONE" />
+    <!-- What Maps tells the assistant about the navigation (assistant/MapState): Google's, and patched ones. -->
+    <uses-permission android:name="com.google.android.apps.maps.permission.ASSISTANT_GRPC_SYNC" />
+    <uses-permission android:name="org.ungoogled.android.apps.maps.permission.ASSISTANT_GRPC_SYNC" />
+    <uses-permission android:name="org.ungoogled.android.apps.maps.microg.permission.ASSISTANT_GRPC_SYNC" />
+    <!-- On a head unit: the connected phone's contacts and last calls, for the assistant (headunit/PhoneBook). -->
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
+    <uses-permission android:name="android.permission.WRITE_CALL_LOG" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.WRITE_CONTACTS" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <!-- Installing the AA Spoof module, and Android Auto from an APK the user picks (only if Google-signed). -->
@@ -255,6 +264,28 @@
             android:launchMode="singleInstance"
             android:taskAffinity=""
             android:theme="@style/Theme.TestAuto.Assistant" />
+
+        <!-- The clock app where there is none (ClockActivity turns it on). -->
+        <activity
+            android:name=".assistant.actions.ClockActivity"
+            android:enabled="false"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/assistant_label"
+            android:noHistory="true"
+            android:permission="com.android.alarm.permission.SET_ALARM"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.SET_ALARM" />
+                <action android:name="android.intent.action.SET_TIMER" />
+                <action android:name="android.intent.action.DISMISS_ALARM" />
+                <action android:name="android.intent.action.DISMISS_TIMER" />
+                <action android:name="android.intent.action.SNOOZE_ALARM" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.VOICE" />
+            </intent-filter>
+        </activity>
 
         <receiver
             android:name=".install.ApkInstaller$ResultReceiver"

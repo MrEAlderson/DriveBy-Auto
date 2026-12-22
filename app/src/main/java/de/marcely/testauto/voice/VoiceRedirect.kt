@@ -3,6 +3,7 @@ package de.marcely.testauto.voice
 import android.content.Context
 import android.util.Log
 import de.marcely.testauto.ui.CarRail
+import de.marcely.testauto.apps.AppCopies
 import de.marcely.testauto.apps.MediaApp
 import de.marcely.testauto.session.Navigation
 import de.marcely.testauto.apps.Shortcuts
@@ -25,11 +26,12 @@ object VoiceRedirect {
 
     private val LEFT_ALONE = Outcome(false)
 
-    private fun isMedia(app: MediaApp) = !app.android && !app.messaging && !app.isNav &&
+    fun isMedia(app: MediaApp) = !app.android && !app.messaging && !app.isNav &&
         (app.carAppCategory == null || app.carAppCategory == MediaApp.CATEGORY_MEDIA)
 
     private fun fits(command: VoiceCommand, app: MediaApp) = when (command) {
         is VoiceCommand.Play -> isMedia(app)
+        is VoiceCommand.Show -> app.projection
         is VoiceCommand.Navigate, is VoiceCommand.Control -> app.isNav && (app.projection || app.isCarApp)
     }
 
@@ -37,8 +39,14 @@ object VoiceRedirect {
     private fun means(ctx: Context, pkg: String, app: MediaApp): Boolean = app.packageName == pkg ||
         pkg == MediaApp.MAPS_PACKAGE && app.projection && app.packageName in CarProjection.projectionPackages(ctx)
 
+    /** The app [command] names; for a player, its patched copy where one is installed. */
+    private fun named(command: VoiceCommand, apps: List<MediaApp>): String? = command.packageName?.let { pkg ->
+        if (command !is VoiceCommand.Play) pkg
+        else AppCopies.preferred(pkg, apps.filter(::isMedia).map { it.packageName })
+    }
+
     /** Whether the switcher of a window showing [from] offers [to]. */
-    private fun offers(lists: List<SwitcherLists.AppList>, from: MediaApp, to: MediaApp): Boolean {
+    fun offers(lists: List<SwitcherLists.AppList>, from: MediaApp, to: MediaApp): Boolean {
         if (lists.isEmpty()) return true
         // From an app in no list, every listed one is offered.
         val own = SwitcherLists.ofScreen(lists, from)?.let(::listOf) ?: lists
@@ -52,7 +60,7 @@ object VoiceRedirect {
     fun handle(ctx: Context, command: VoiceCommand, apps: List<MediaApp>, since: Long): Outcome {
         val screens = CarScreens.seen(since)
         if (screens.isEmpty()) return LEFT_ALONE
-        val named = command.packageName
+        val named = named(command, apps)
         val ofKind = screens.filter { fits(command, it.screen.shownApp!!) }
         val standard = if (command !is VoiceCommand.Play) CarRail.Settings.navigationApp(ctx) else null
         // The one that plays, or is the standard one; then the one used last.
@@ -86,9 +94,9 @@ object VoiceRedirect {
      * else for a destination the standard navigation app's (or Maps'). Main thread.
      */
     fun open(ctx: Context, command: VoiceCommand, apps: List<MediaApp>): Boolean {
-        val named = command.packageName
+        val named = named(command, apps)
         val target = when (command) {
-            is VoiceCommand.Navigate -> {
+            is VoiceCommand.Navigate, is VoiceCommand.Show -> {
                 val maps = Navigation.among(apps).filter { fits(command, it) }
                 named?.let { pkg -> maps.filter { means(ctx, pkg, it) }.maxByOrNull { it.packageName == pkg } }
                     ?: Navigation.standard(ctx, maps)
@@ -104,8 +112,12 @@ object VoiceRedirect {
         } else null
         Log.i(TAG, "${command.javaClass.simpleName} opens ${target.packageName}'s car screen")
         CarScreens.dropWaiting()
-        if (command is VoiceCommand.Navigate) Navigation.send(target.packageName, command.destination)
-        else VoicePlayer.play(ctx, player!!, command as VoiceCommand.Play)
+        when (command) {
+            is VoiceCommand.Navigate -> Navigation.send(target.packageName, command.destination)
+            is VoiceCommand.Show -> Navigation.send(target.packageName, command.link)
+            is VoiceCommand.Play -> VoicePlayer.play(ctx, player!!, command)
+            is VoiceCommand.Control -> Unit
+        }
         try {
             ctx.startActivity(Shortcuts.launchIntent(ctx, target).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (e: Exception) {
@@ -135,6 +147,7 @@ object VoiceRedirect {
         when (command) {
             is VoiceCommand.Navigate -> Navigation.send(target.packageName, command.destination)
             is VoiceCommand.Control -> Navigation.send(target.packageName, command.link)
+            is VoiceCommand.Show -> Navigation.send(target.packageName, command.link)
             is VoiceCommand.Play -> VoicePlayer.play(ctx, player!!, command)
         }
         if (switching) {

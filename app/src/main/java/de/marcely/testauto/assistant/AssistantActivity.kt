@@ -114,7 +114,9 @@ class AssistantActivity : AppCompatActivity(), GoogleAssistantLink.Listener, Ass
         screen.setBackgroundColor(SCRIM)
         screen.setOnClickListener { finish() }
         screen.addView(plateRow, FrameLayout.LayoutParams(-1, 0, Gravity.BOTTOM))
+        screen.alpha = 0f
         attachScreen()
+        screen.animate().alpha(1f).setDuration(FADE_IN_MS)
         ContextCompat.registerReceiver(this, plateRequest,
             IntentFilter(ACTION_PLATE).apply { addAction(ACTION_CAR_INTENT); addAction(LentCarApps.ACTION) }, ContextCompat.RECEIVER_EXPORTED)
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) begin()
@@ -126,10 +128,18 @@ class AssistantActivity : AppCompatActivity(), GoogleAssistantLink.Listener, Ass
 
     /**
      * The system's navigation bar is left as it was: where it was hidden it stays hidden (this
-     * window taking the focus would bring it up), where it was seen it stays seen. What counts is
-     * the first insets this window gets, before it asks for anything.
+     * window taking the focus would bring it up), where it was seen it stays seen. Asked for
+     * before this window is there, it comes with that wish, and the bar doesn't show in between.
      */
     private fun watchNavigationBar() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            keepNavigationBarHidden = !windowManager.currentWindowMetrics.windowInsets
+                .isVisible(android.view.WindowInsets.Type.navigationBars())
+            Log.i(TAG, "navigation bar was ${if (keepNavigationBarHidden) "hidden" else "seen"}")
+            if (keepNavigationBarHidden) hideNavigationBar()
+            return
+        }
+        // Older Android only tells with the first insets this window gets.
         var decided = false
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { view, insets ->
             if (!decided) {
@@ -265,7 +275,12 @@ class AssistantActivity : AppCompatActivity(), GoogleAssistantLink.Listener, Ass
 
     override fun onConnected() {
         running = true
-        link?.startSession(AssistantMicProvider.URI.toString())
+        val microphone = AssistantMicProvider.URI.toString()
+        link?.startSession(microphone)
+        // The plate is asked for right after the start, if the assistant took it.
+        window.decorView.postDelayed({
+            if (running && plate == null && !isFinishing && !isDestroyed) link?.retryIfHurried(microphone)
+        }, PLATE_WAIT_MS)
     }
 
     override fun onFailure(what: String, error: Throwable) {
@@ -353,6 +368,8 @@ class AssistantActivity : AppCompatActivity(), GoogleAssistantLink.Listener, Ass
         const val PLATE_WIDTH_DP = 800
         const val PLATE_HEIGHT_DP = 130
         const val SCRIM = 0x99000000.toInt()
+        const val FADE_IN_MS = 150L
+        const val PLATE_WAIT_MS = 1_500L
         /** As in :aahook's AssistantPlate. */
         const val ACTION_PLATE = "de.marcely.testauto.assistant.PLATE"
         const val STATUS_FOR_ANDROID_AUTO = "com.google.android.voicesearch.UPDATE_TOOL_STATUS_GEARHEAD"

@@ -18,6 +18,8 @@ object ModuleScope {
         "-c ${CarProjection.CATEGORY_PROJECTION} | " +
         "sed -n 's|^ *\\([A-Za-z0-9_.]*\\)/${CarProjection.MAPS_SERVICE}\$|\\1|p'"
     private const val FYT_MEDIA = "com.syu.music"
+    /** The Bluetooth phone of FYT head units, which runs all the time. */
+    const val FYT_PHONE = "com.syu.bt"
     private const val EXIT_ALREADY = 10
 
     enum class Result { ALREADY, CHANGED, FAILED }
@@ -129,6 +131,51 @@ object ModuleScope {
         return ok
     }
 
+    /** The module build (by its time of installation) the head unit's phone is known to run with. */
+    private var phoneReadyFor = 0L
+
+    /**
+     * Has the head unit's Bluetooth phone run with the installed module: adds it to the scope, and
+     * restarts it if it wasn't there or has been running since before the module was installed.
+     * [activate] does that too, but only where this app installs the module. As the phone runs
+     * from boot on, it would otherwise go without until the next one. [then] runs on the main
+     * thread, whatever happens.
+     */
+    fun ensurePhoneThen(context: android.content.Context, then: () -> Unit) {
+        val app = context.applicationContext
+        Thread {
+            try {
+                ensurePhone(app)
+            } catch (e: Exception) {
+                android.util.Log.w("ModuleScope", "can't ensure the head unit's phone", e)
+            }
+            main.post { then() }
+        }.start()
+    }
+
+    @Synchronized
+    private fun ensurePhone(context: android.content.Context) {
+        val installed = try {
+            context.packageManager.getPackageInfo(MODULE, 0).lastUpdateTime
+        } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+            return
+        }
+        if (installed == phoneReadyFor) return
+        // As the kernel counts a process' start: in hundredths of a second since boot.
+        val since = (android.os.SystemClock.elapsedRealtime() - (System.currentTimeMillis() - installed)) / 10
+        val listed = "$CLI scope ls $MODULE | awk -v p='$FYT_PHONE' '\$1==p{f=1} END{exit !f}'"
+        val script = "[ -x $CLI ] || exit 1; new=0; " +
+            "$listed || { $CLI scope add $MODULE $FYT_PHONE/0 >/dev/null 2>&1; $listed || exit 1; new=1; }; " +
+            "for i in \$(ps -A -o PID,NAME | awk -v p=$FYT_PHONE '\$2==p || index(\$2, p\":\")==1 {print \$1}'); do " +
+            "start=\$(sed 's/.*) //' /proc/\$i/stat | cut -d' ' -f20); " +
+            "[ \$new = 1 ] || [ \"\$start\" -lt $since ] || continue; " +
+            // Only once it is gone does a launch start it anew. Android does so by itself too.
+            "kill \$i; for n in 1 2 3 4 5 6 7 8 9 10; do [ -d /proc/\$i ] || break; sleep 0.2; done; " +
+            "[ -d /proc/\$i ] && exit 1; done; exit 0"
+        if (run(script) == 0) phoneReadyFor = installed
+        else android.util.Log.w("ModuleScope", "the head unit's phone runs without the module")
+    }
+
     /** The shell commands that kill the processes of the package in [variable]. */
     private fun kill(variable: String) = "for i in \$(ps -A -o PID,NAME | awk -v p=$variable " +
         "'\$2==p || index(\$2, p\":\")==1 {print \$1}'); do kill \$i; done"
@@ -165,11 +212,14 @@ object ModuleScope {
             "for p in \$($LIST_MAPS); do $CLI scope add $MODULE \$p/0 >/dev/null 2>&1; done; " +
             // On FYT head units the module also enlarges their media app's screens in our pane.
             "pm path $FYT_MEDIA >/dev/null 2>&1 && $CLI scope add $MODULE $FYT_MEDIA/0 >/dev/null 2>&1; " +
+            // And fits their Bluetooth phone to it.
+            "pm path $FYT_PHONE >/dev/null 2>&1 && $CLI scope add $MODULE $FYT_PHONE/0 >/dev/null 2>&1; " +
             // Only real app packages (with a dot): the scope may also hold "system" or "android".
             "for p in \$($CLI scope ls $MODULE | awk '\$1 ~ /^[A-Za-z0-9_]+[.][A-Za-z0-9_.]+\$/{print \$1}'); do " +
             "[ \$p = $ownPackage ] && continue; " +
             // Force-stopped, an assistant would lose its place as the phone's ([addAssistants]).
-            "case ' ${voiceAssistants.joinToString(" ")} ' in *\" \$p \"*) ${kill("\$p")};; " +
+            // Nor would the head unit's phone hear of calls: it runs all the time, and starts again itself.
+            "case ' ${(voiceAssistants + FYT_PHONE).joinToString(" ")} ' in *\" \$p \"*) ${kill("\$p")};; " +
             "*) am force-stop \$p;; esac; done; exit 0"
         return run(script) == 0
     }

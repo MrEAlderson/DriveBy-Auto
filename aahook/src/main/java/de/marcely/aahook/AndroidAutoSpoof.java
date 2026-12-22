@@ -13,6 +13,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage.LoadPackageParam;
 import de.marcely.aahook.assistant.AssistantBridge;
 import de.marcely.aahook.assistant.VoiceCommands;
 import de.marcely.aahook.headunit.FytMediaLayout;
+import de.marcely.aahook.headunit.FytPhoneLayout;
 import de.marcely.aahook.hosted.HostedApp;
 import de.marcely.aahook.hosted.HostedKeyboard;
 import de.marcely.aahook.hosted.HostedToasts;
@@ -96,9 +97,20 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
             FytMediaLayout.install();
             return;
         }
+        // Nor is its Bluetooth phone.
+        if (FytPhoneLayout.PACKAGE.equals(lp.packageName)) {
+            FytPhoneLayout.install();
+            return;
+        }
         // Both media apps and projection apps (Maps, ...) must see us as Android Auto; the latter also
         // probe that it is installed.
         HostedApp.watchBindings();
+        java.util.List<String> projection = projectionServices(lp);
+        // Only the app itself: others are loaded into its process too (the WebView, for one).
+        if (lp.isFirstApplication && projection.isEmpty() && !AssistantBridge.isGoogleApp(lp.packageName)) {
+            mayBeMediaApp = true;
+        }
+        tellsAssistant = !projection.isEmpty() && !AssistantBridge.isGoogleApp(lp.packageName);
         installIdentitySpoof(lp);
         // The Google app's assistant: its car callbacks come to our app.
         AssistantBridge.install(lp, new AssistantBridge.RealAa() {
@@ -106,7 +118,6 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
         });
         // Where this is a voice assistant, its commands may be meant for a car screen of ours.
         VoiceCommands.install();
-        java.util.List<String> projection = projectionServices(lp);
         if (!projection.isEmpty()) {
             // A car screen we can host: clear the CAPTURE_VIDEO_OUTPUT wall for our app's uid, and
             // stand in for the Android Auto parts it loads when the real one is absent.
@@ -322,6 +333,43 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
         return false;
     }
 
+    // ---------------------------------------------------------------- the patched Google app
+
+    /** This process is a map's with a car screen, which has something to tell the assistant. */
+    private volatile boolean tellsAssistant;
+    /** This process is an ordinary app's, so possibly a media app's. */
+    private volatile boolean mayBeMediaApp;
+    /** The patched Google app whose onGetRoot call is being answered on this thread. */
+    private final ThreadLocal<Integer> rootClient = new ThreadLocal<>();
+
+    /**
+     * Whether [name] is a patched Google app that a media app is to take for Android Auto. The
+     * assistant plays music by asking the media app itself, which only listens to callers it knows
+     * by name and key: a patched copy has neither. Like our own app it gets Android Auto's, which
+     * every media app with a car library accepts. Not where a real Android Auto is installed.
+     */
+    private boolean isStandIn(Object name) {
+        return mayBeMediaApp && name instanceof String && AssistantBridge.isGoogleApp((String) name)
+                && !AssistantBridge.isStockGoogleApp((String) name) && !realAaInstalled();
+    }
+
+    /** [isStandIn] for the packages of [uid]; never for the app asking about itself. */
+    private boolean isStandIn(String[] pkgs, int uid) {
+        if (!mayBeMediaApp || pkgs == null || uid == android.os.Process.myUid()) return false;
+        for (String pkg : pkgs) if (isStandIn(pkg)) return true;
+        return false;
+    }
+
+    private boolean isStandInUid(PackageManager pm, int uid) {
+        if (!mayBeMediaApp) return false;
+        try {
+            // Its own name stays in the list ([getPackagesForUid] below).
+            return isStandIn(pm.getPackagesForUid(uid), uid);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     // ---------------------------------------------------------------- identity spoof (target side)
 
     private void installIdentitySpoof(final LoadPackageParam lp) {
@@ -385,13 +433,29 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
         hook(apm, "getPackagesForUid", int.class, new XC_MethodHook() {
             @Override protected void afterHookedMethod(MethodHookParam p) {
                 String[] pkgs = (String[]) p.getResult();
-                if (pkgs == null || !contains(pkgs, OUR_APP)) return;
+                if (pkgs == null) return;
+                if (!contains(pkgs, OUR_APP)) {
+                    if (contains(pkgs, GEARHEAD) || !isStandIn(pkgs, (Integer) p.args[0])) return;
+                    // Its own name stays, last: it connects under that one, and the system checks it.
+                    String[] named = new String[pkgs.length + 1];
+                    named[0] = GEARHEAD;
+                    System.arraycopy(pkgs, 0, named, 1, pkgs.length);
+                    p.setResult(named);
+                    return;
+                }
                 ourUidCache = (Integer) p.args[0];
                 java.util.List<String> out = new java.util.ArrayList<>(pkgs.length + 1);
                 out.add(GEARHEAD);
+                // Maps' navigation provider takes the first Android Auto name whose package passes
+                // its signature check, the fabricated bumblebee before gearhead, and wants the
+                // caller to own that one. So our uid has both names, gearhead first.
+                if (!realAaInstalled()) out.add(BUMBLEBEE);
                 for (String pkg : pkgs) {
-                    if (!OUR_APP.equals(pkg) && !GEARHEAD.equals(pkg)) out.add(pkg);
+                    if (!OUR_APP.equals(pkg) && !isAndroidAuto(pkg)) out.add(pkg);
                 }
+                // Maps tells the Google app alone about the navigation: our app asks for it (MapState).
+                // Maps checks that one's key as well, which is Google's own app's.
+                if (tellsAssistant && !realAaInstalled()) out.add(AssistantBridge.STOCK_GOOGLE_APP);
                 p.setResult(out.toArray(new String[0]));
             }
         });
@@ -399,7 +463,8 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
         // getNameForUid(int): report our uid as gearhead.
         hook(apm, "getNameForUid", int.class, new XC_MethodHook() {
             @Override protected void afterHookedMethod(MethodHookParam p) {
-                if (OUR_APP.equals(p.getResult())) p.setResult(GEARHEAD);
+                if (OUR_APP.equals(p.getResult()) || (Integer) p.args[0] != android.os.Process.myUid()
+                        && isStandIn(p.getResult())) p.setResult(GEARHEAD);
             }
         });
 
@@ -426,7 +491,9 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
         hook(apm, "hasSigningCertificate", int.class, byte[].class, int.class, new XC_MethodHook() {
             @Override protected void beforeHookedMethod(MethodHookParam p) {
                 if (realAaInstalled()) return;
-                if (isOurUid((PackageManager) p.thisObject, (Integer) p.args[0])
+                PackageManager pm = (PackageManager) p.thisObject;
+                int uid = (Integer) p.args[0];
+                if ((isOurUid(pm, uid) || isStandInUid(pm, uid))
                         && AaCertificate.matches((byte[]) p.args[1], (Integer) p.args[2])) {
                     p.setResult(true);
                 }
@@ -451,7 +518,7 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
     private void installControllerIdentitySpoof(final LoadPackageParam lp) {
         XC_MethodHook asGearhead = new XC_MethodHook() {
             @Override protected void afterHookedMethod(MethodHookParam p) {
-                if (OUR_APP.equals(p.getResult())) p.setResult(GEARHEAD);
+                if (OUR_APP.equals(p.getResult()) || isStandIn(p.getResult())) p.setResult(GEARHEAD);
             }
         };
         // Framework (API 28+) and the androidx.media support-lib wrapper apps bundle.
@@ -597,6 +664,12 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
      * hold. A real one keeps its own uid otherwise, or it could no longer connect to the app.
      */
     private void adoptCallerUid(PackageManager pm, ApplicationInfo ai) {
+        // A media library is asked for on the main thread, where the caller can't be told any more.
+        Integer client = rootClient.get();
+        if (client != null) {
+            ai.uid = client;
+            return;
+        }
         int caller = Binder.getCallingUid();
         if (caller == android.os.Process.myUid()) {
             // Below Android 10 our hosting can't be told apart here.
@@ -614,7 +687,7 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
             if (ourUidCache > 0) ai.uid = ourUidCache;
             return;
         }
-        if (isOurUid(pm, caller)) ai.uid = caller;
+        if (isOurUid(pm, caller) || isStandInUid(pm, caller)) ai.uid = caller;
     }
 
     /** Relabels a fabricated PackageInfo/ApplicationInfo (or passes an Integer uid through). */
@@ -691,17 +764,28 @@ public class AndroidAutoSpoof implements IXposedHookLoadPackage {
     private final java.util.Set<java.lang.reflect.Method> hookedOnGetRootMethods =
             java.util.Collections.synchronizedSet(new java.util.HashSet<>());
 
-    private void hookOnGetRootOnClass(Class<?> cls, String packageName) {
+    private void hookOnGetRootOnClass(Class<?> cls, final String packageName) {
         if (cls == null) return;
         java.lang.reflect.Method method = findConcreteOnGetRootMethod(cls);
         if (method != null && hookedOnGetRootMethods.add(method)) {
             try {
                 XposedBridge.hookMethod(method, new XC_MethodHook() {
                     @Override protected void beforeHookedMethod(MethodHookParam p) {
-                        if (p.args != null && p.args.length > 1 && !GEARHEAD.equals(p.args[0])
-                                && isOurClient(p.thisObject, p.args[0], p.args[1])) {
+                        if (p.args == null || p.args.length < 2 || GEARHEAD.equals(p.args[0])) return;
+                        if (isOurClient(p.thisObject, p.args[0], p.args[1])) {
+                            p.args[0] = GEARHEAD;
+                        } else if (isStandIn(p.args[0]) && p.args[1] instanceof Integer) {
+                            p.setObjectExtra("client", p.args[0]);
+                            rootClient.set((Integer) p.args[1]);
                             p.args[0] = GEARHEAD;
                         }
+                    }
+                    @Override protected void afterHookedMethod(MethodHookParam p) {
+                        Object client = p.getObjectExtra("client");
+                        if (client == null) return;
+                        rootClient.remove();
+                        XposedBridge.log(TAG + ": " + packageName + (p.hasThrowable() || p.getResult() == null
+                                ? " refused " : " let in ") + client + " as Android Auto");
                     }
                 });
                 XposedBridge.log(TAG + ": onGetRoot fallback hooked on " + method.getDeclaringClass().getName() + " for " + packageName);

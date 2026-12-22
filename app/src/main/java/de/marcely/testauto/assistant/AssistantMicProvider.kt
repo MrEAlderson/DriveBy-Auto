@@ -70,6 +70,16 @@ class AssistantMicProvider : ContentProvider() {
                     putByteArray("alarms", de.marcely.testauto.assistant.actions.ClockContext.alarms(items))
                 }
             }
+            // The navigation under way, as Google Maps would tell it (:aahook's MapStateHook). Blocks.
+            "map_state" -> {
+                val ctx = context ?: return null
+                if (!sessionRunning) return null
+                Bundle().apply { putByteArray("state", MapState.now(ctx)) }
+            }
+            // The languages the driver speaks, where chosen in our settings (:aahook's SpokenLanguages).
+            "languages" -> Bundle().apply {
+                putStringArrayList("languages", ArrayList(CarRail.Settings.voiceLanguages(context ?: return null)))
+            }
             // How a text message of the assistant goes out (:aahook's PhoneActionHooks): during our session only.
             "sms_route" -> Bundle().apply {
                 val ctx = context ?: return null

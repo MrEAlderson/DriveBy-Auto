@@ -16,4 +16,15 @@ interface HeadUnit {
 
     /** Calls [number] through the head unit. Blocking, not on the main thread. */
     fun dial(ctx: Context, number: String): Boolean
+
+    /**
+     * Tells the connected phone's contacts and its last calls whenever they are read from it, until
+     * [stopPhoneBook]; on any thread. A head unit that doesn't share them does nothing.
+     */
+    fun followPhoneBook(
+        ctx: Context,
+        onContacts: (List<PhoneBook.Entry>) -> Unit,
+        onCalls: (PhoneBook.CallKind, List<PhoneBook.Call>) -> Unit,
+    ) {}
+    fun stopPhoneBook() {}
 }

@@ -38,6 +38,17 @@
             style="@style/Ui.Body" />
     </LinearLayout>
 
+    <!-- Only where there is an order to change. -->
+    <ImageView
+        android:id="@+id/app_handle"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:importantForAccessibility="no"
+        android:scaleType="center"
+        android:src="@drawable/ic_drag_handle"
+        android:tint="@color/ui_text2"
+        android:visibility="gone" />
+
     <ImageButton
         android:id="@+id/btn_more"
         style="@style/Ui.More" />

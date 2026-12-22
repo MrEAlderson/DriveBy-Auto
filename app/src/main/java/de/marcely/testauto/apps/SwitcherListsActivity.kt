@@ -20,6 +20,7 @@ import androidx.appcompat.widget.PopupMenu
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
+import androidx.core.widget.NestedScrollView
 import com.google.android.material.tabs.TabLayout
 import de.marcely.testauto.R
 import de.marcely.testauto.headunit.FytMedia
@@ -34,6 +35,7 @@ import de.marcely.testauto.ui.CarRail
 class SwitcherListsActivity : AppCompatActivity() {
 
     private lateinit var cards: ViewGroup
+    private lateinit var scroll: NestedScrollView
     private var lists: List<SwitcherLists.AppList> = emptyList()
     /** The car apps, and every app of the phone that is not one of them; null while looked up. */
     private var installed: Pair<List<MediaApp>, List<MediaApp>>? = null
@@ -57,6 +59,7 @@ class SwitcherListsActivity : AppCompatActivity() {
         findViewById<View>(R.id.lists_new).setOnClickListener { newList() }
         findViewById<View>(R.id.lists_create_first).setOnClickListener { newList() }
         cards = findViewById(R.id.lists_cards)
+        scroll = findViewById(R.id.lists_scroll)
     }
 
     override fun onStart() {
@@ -137,7 +140,7 @@ class SwitcherListsActivity : AppCompatActivity() {
 
     private fun listCard(index: Int, list: SwitcherLists.AppList, found: List<MediaApp>): View {
         val card = card()
-        val mine = found.filter { SwitcherLists.indexOf(lists, it) == index }
+        val mine = SwitcherLists.arrange(list, found.filter { SwitcherLists.indexOf(lists, it) == index })
         card.findViewById<TextView>(R.id.list_badge).text = (index + 1).toString()
         card.findViewById<TextView>(R.id.list_name).text = list.name
         card.findViewById<TextView>(R.id.list_summary).text =
@@ -152,8 +155,34 @@ class SwitcherListsActivity : AppCompatActivity() {
         }
         val rows = card.findViewById<ViewGroup>(R.id.list_apps)
         for (app in mine) rows.addView(appRow(rows, app, index))
+        if (mine.size > 1) makeSortable(rows, index, mine)
         card.findViewById<View>(R.id.list_add).setOnClickListener { pickApps(index) }
         return card
+    }
+
+    /** [rows] show [mine], the apps of the list at [index]: their handles drag them into order. */
+    private fun makeSortable(rows: ViewGroup, index: Int, mine: List<MediaApp>) {
+        fun moved(from: Int, to: Int) {
+            val order = mine.toMutableList().apply { add(to, removeAt(from)) }
+            change(lists.mapIndexed { i, it -> if (i == index) SwitcherLists.reorder(it, order) else it })
+        }
+        val drag = RowDrag(scroll, rows, ::moved)
+        mine.indices.forEach { i ->
+            val row = rows.getChildAt(i)
+            val handle = row.findViewById<View>(R.id.app_handle)
+            handle.isVisible = true
+            drag.attach(handle, row)
+            // Dragging is out of reach of a screen reader: the same moves as actions.
+            fun action(label: Int, to: Int) {
+                if (to !in mine.indices) return
+                ViewCompat.addAccessibilityAction(row, getString(label)) { _, _ ->
+                    moved(i, to)
+                    true
+                }
+            }
+            action(R.string.maps_button_up, i - 1)
+            action(R.string.maps_button_down, i + 1)
+        }
     }
 
     private fun unlistedCard(unlisted: List<MediaApp>): View {

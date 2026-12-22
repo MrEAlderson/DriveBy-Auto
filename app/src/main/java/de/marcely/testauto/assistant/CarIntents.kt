@@ -1,6 +1,7 @@
 package de.marcely.testauto.assistant
 
 import android.Manifest
+import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -8,6 +9,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.Display
 import de.marcely.testauto.ui.CarRail
 import de.marcely.testauto.apps.MediaApp
 import de.marcely.testauto.assistant.actions.PhoneActions
@@ -38,9 +40,16 @@ object CarIntents {
         // Gemini also says where to go as a Maps link: https://maps.google.com/?q=Somewhere&...
         val data = intent.data
         val place = data?.takeIf { it.scheme == "https" && it.host == MAPS_HOST }?.let(::mapsQuery)
+        if (place != null) {
+            val places = VoiceCommand.placesIn(intent.dataString.orEmpty())
+            Log.i(TAG, "a link to $places places, saying ${data.queryParameterNames}")
+            // The assistant is still asking which one it should be.
+            if (places > 1) return VoiceCommand.Show(intent.dataString!!, named)
+        }
         // Said by the assistant's "navigate to": guidance starts, as with its google.navigation links.
         if (place != null) return VoiceCommand.Navigate("google.navigation:q=" + Uri.encode(place), named)
-        return VoiceCommand.of(intent.action, intent.dataString, named) { key -> intent.getStringExtra(key) }
+        val command = VoiceCommand.of(intent.action, intent.dataString, named) { key -> intent.getStringExtra(key) }
+        return if (command is VoiceCommand.Control) command.copy(link = VoiceCommand.quietly(command.link)) else command
     }
 
     private fun mapsQuery(link: Uri): String? =
@@ -57,9 +66,9 @@ object CarIntents {
         if (command != null && onCarScreen(context, command, since)) return
         val start = startFor(context, intent, command)
         // Anything else (a web page, an app) starts as the assistant said.
-        if (command !is VoiceCommand.Navigate && command !is VoiceCommand.Control) {
+        if (command == null || command is VoiceCommand.Play) {
             if (command != null && onNewCarScreen(context, command)) return
-            runCatching { context.startActivity(start) }.onFailure { Log.w(TAG, "can't start $start", it) }
+            runCatching { start(context, start) }.onFailure { Log.w(TAG, "can't start $start", it) }
             return
         }
         val handlers = handlers(context, start)
@@ -74,8 +83,15 @@ object CarIntents {
         }
         if (onItsDisplay(start, handlers)) return
         if (command != null && onNewCarScreen(context, command)) return
-        runCatching { context.startActivity(start) }.onFailure { Log.w(TAG, "can't start $start", it) }
+        runCatching { start(context, start) }.onFailure { Log.w(TAG, "can't start $start", it) }
     }
+
+    /**
+     * On the main screen: Android would choose the display used last, which may be a launcher's or a
+     * pane of ours, and the app would take the place of what is shown there.
+     */
+    private fun start(context: Context, intent: Intent) = context.startActivity(intent,
+        ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY).toBundle())
 
     /** Places the call [intent] asks for; where this app may not, the dialer opens with the number. */
     private fun call(context: Context, intent: Intent) {
@@ -88,7 +104,7 @@ object CarIntents {
             start.component = null
             start.`package` = null
         }
-        runCatching { context.startActivity(start) }.onFailure { Log.w(TAG, "can't call with $start", it) }
+        runCatching { start(context, start) }.onFailure { Log.w(TAG, "can't call with $start", it) }
     }
 
     /**
@@ -97,6 +113,7 @@ object CarIntents {
      */
     private fun startFor(context: Context, intent: Intent, command: VoiceCommand?): Intent {
         val original = Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (command is VoiceCommand.Control) return original.setData(Uri.parse(command.link))
         if (command !is VoiceCommand.Navigate) return original
         val pm = context.packageManager
         val query = Uri.parse(command.destination).encodedSchemeSpecificPart.substringAfter("q=").substringBefore('&')
@@ -118,6 +135,8 @@ object CarIntents {
         val apps = MediaApp.discover(context)
         val tries = when (command) {
             is VoiceCommand.Navigate ->
+                listOf(command.copy(packageName = null), command.copy(packageName = command.packageName ?: MediaApp.MAPS_PACKAGE))
+            is VoiceCommand.Show ->
                 listOf(command.copy(packageName = null), command.copy(packageName = command.packageName ?: MediaApp.MAPS_PACKAGE))
             is VoiceCommand.Control -> listOf(command.copy(packageName = null))
             is VoiceCommand.Play -> listOf(command)

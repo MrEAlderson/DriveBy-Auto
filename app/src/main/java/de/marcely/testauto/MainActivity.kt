@@ -174,9 +174,10 @@ class MainActivity : AppCompatActivity() {
         patch(R.id.set_patch_fyt_ratio,R.drawable.ic_ui_tabs, R.string.patch_fyt_ratio_title, R.string.patch_fyt_ratio_body, CarRail.Settings.Patch.FYT_ADAPTIVE_RATIO)
         patch(R.id.set_patch_fyt_ui, R.drawable.ic_ui_title, R.string.patch_fyt_ui_title, R.string.patch_fyt_ui_body, CarRail.Settings.Patch.FYT_BIGGER_UI)
         patch(R.id.set_patch_fyt_bt, R.drawable.ic_music_note, R.string.patch_fyt_bt_title, R.string.patch_fyt_bt_body, CarRail.Settings.Patch.FYT_BT_DEVICES)
+        patch(R.id.set_patch_fyt_phone, R.drawable.ic_ui_tabs, R.string.patch_fyt_phone_title, R.string.patch_fyt_phone_body, CarRail.Settings.Patch.FYT_PHONE_LAYOUT)
         // The FYT patches only mean something on a FYT head unit.
         if (!FytMedia.present(this)) {
-            for (id in intArrayOf(R.id.set_patch_fyt_ratio, R.id.set_patch_fyt_ui, R.id.set_patch_fyt_bt)) {
+            for (id in intArrayOf(R.id.set_patch_fyt_ratio, R.id.set_patch_fyt_ui, R.id.set_patch_fyt_bt, R.id.set_patch_fyt_phone)) {
                 findViewById<View>(id).visibility = View.GONE
             }
         }
@@ -188,6 +189,9 @@ class MainActivity : AppCompatActivity() {
             s.setAppSwitcher(this, it)
             showSwitcherOptions()
         }
+
+        setting(R.id.set_follow_playback, R.drawable.ic_music_note, R.string.setting_follow_playback_title,
+            R.string.setting_follow_playback_body, s.followPlayback(this)) { s.setFollowPlayback(this, it) }
 
         setting(R.id.set_templated, R.drawable.ic_music_note, R.string.setting_templated_title, R.string.setting_templated_body,
             s.templatedMedia(this)) {
@@ -229,7 +233,10 @@ class MainActivity : AppCompatActivity() {
         setting(R.id.set_hotword, R.drawable.ic_mic, R.string.setting_hotword_title,
             R.string.setting_hotword_body, s.hotwordCarStyle(this)) { s.setHotwordCarStyle(this, it) }
         setting(R.id.set_head_unit, R.drawable.ic_car, R.string.setting_head_unit_title,
-            R.string.setting_head_unit_body, s.headUnitSupportChosen(this)) { s.setHeadUnitSupport(this, it) }
+            R.string.setting_head_unit_body, s.headUnitSupportChosen(this)) {
+            s.setHeadUnitSupport(this, it)
+            de.marcely.testauto.headunit.PhoneBook.update(this)
+        }
         setting(R.id.set_phone_actions, R.drawable.ic_alarm, R.string.setting_phone_actions_title,
             R.string.setting_phone_actions_body, s.phoneActions(this)) {
             s.setPhoneActions(this, it)

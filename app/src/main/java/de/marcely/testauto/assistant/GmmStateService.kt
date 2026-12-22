@@ -3,7 +3,6 @@ package de.marcely.testauto.assistant
 import android.app.Service
 import android.content.Intent
 import android.os.IBinder
-import android.util.Log
 import io.grpc.MethodDescriptor.MethodType
 import io.grpc.ServerServiceDefinition
 import io.grpc.Status
@@ -18,7 +17,7 @@ import io.grpc.stub.ServerCalls
  * Stands in for the assistant endpoint of Google Maps (`AssistantEndpointService`), where the
  * Google app can't reach one: it asks Maps for the state of the navigation ("Gmm state") before it
  * answers, and without an answer it fails the whole request ("something went wrong"). Ours says
- * there is nothing to report. The module sends the Google app's request here ([:aahook]).
+ * what the Maps there is says ([MapState]). The module sends the Google app's request here ([:aahook]).
  */
 class GmmStateService : Service() {
     private val receiver = IBinderReceiver()
@@ -26,10 +25,9 @@ class GmmStateService : Service() {
     override fun onCreate() {
         super.onCreate()
         val definition = ServerServiceDefinition.builder(SERVICE).addMethod(
-            GrpcBytes.method(SERVICE, "FetchGmmState", MethodType.UNARY),
+            GrpcBytes.method(SERVICE, MapState.METHOD, MethodType.UNARY),
             ServerCalls.asyncUnaryCall<ByteArray, ByteArray> { _, observer ->
-                Log.i(TAG, "state asked for: nothing to report")
-                observer.onNext(ByteArray(0))
+                observer.onNext(MapState.now(this))
                 observer.onCompleted()
             },
         ).build()
@@ -47,7 +45,6 @@ class GmmStateService : Service() {
     override fun onBind(intent: Intent?): IBinder? = receiver.get()
 
     private companion object {
-        const val TAG = "GmmState"
-        const val SERVICE = "java.com.google.android.libraries.assistant.auto.tng.gmm.grpc.staterequest.proto.GmmStateService"
+        const val SERVICE = MapState.SERVICE
     }
 }

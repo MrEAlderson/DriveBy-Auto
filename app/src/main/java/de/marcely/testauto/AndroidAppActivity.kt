@@ -28,6 +28,7 @@ import de.marcely.testauto.virtualdisplay.VirtualDisplayView
 import kotlin.math.roundToInt
 import de.marcely.testauto.apps.AppIdentity
 import de.marcely.testauto.apps.MediaApp
+import de.marcely.testauto.carapp.ModuleScope
 import de.marcely.testauto.headunit.FytMedia
 import de.marcely.testauto.session.CarSession
 import de.marcely.testauto.setup.SetupGateActivity
@@ -287,6 +288,24 @@ class AndroidAppActivity : AppCompatActivity() {
             showMessage(getString(R.string.shortcut_app_missing))
             return
         }
+        if (app.packageName != ModuleScope.FYT_PHONE || !FytMedia.present(this) ||
+            !CarRail.Settings.patchEnabled(this, CarRail.Settings.Patch.FYT_PHONE_LAYOUT)) {
+            show(launch)
+            return
+        }
+        // The module fits the phone's layout to this pane, and has to be in it by the time it opens.
+        val opening = ++openings
+        loading.postDelayed(showLoading, SPINNER_DELAY_MS)
+        ModuleScope.ensurePhoneThen(this) {
+            if (opening == openings && !isFinishing && !isDestroyed) show(launch)
+        }
+    }
+
+    /** Counts [openApp]s, for one that had to wait to know whether it is still the latest. */
+    private var openings = 0
+
+    private fun show(launch: Intent) {
+        loading.removeCallbacks(showLoading)
         val view = VirtualDisplayView(this)
         applyDensity(view)
         // For an app that only passes on to another. FytMedia's screen is opened itself.
