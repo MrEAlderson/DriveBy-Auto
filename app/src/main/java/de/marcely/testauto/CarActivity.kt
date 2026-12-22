@@ -2117,7 +2117,7 @@ class CarActivity : AppCompatActivity(), MediaConnection.Listener, CarScreen {
 
     private fun openMediaApp() {
         packageManager.getLaunchIntentForPackage(app.packageName)?.let {
-            startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            startSafely(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
 

@@ -27,6 +27,12 @@ object ModuleScope {
     /** Packages already ensured in this process, so each app costs at most one root call. */
     private val ensured = HashSet<String>()
 
+    /** How long root is left alone after it was slow to fail, and what counts as slow. */
+    private const val LEAVE_ROOT_MS = 60_000L
+    private const val SLOW_MS = 10_000L
+    /** Until when (elapsedRealtime) [ensure] doesn't ask root: it hangs, and every screen would wait for it in turn. */
+    @Volatile private var rootStuckUntil = 0L
+
     private val main by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
 
     /**
@@ -39,6 +45,8 @@ object ModuleScope {
             .filter { it.size == 2 && '.' in it[0] && it[1].toIntOrNull() != null }
             .map { it[0] }.toList()
         synchronized(ensured) { ensured += found }
+        // Root has answered.
+        rootStuckUntil = 0
     }
 
     /**
@@ -90,6 +98,8 @@ object ModuleScope {
         val service = disabledService
         synchronized(ensured) { if (pkg in ensured && service == null && !rescope) return Result.ALREADY }
         checkNames(pkg, service)
+        val began = android.os.SystemClock.elapsedRealtime()
+        if (began < rootStuckUntil) return Result.FAILED
         val script = "[ -x $CLI ] || exit 1; need=${if (service != null || rescope) 1 else 0}; " +
             // Listed but stale (see [ensureThen]): taken out first, so that adding it counts.
             (if (rescope) "$CLI scope rm $MODULE $pkg/0 >/dev/null 2>&1; " else "") +
@@ -106,6 +116,9 @@ object ModuleScope {
             else -> Result.FAILED
         }
         if (result != Result.FAILED) synchronized(ensured) { ensured += pkg }
+        else android.os.SystemClock.elapsedRealtime().let { now ->
+            if (now - began >= SLOW_MS) rootStuckUntil = now + LEAVE_ROOT_MS
+        }
         return result
     }
 

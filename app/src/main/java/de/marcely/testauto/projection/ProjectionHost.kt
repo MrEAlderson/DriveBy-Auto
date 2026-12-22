@@ -169,6 +169,8 @@ class ProjectionHost(
         }
         if (!bound) {
             connection = null
+            // Android keeps the connection registered all the same.
+            runCatching { context.unbindService(conn) }
             error("could not bind ${component.flattenToShortString()}")
         }
     }

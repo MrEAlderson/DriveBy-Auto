@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.os.Build;
 import java.util.HashSet;
 import java.util.Set;
+import de.marcely.aahook.maps.MapsScreenReader;
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
@@ -106,6 +107,7 @@ public final class HostedApp {
 
     public static void set(Context app) {
         hosted = app == null ? null : app.getApplicationContext();
+        if (hosted != null) MapsScreenReader.onHosted();
     }
 
     public static Context get() {

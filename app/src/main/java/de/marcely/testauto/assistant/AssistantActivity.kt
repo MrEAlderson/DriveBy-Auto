@@ -23,6 +23,8 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.Toast
 import de.marcely.testauto.util.RootShell
+import de.marcely.testauto.util.backgroundThread
+import de.marcely.testauto.util.receiveSafely
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -52,8 +54,11 @@ class AssistantActivity : AppCompatActivity(), GoogleAssistantLink.Listener, Ass
     private var height = 0
     /** What the Google app asked the car to start the plate with; null until it has. */
     private var plate: Intent? = null
+    /** Whose the microphone is ([AssistantMicProvider.begin]). */
+    private val session = Any()
     /** A session was asked for and the assistant has not ended it. */
     private var running = false
+    override val inSession: Boolean get() = running
     /** When this screen came up: car screens seen since then count as on show. */
     private var startedAt = 0L
     /** A further car screen of the assistant, drawn over the car screens ([AssistantPane]). */
@@ -69,10 +74,12 @@ class AssistantActivity : AppCompatActivity(), GoogleAssistantLink.Listener, Ass
 
     /** The module passes on the Google app's "start your car screen". */
     private val plateRequest = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
+        override fun onReceive(context: Context, intent: Intent) = receiveSafely {
             // Only from the Google app: it alone learns the token ([AssistantMicProvider]). Below
             // Android 14 the sender can't be checked otherwise.
             if (intent.getStringExtra(EXTRA_TOKEN) != AssistantMicProvider.TOKEN) return
+            // A screen still closing while the next one is up: that one is meant.
+            if (AssistantEvents.listener !== this@AssistantActivity) return
             if (Build.VERSION.SDK_INT >= 34 && sentFromPackage != plateComponent().packageName) return
             @Suppress("DEPRECATION")
             val start: Intent = intent.getParcelableExtra(EXTRA_INTENT) ?: return
@@ -209,12 +216,16 @@ class AssistantActivity : AppCompatActivity(), GoogleAssistantLink.Listener, Ass
     }
 
     private fun begin() {
-        AssistantMicProvider.sessionRunning = true
+        AssistantMicProvider.begin(session)
         AssistantEvents.listener = this
         val app = applicationContext
         Thread({
-            val googleApp = GoogleApps.chosen(app)
-            val missing = GoogleApps.prepare(app, googleApp)
+            val missing = try {
+                GoogleApps.prepare(app, GoogleApps.chosen(app))
+            } catch (e: Exception) {
+                Log.w(TAG, "can't prepare the Google app", e)
+                emptyList()
+            }
             // Over the other overlays needs the permission for that; with root it is given here.
             if (!Settings.canDrawOverlays(app)) {
                 try { RootShell.run("appops set ${app.packageName} SYSTEM_ALERT_WINDOW allow", 8) } catch (_: Exception) {}
@@ -330,11 +341,13 @@ class AssistantActivity : AppCompatActivity(), GoogleAssistantLink.Listener, Ass
         Log.i(TAG, "the assistant carries out $intent")
         val app = applicationContext
         val since = startedAt
-        Thread({ CarIntents.carryOut(app, intent, since) }, "assistant-result").start()
+        backgroundThread("assistant-result") { CarIntents.carryOut(app, intent, since) }
     }
 
     override fun onEnded() {
         runOnUiThread {
+            // Not ours yet: the end of the session before, which this one took over from.
+            if (!running) return@runOnUiThread
             running = false
             finish()
         }
@@ -356,8 +369,7 @@ class AssistantActivity : AppCompatActivity(), GoogleAssistantLink.Listener, Ass
         if (AssistantEvents.listener === this) AssistantEvents.listener = null
         host?.stop()
         host = null
-        AssistantMicProvider.sessionRunning = false
-        if (running) link?.stopSession()
+        AssistantMicProvider.end(session)
         link?.release(this)
         super.onDestroy()
     }

@@ -1,6 +1,9 @@
 package de.marcely.testauto.assistant
 
+import android.os.Handler
+import android.os.Looper
 import io.grpc.MethodDescriptor
+import io.grpc.Server
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 
@@ -16,4 +19,15 @@ object GrpcBytes {
             .setType(type)
             .setFullMethodName(MethodDescriptor.generateFullMethodName(service, name))
             .build()
+}
+
+private const val FINISH_MS = 5_000L
+
+/**
+ * For a service that goes: gRPC keeps every server it was not told to end, and with it the service.
+ * What the Google app has just called is still answered.
+ */
+internal fun shutDownGently(server: Server) {
+    server.shutdown()
+    Handler(Looper.getMainLooper()).postDelayed({ server.shutdownNow() }, FINISH_MS)
 }

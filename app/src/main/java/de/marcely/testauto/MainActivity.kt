@@ -55,6 +55,7 @@ import de.marcely.testauto.setup.SpoofModule
 import de.marcely.testauto.setup.SystemCheck
 import de.marcely.testauto.ui.ArtLoader
 import de.marcely.testauto.ui.CarRail
+import de.marcely.testauto.util.backgroundThread
 import de.marcely.testauto.util.launchSafely
 import de.marcely.testauto.util.startSafely
 import de.marcely.testauto.voice.dictation.VoiceInput
@@ -424,15 +425,20 @@ class MainActivity : AppCompatActivity() {
 
     /** The setting for being the phone's assistant changed. */
     private fun registerAssistant(on: Boolean) {
-        Thread {
+        val app = applicationContext
+        backgroundThread("register-assistant") {
             if (!on) {
-                de.marcely.testauto.assistant.AssistantRegistration.release(this)
-            } else if (!de.marcely.testauto.assistant.AssistantRegistration.ensure(this)) {
+                de.marcely.testauto.assistant.AssistantRegistration.release(app)
+            } else if (!de.marcely.testauto.assistant.AssistantRegistration.ensure(app)) {
                 // No root: the system asks the user itself.
-                val request = de.marcely.testauto.assistant.AssistantRegistration.roleRequest(this)
-                if (request != null) runOnUiThread { assistantRole.launch(request) }
+                val request = de.marcely.testauto.assistant.AssistantRegistration.roleRequest(app)
+                if (request != null) runOnUiThread {
+                    // Root may have taken its time: the screen may be gone, or the setting off again.
+                    if (isFinishing || isDestroyed || !CarRail.Settings.registerAssistant(this)) return@runOnUiThread
+                    launchSafely(this) { assistantRole.launch(request) }
+                }
             }
-        }.start()
+        }
     }
 
     // ── Assistant ──────────────────────────────────────────────────────────
@@ -452,7 +458,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.set_phone_actions).isVisible = on
         showPhoneActionsTarget()
         val app = applicationContext
-        Thread {
+        backgroundThread("assistant-options") {
             val found = de.marcely.testauto.assistant.GoogleApps.installed(app)
             val chosen = CarRail.Settings.googleApp(app)?.takeIf { it in found }
             val auto = if (found.isEmpty()) null else de.marcely.testauto.assistant.GoogleApps.automatic(app, found)
@@ -473,7 +479,7 @@ class MainActivity : AppCompatActivity() {
                     if (unit != null) getString(R.string.setting_head_unit_found, unit.name)
                     else getString(R.string.setting_head_unit_none)
             }
-        }.start()
+        }
     }
 
     // ── Alarms, timers & messages ──────────────────────────────────────────
@@ -504,7 +510,9 @@ class MainActivity : AppCompatActivity() {
                 showPhoneActionsTarget()
                 // Messages through the phone: the Google app may now send them (the module catches them).
                 val app = applicationContext
-                Thread { de.marcely.testauto.assistant.GoogleApps.prepare(app, de.marcely.testauto.assistant.GoogleApps.chosen(app)) }.start()
+                backgroundThread("prepare-google-app") {
+                    de.marcely.testauto.assistant.GoogleApps.prepare(app, de.marcely.testauto.assistant.GoogleApps.chosen(app))
+                }
                 dialog.dismiss()
             }
             .setNegativeButton(android.R.string.cancel, null)
@@ -531,7 +539,7 @@ class MainActivity : AppCompatActivity() {
         }
         body.text = intro + "\n" + getString(R.string.phone_actions_phone_hint) + "\n" + getString(R.string.phone_actions_status_checking)
         val app = applicationContext
-        Thread {
+        backgroundThread("phone-actions-status") {
             val installed = NotifSyncBridge.installed(app)
             val status = if (installed) NotifSyncBridge.status(app) else null
             runOnUiThread {
@@ -545,12 +553,12 @@ class MainActivity : AppCompatActivity() {
                 }
                 body.text = intro + "\n" + getString(R.string.phone_actions_phone_hint) + "\n" + line
             }
-        }.start()
+        }
     }
 
     private fun chooseGoogleApp() {
         val app = applicationContext
-        Thread {
+        backgroundThread("google-apps") {
             val found = de.marcely.testauto.assistant.GoogleApps.installed(app)
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
@@ -571,7 +579,7 @@ class MainActivity : AppCompatActivity() {
                     .setNegativeButton(android.R.string.cancel, null)
                     .show()
             }
-        }.start()
+        }
     }
 
     private fun setupVoiceAssistantsRow() {

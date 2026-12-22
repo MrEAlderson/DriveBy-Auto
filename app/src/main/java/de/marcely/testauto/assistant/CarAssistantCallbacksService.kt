@@ -6,6 +6,7 @@ import android.os.IBinder
 import android.util.Log
 import io.grpc.Metadata
 import io.grpc.MethodDescriptor.MethodType
+import io.grpc.Server
 import io.grpc.ServerCall
 import io.grpc.ServerCallHandler
 import io.grpc.ServerInterceptors
@@ -29,6 +30,7 @@ import io.grpc.stub.StreamObserver
  */
 class CarAssistantCallbacksService : Service() {
     private val receiver = IBinderReceiver()
+    private var server: Server? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -38,7 +40,7 @@ class CarAssistantCallbacksService : Service() {
                     ServerCalls.asyncUnaryCall<ByteArray, ByteArray> { request, observer -> handle(name, request, observer) })
             }
         }.build()
-        BinderServerBuilder.forAddress(AndroidComponentAddress.forContext(this), receiver)
+        server = BinderServerBuilder.forAddress(AndroidComponentAddress.forContext(this), receiver)
             .securityPolicy(ServerSecurityPolicy.newBuilder().servicePolicy(SERVICE, object : SecurityPolicy() {
                 // Only the Google app: a result is an intent that this app then starts.
                 override fun checkAuthorization(uid: Int) =
@@ -52,6 +54,12 @@ class CarAssistantCallbacksService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = receiver.get()
+
+    override fun onDestroy() {
+        server?.let(::shutDownGently)
+        server = null
+        super.onDestroy()
+    }
 
     /** The intent of a result travels in the call's headers. */
     private val headers = object : ServerInterceptor {

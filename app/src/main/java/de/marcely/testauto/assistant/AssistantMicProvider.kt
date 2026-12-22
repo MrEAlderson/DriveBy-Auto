@@ -108,7 +108,7 @@ class AssistantMicProvider : ContentProvider() {
         // A microphone for the Google app's assistant only, not for whoever asks.
         if (!fromGoogleApp()) throw SecurityException("not for $callingPackage")
         // Only while our assistant listens, never behind the user's back.
-        if (!sessionRunning) throw SecurityException("no session")
+        val session = owner ?: throw SecurityException("no session")
         if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             Log.w(TAG, "no microphone permission")
             return null
@@ -127,11 +127,14 @@ class AssistantMicProvider : ContentProvider() {
                 runCatching { pipe[1].close() }
                 return@Thread
             }
+            val recording = Recording(session, record)
             try {
-                record.startRecording()
-                Log.i(TAG, "recording for ${callingPackage ?: "?"}")
+                // Over already, it is not begun.
+                if (!recording.begin()) return@Thread
+                Log.i(TAG, "recording")
                 val buffer = ByteArray(1024)
-                while (!Thread.currentThread().isInterrupted) {
+                // Not past its session, also where the Google app keeps its end open.
+                while (owner === session) {
                     val n = record.read(buffer, 0, buffer.size)
                     if (n <= 0) break
                     sink.write(buffer, 0, n)
@@ -142,8 +145,7 @@ class AssistantMicProvider : ContentProvider() {
                 // The microphone failed (taken, or gone): the assistant hears the end of it.
                 Log.w(TAG, "recording failed", e)
             } finally {
-                runCatching { record.stop() }
-                record.release()
+                recording.release()
                 runCatching { sink.close() }
                 runCatching { pipe[1].close() }
             }
@@ -195,7 +197,54 @@ class AssistantMicProvider : ContentProvider() {
         const val AUTHORITY = "de.marcely.testauto.assistant.mic"
         val URI: Uri = Uri.parse("content://$AUTHORITY/mic")
 
-        /** Set by [AssistantActivity] while it is the assistant on show. */
-        @Volatile var sessionRunning = false
+        /**
+         * The session under way, null while there is none. Each has its own: a screen that closes
+         * late must not end the session of the next one.
+         */
+        @Volatile private var owner: Any? = null
+        private val recordings = HashSet<Recording>()
+
+        val sessionRunning: Boolean get() = owner != null
+
+        /** [AssistantActivity] is the assistant on show from now on, known by [session]. */
+        fun begin(session: Any) {
+            owner = session
+            // One left over from the session before has nobody listening any more.
+            stopRecordings { it !== session }
+        }
+
+        /** The end of [session]; nothing if another one has taken over. */
+        fun end(session: Any) {
+            if (owner === session) owner = null
+            stopRecordings { it === session }
+        }
+
+        private fun stopRecordings(of: (Any) -> Boolean) =
+            synchronized(recordings) { recordings.filter { of(it.session) } }.forEach { it.stop() }
+    }
+
+    /** A recorder in use. Released by the thread that reads it, and never stopped after that. */
+    private class Recording(val session: Any, private val record: AudioRecord) {
+        private var released = false
+
+        /** False if the session has ended meanwhile. */
+        @Synchronized fun begin(): Boolean {
+            synchronized(recordings) { recordings.add(this) }
+            if (owner !== session) return false
+            record.startRecording()
+            return true
+        }
+
+        /** Stops listening at once, also where the writing is stuck on an app that doesn't read. */
+        @Synchronized fun stop() {
+            if (!released) runCatching { record.stop() }
+        }
+
+        @Synchronized fun release() {
+            synchronized(recordings) { recordings.remove(this) }
+            stop()
+            released = true
+            record.release()
+        }
     }
 }

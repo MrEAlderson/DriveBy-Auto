@@ -6,14 +6,16 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.util.LruCache
 import androidx.core.graphics.ColorUtils
 import androidx.palette.graphics.Palette
 import com.google.android.material.color.utilities.TonalPalette
+import java.util.Collections
+import java.util.WeakHashMap
 import java.util.concurrent.Executors
 import de.marcely.testauto.apps.MediaApp
 
@@ -87,38 +89,52 @@ data class MediaAccent(
 
         private val worker = Executors.newSingleThreadExecutor()
         private val main = Handler(Looper.getMainLooper())
-        private val seeds = LruCache<Int, Int>(64)
+        /** By the picture itself, for as long as it is around. */
+        private val seeds = Collections.synchronizedMap(WeakHashMap<Bitmap, Int>())
 
         /** The artwork's dominant colour (AndroidX Palette); result on the main thread. */
         fun seedFromArt(art: Bitmap, onSeed: (Int?) -> Unit) {
-            val id = System.identityHashCode(art)
-            seeds.get(id)?.let { onSeed(it); return }
+            seeds[art]?.let { onSeed(it); return }
             worker.execute {
                 val seed = try {
                     Palette.from(art).generate().dominantSwatch?.rgb
                 } catch (_: Throwable) {
                     null
                 }
-                if (seed != null) seeds.put(id, seed)
+                if (seed != null) seeds[art] = seed
                 main.post { onSeed(seed) }
             }
         }
 
-        private val themeCache = HashMap<String, Int?>()
+        /** An app's colour, with the install and the configuration it was read in. */
+        private class Theme(val updated: Long, val configuration: Configuration, val accent: Int?)
+
+        private val themes = HashMap<String, Theme>()
+        private val recheck = HashSet<String>()
 
         /**
          * gearhead `mhm`: theme = media service meta-data `com.google.android.gms.car.application.theme`,
          * else the same application meta-data, else the application theme; then its `colorAccent`.
          */
         private fun themeAccent(ctx: Context, pkg: String): Int? {
-            // Not getOrPut, which takes a remembered "none" (null) for nothing remembered.
-            if (!themeCache.containsKey(pkg)) themeCache[pkg] = readThemeAccent(ctx, pkg)
-            return themeCache[pkg]
+            val known = themes[pkg]
+            if (!recheck.remove(pkg) && known != null) return known.accent
+            val updated = try {
+                ctx.packageManager.getPackageInfo(pkg, 0).lastUpdateTime
+            } catch (_: PackageManager.NameNotFoundException) {
+                0L
+            }
+            val configuration = Configuration(ctx.resources.configuration)
+            // Reading it means loading the other app's resources: only where it can have changed.
+            if (known?.accent != null && updated != 0L && known.updated == updated &&
+                known.configuration == configuration
+            ) return known.accent
+            return readThemeAccent(ctx, pkg).also { themes[pkg] = Theme(updated, configuration, it) }
         }
 
-        /** Has [pkg]'s colour read anew: an update may have changed it. */
+        /** Has [pkg]'s colour looked at again: an update may have changed it. */
         fun forget(pkg: String) {
-            themeCache.remove(pkg)
+            recheck.add(pkg)
         }
 
         private fun readThemeAccent(ctx: Context, pkg: String): Int? {

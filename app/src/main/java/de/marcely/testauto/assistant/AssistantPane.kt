@@ -124,7 +124,8 @@ class AssistantPane(
         setOnClickListener {
             val click = action.onClickDelegate ?: return@setOnClickListener
             // As in the car, the question goes once answered; whatever comes next brings it back.
-            postDelayed({ hide() }, PRESS_MS)
+            val answered = card
+            postDelayed({ if (card === answered) hide() }, PRESS_MS)
             try {
                 click.sendClick(object : OnDoneCallback {})
             } catch (e: Exception) {

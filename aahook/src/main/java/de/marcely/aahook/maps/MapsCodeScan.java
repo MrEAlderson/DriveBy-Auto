@@ -14,8 +14,8 @@ import de.robv.android.xposed.XposedBridge;
 /**
  * What [MapsFullLayout] and [MapsFrameRate] have to find in Maps' code.
  *
- * <p>Looking means reading all of Maps' dex files, on its main thread, before it lays anything out.
- * So it is done in one pass for both, and what was found is kept until Maps changes.
+ * <p>Looking means reading all of Maps' dex files before it lays anything out. So it is done in one
+ * pass for both, and what was found is kept until Maps changes.
  */
 public final class MapsCodeScan {
 
@@ -28,21 +28,32 @@ public final class MapsCodeScan {
     DexSearch.Target layout;
     String pacingClass;
 
-    static MapsCodeScan of(Context maps, String apk) throws IOException {
+    private static String key(String apk) {
         File file = new File(apk);
-        String key = VERSION + ":" + apk + ":" + file.length() + ":" + file.lastModified();
-        SharedPreferences kept = null;
+        return VERSION + ":" + apk + ":" + file.length() + ":" + file.lastModified();
+    }
+
+    /** What was found in this very Maps before; null if it has yet to be looked for. Quick. */
+    static MapsCodeScan kept(Context maps, String apk) {
         try {
-            kept = maps.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-            if (key.equals(kept.getString("key", null))) return read(kept);
+            SharedPreferences kept = maps.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            if (key(apk).equals(kept.getString("key", null))) return read(kept);
         } catch (Throwable t) {
             XposedBridge.log(TAG + ": no kept scan: " + t);
         }
+        return null;
+    }
+
+    /** Looks for it, and keeps what is found. Takes seconds: not on Maps' main thread. */
+    static MapsCodeScan look(Context maps, String apk) throws IOException {
         long started = SystemClock.elapsedRealtime();
         MapsCodeScan found = search(apk);
-        // On Maps' main thread: how long it takes shows whether it may stay there.
         XposedBridge.log(TAG + ": read Maps' code in " + (SystemClock.elapsedRealtime() - started) + " ms");
-        if (kept != null) found.keep(kept, key);
+        try {
+            found.keep(maps.getSharedPreferences(PREFS, Context.MODE_PRIVATE), key(apk));
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": can't keep the scan: " + t);
+        }
         return found;
     }
 

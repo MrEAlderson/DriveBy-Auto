@@ -47,6 +47,8 @@ class GoogleAssistantLink private constructor(
         /** The assistant has the car: a session can be started. */
         fun onConnected()
         fun onFailure(what: String, error: Throwable)
+        /** A session was asked for and hasn't ended: letting go ends it. */
+        val inSession: Boolean
     }
 
     private val executor = Executors.newCachedThreadPool()
@@ -55,6 +57,12 @@ class GoogleAssistantLink private constructor(
     private var requests: StreamObserver<ByteArray>? = null
     /** The screen now waiting on the assistant; the latest one. */
     private var listener: Listener? = null
+
+    /**
+     * Changes when a screen is done with its connection: what is still on its way over that one is
+     * not for the next. Not when the Google app closes it, as the screen then still waits. Main thread.
+     */
+    private var generation = 0
 
     /** What the Google app knows this app by; the callbacks it makes carry it. */
     private val clientId: Int = Random.nextInt(1, Int.MAX_VALUE)
@@ -83,30 +91,31 @@ class GoogleAssistantLink private constructor(
                 put(MessagingInfo.METADATA, conversation)
             }),
         )
+        val asked = generation
         val call = channel.newCall(GrpcBytes.method(SERVICE, name, MethodType.UNARY), CallOptions.DEFAULT)
         ClientCalls.asyncUnaryCall(call, request, object : StreamObserver<ByteArray> {
             override fun onNext(value: ByteArray) {
                 val response = runCatching { Wire.parse(value) }.getOrNull() ?: return
                 Log.i(TAG, "$name -> $response")
-                main.post { onResponse(response) }
+                main.post { if (asked == generation) onResponse(response) }
             }
             override fun onError(t: Throwable) {
                 if (!essential) {
                     Log.w(TAG, "$name failed", t)
                     return
                 }
-                main.post { if (!recover()) failed(name, t) }
+                main.post { if (asked == generation && !recover()) failed(name, t) }
             }
             override fun onCompleted() {}
         })
     }
 
+    /** Main thread. */
     private fun failed(what: String, error: Throwable) {
-        main.post {
-            // The next call of the assistant starts over.
-            drop()
-            listener?.onFailure(what, error)
-        }
+        // The next call of the assistant starts over.
+        generation++
+        drop()
+        listener?.onFailure(what, error)
     }
 
     /**
@@ -115,6 +124,8 @@ class GoogleAssistantLink private constructor(
      * first one lasts. Main thread.
      */
     fun connect(listener: Listener) {
+        // The screen before is still closing: its session ends here, not in the middle of the new one.
+        this.listener?.takeIf { it !== listener }?.let(::release)
         this.listener = listener
         if (requests != null) return listener.onConnected()
         // Meanwhile: the session needs them as soon as it can start.
@@ -123,14 +134,19 @@ class GoogleAssistantLink private constructor(
         unary("GetAssistantFeatureFlags", ByteArray(0)) { register(SystemClock.elapsedRealtime() - asked) }
     }
 
-    /** [listener] is gone and must not be told anything more. */
+    /**
+     * [listener] is gone and must not be told anything more; its session ends with it. Nothing if
+     * another screen has taken over: that one's session goes on.
+     */
     fun release(listener: Listener) {
         if (this.listener !== listener) return
         this.listener = null
+        if (listener.inSession) stopSession()
         early?.cancel(true)
         early = null
         starts++
         // The Google app takes one car at a time: a real Android Auto must find it free.
+        generation++
         drop()
     }
 
@@ -148,13 +164,16 @@ class GoogleAssistantLink private constructor(
         val first = Wire.Writer().message(1) { // the registration
             message(1) { bytes(1, config.toByteArray()); int(2, clientId) }
         }.toByteArray()
+        val asked = generation
         val call = open().newCall(GrpcBytes.method(SERVICE, "Connection", MethodType.CLIENT_STREAMING), CallOptions.DEFAULT)
         val stream = ClientCalls.asyncClientStreamingCall(call, object : StreamObserver<ByteArray> {
             override fun onNext(value: ByteArray) {}
-            override fun onError(t: Throwable) = failed("Connection", t)
+            override fun onError(t: Throwable) {
+                main.post { if (asked == generation) failed("Connection", t) }
+            }
             override fun onCompleted() {
                 Log.i(TAG, "connection closed")
-                main.post { drop() }
+                main.post { if (asked == generation) drop() }
             }
         })
         stream.onNext(first)
@@ -164,7 +183,7 @@ class GoogleAssistantLink private constructor(
         val wait = (answeredIn * 5 / 4).coerceIn(REGISTER_MIN_MS, REGISTER_MAX_MS)
         hurried = wait < REGISTER_MAX_MS
         Log.i(TAG, "registered, answer took $answeredIn ms, waiting $wait ms")
-        main.postDelayed({ listener?.onConnected() }, wait)
+        main.postDelayed({ if (asked == generation) listener?.onConnected() }, wait)
     }
 
     /** The session was started sooner than is safe for every phone: worth a second try. Main thread. */
@@ -340,7 +359,7 @@ class GoogleAssistantLink private constructor(
     }
 
     /** The user is done with the session before the assistant is: its microphone closes. */
-    fun stopSession() {
+    private fun stopSession() {
         starts++
         unary("StopAssistantSession", ByteArray(0)) {}
     }

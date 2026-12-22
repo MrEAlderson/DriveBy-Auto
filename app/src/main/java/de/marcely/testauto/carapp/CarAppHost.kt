@@ -135,8 +135,11 @@ class CarAppHost(
         } catch (e: SecurityException) {
             false
         }
-        if (!bound) target?.onFailure("Could not bind ${component.flattenToShortString()}", false)
-        else main.postDelayed(connectTimeout, CONNECT_TIMEOUT_MS)
+        if (!bound) {
+            // Android keeps the connection registered all the same.
+            try { ctx.unbindService(connection) } catch (_: Exception) {}
+            target?.onFailure("Could not bind ${component.flattenToShortString()}", false)
+        } else main.postDelayed(connectTimeout, CONNECT_TIMEOUT_MS)
     }
 
     /** The service its own app bound for us ([LentCarApps]): no binding of ours to make or end. */

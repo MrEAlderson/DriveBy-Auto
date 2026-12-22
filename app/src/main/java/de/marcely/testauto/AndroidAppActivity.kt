@@ -37,6 +37,7 @@ import de.marcely.testauto.ui.CarRail
 import de.marcely.testauto.ui.CarScale
 import de.marcely.testauto.ui.LiveSettings
 import de.marcely.testauto.ui.SkeletonDrawable
+import de.marcely.testauto.util.startSafely
 
 /**
  * An ordinary Android app the user put into the app switcher, running on a virtual display below
@@ -401,7 +402,7 @@ class AndroidAppActivity : AppCompatActivity() {
             setOnClickListener { openApp() }
         }
         findViewById<Button>(R.id.message_action2).setOnClickListener {
-            packageManager.getLaunchIntentForPackage(app.packageName)?.let { startActivity(it) }
+            packageManager.getLaunchIntentForPackage(app.packageName)?.let { startSafely(it) }
         }
     }
 

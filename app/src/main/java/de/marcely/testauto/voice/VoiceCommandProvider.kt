@@ -9,15 +9,12 @@ import android.database.Cursor
 import android.net.Uri
 import android.os.Binder
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import de.marcely.testauto.ui.CarRail
 import de.marcely.testauto.apps.MediaApp
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicReference
+import de.marcely.testauto.util.onMainWithin
 
 /**
  * Where :aahook, inside an assistant, asks before the assistant opens an app: "can a car screen
@@ -64,25 +61,14 @@ class VoiceCommandProvider : ContentProvider() {
         val command = VoiceCommand.of(intent.action, intent.dataString, named) { key ->
             intent.getStringExtra(key)
         } ?: return null
-        val apps = MediaApp.discover(ctx)
-        val result = AtomicReference<VoiceRedirect.Outcome>()
-        val done = CountDownLatch(1)
-        val main = Handler(Looper.getMainLooper())
-        val task = Runnable {
-            try {
-                result.set(VoiceRedirect.handle(ctx, command, apps, since))
-            } catch (e: Exception) {
-                Log.w(TAG, "can't carry out the command", e)
-            } finally {
-                done.countDown()
-            }
-        }
-        main.post(task)
-        if (!done.await(WAIT_S, TimeUnit.SECONDS)) {
-            // Not run late: the assistant has gone on by then.
-            main.removeCallbacks(task)
-        }
-        return result.get()
+        // The assistant's own main thread waits for the answer: Android calls it hung after 5 s.
+        val until = SystemClock.elapsedRealtime() + WAIT_MS
+        fun left() = (until - SystemClock.elapsedRealtime()).coerceAtLeast(LEAST_MS)
+        // Without a car screen to take it there is no need to go through the apps.
+        if (onMainWithin(left(), FINISH_MS) { CarScreens.seen(since).isNotEmpty() } != true) return null
+        val apps = MediaApp.discoverRecent(ctx)
+        // Not run late: the assistant has gone on by then.
+        return onMainWithin(left(), FINISH_MS) { VoiceRedirect.handle(ctx, command, apps, since) }
     }
 
     override fun onCreate() = true
@@ -102,6 +88,10 @@ class VoiceCommandProvider : ContentProvider() {
         const val RESULT_COVERED = "covered"
         const val ROOT_UID = 0
         const val NOTIFSYNC_PACKAGE = "de.marcely.notifsyncer"
-        const val WAIT_S = 5L
+        const val WAIT_MS = 3_000L
+        /** However long finding the apps took, the main thread gets this much. */
+        const val LEAST_MS = 500L
+        /** For what has begun by the end of it. */
+        const val FINISH_MS = 1_000L
     }
 }

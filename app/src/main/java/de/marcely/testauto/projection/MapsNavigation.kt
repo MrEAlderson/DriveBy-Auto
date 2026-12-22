@@ -110,7 +110,7 @@ internal object MapsNavigation : ProjectionNavigationSource {
     private var speedLimitMph = false
     /** Why Maps' guidance can't be read; null while it can, or nobody asked yet. */
     private var error: String? = null
-    private var told: Map<String, Any> = mapOf("active" to false)
+    @Volatile private var told: Map<String, Any> = mapOf("active" to false)
 
     /** Whether the car screen of the Maps installed as [pkg] is on show. */
     fun shown(context: Context, pkg: String, isShown: Boolean) {
@@ -156,7 +156,7 @@ internal object MapsNavigation : ProjectionNavigationSource {
         receive(listeners.isNotEmpty())
         // Guidance started on our car screen goes on when it is left; Maps reroutes, so a short end
         // doesn't let go of it either.
-        val wanted = if (listeners.isEmpty()) null else shownPackage ?: boundPackage?.takeIf { active }
+        val wanted = mapsToHold(listeners.isNotEmpty(), shownPackage, boundPackage, active)
         when {
             wanted == boundPackage -> Unit
             wanted == null && listeners.isNotEmpty() && boundPackage != null -> worker.postDelayed(letGo, LINGER_MS)
@@ -198,6 +198,8 @@ internal object MapsNavigation : ProjectionNavigationSource {
                     if (connection !== this) return@safely
                     provider = null
                     ended()
+                    // Off our car screen it is only waited for as long as after any other end.
+                    update()
                 }
             }
 
@@ -218,6 +220,8 @@ internal object MapsNavigation : ProjectionNavigationSource {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) flags = flags or Context.BIND_INCLUDE_CAPABILITIES
         if (!runCatching { app.bindService(intent, conn, flags) }.getOrDefault(false)) {
             Log.w(TAG, "could not bind ${service.name}")
+            // Android keeps the connection registered all the same.
+            runCatching { app.unbindService(conn) }
             error = "Maps refused the connection"
             publish()
             return
@@ -349,6 +353,7 @@ internal object MapsNavigation : ProjectionNavigationSource {
     }
 
     private fun received(code: Int, bundle: Bundle) {
+        val wasActive = active
         when (code) {
             ON_STATUS -> {
                 val status = bundle.getInt("nav_status")
@@ -365,6 +370,9 @@ internal object MapsNavigation : ProjectionNavigationSource {
             else -> return
         }
         publish()
+        // Off our car screen, the guidance is all that Maps is still held for; begun again in time
+        // (a reroute), it calls off the letting go.
+        if (active != wasActive) update()
     }
 
     private fun setActive(isActive: Boolean) {
@@ -512,3 +520,10 @@ internal object MapsNavigation : ProjectionNavigationSource {
         return state
     }
 }
+
+/**
+ * The Maps to be bound to: the one on our car screen ([shown]), else the one bound already while it
+ * still guides. None without anybody to tell ([wanted]).
+ */
+internal fun mapsToHold(wanted: Boolean, shown: String?, bound: String?, guiding: Boolean): String? =
+    if (!wanted) null else shown ?: bound?.takeIf { guiding }

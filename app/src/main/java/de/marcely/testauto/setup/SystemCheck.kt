@@ -113,6 +113,13 @@ object SystemCheck {
         // With the real Android Auto chosen, doing without the module altogether is allowed.
         if (!installed && (code == NOT_ENABLED || code == NOT_IN_SCOPE) &&
             CarRail.Settings.aaMode(ctx) == CarRail.Settings.AaMode.REAL) return State.OK
+        // No answer in time says nothing about root: a head unit just woken can take that long. The
+        // module in this very process says that the setup worked as it started, so no car screen is
+        // closed over it.
+        if (code == RootShell.TIMED_OUT && SpoofBridge.moduleLoaded()) {
+            android.util.Log.w("SystemCheck", "no answer from root in time: going by the loaded module")
+            return State.OK
+        }
         return when (code) {
             0 -> if (SpoofBridge.moduleLoaded()) State.OK else State.NOT_LOADED
             NO_CLI -> State.NO_VECTOR

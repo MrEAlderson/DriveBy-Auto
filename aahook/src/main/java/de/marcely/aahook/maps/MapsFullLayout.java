@@ -66,16 +66,38 @@ public final class MapsFullLayout {
         }
     }
 
-    private static synchronized void install(Context maps, String apk, ClassLoader loader) {
+    /** On Maps' main thread, with the system waiting for the service: it gives up on Maps after 20 s. */
+    private static final long LOOK_MS = 8_000;
+
+    private static synchronized void install(final Context maps, final String apk, final ClassLoader loader) {
         if (installed) return;
         installed = true;
-        MapsCodeScan scan;
-        try {
-            scan = MapsCodeScan.of(maps, apk);
-        } catch (Throwable t) {
-            XposedBridge.log(TAG + ": could not read Maps' code: " + t);
+        MapsCodeScan kept = MapsCodeScan.kept(maps, apk);
+        if (kept != null) {
+            hook(kept, loader);
             return;
         }
+        // The first time with this Maps. The hooks have to be there before it lays anything out, so
+        // it is waited for, but not forever: they are put in late rather than Maps being killed.
+        Thread look = new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    hook(MapsCodeScan.look(maps, apk), loader);
+                } catch (Throwable t) {
+                    XposedBridge.log(TAG + ": could not read Maps' code: " + t);
+                }
+            }
+        }, "aahook-maps-code");
+        look.start();
+        try {
+            look.join(LOOK_MS);
+            if (look.isAlive()) XposedBridge.log(TAG + ": reading Maps' code takes long, going on without");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static void hook(MapsCodeScan scan, ClassLoader loader) {
         MapsFrameRate.install(scan.pacingClass, loader);
         try {
             DexSearch.Target target = scan.layout;

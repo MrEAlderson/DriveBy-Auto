@@ -1,65 +1,121 @@
 import java.io.ByteArrayOutputStream
+import java.net.URI
 import java.security.MessageDigest
 
 plugins {
     alias(libs.plugins.android.application)
 }
 
-/*
- * The model that tells which of the chosen languages is spoken (VoiceInput's LanguageId):
- * SpeechBrain's VoxLingua107 ECAPA-TDNN (Apache-2.0), as converted to ONNX for Kesha Voice Kit.
- * Too large for git, so downloaded once by the build (pinned to one revision) and kept, ignored by
- * git. Delete model-cache to download it again.
- *
- * It comes as a graph and its weights apart (ONNX "external data"), which ONNX Runtime can't
- * read from inside an APK; so the weights are put into the graph here: one file, in the assets.
- */
-val modelRevision = "3b2760ebce584c5f2af0872e8b8b1e39b612bd91"
-val modelCache = file("model-cache")
-val modelAssets = file("model-assets")
-val modelGraph = File(modelCache, "lang-id-ecapa.onnx")
-val modelData = File(modelCache, "lang-id-ecapa.onnx.data")
-val languageModel = File(modelAssets, "voice/lang-id.onnx")
-for (target in listOf(modelGraph, modelData)) {
-    if (target.isFile) continue
-    val url = "https://huggingface.co/aoiandroid/SpeechBrain-coreml/resolve/$modelRevision/${target.name}"
-    logger.lifecycle("Downloading $url")
-    target.parentFile.mkdirs()
-    // Into a part file first: a download cut short is not taken for the whole file next time.
-    val part = File(target.path + ".part")
-    uri(url).toURL().openStream().use { input -> part.outputStream().use { output -> input.copyTo(output) } }
-    check(part.renameTo(target)) { "Could not move $part to $target" }
-}
-if (!languageModel.isFile || languageModel.lastModified() < modelData.lastModified()) {
-    languageModel.parentFile.mkdirs()
-    languageModel.writeBytes(OnnxEmbed.embed(modelGraph.readBytes(), modelData.readBytes()))
-    logger.lifecycle("Wrote $languageModel")
+android {
+    namespace = "de.marcely.testauto"
+    compileSdk {
+        version = release(37)
+    }
+
+    defaultConfig {
+        applicationId = "de.marcely.testauto"
+        minSdk = 28
+        targetSdk = 37
+        versionCode = providers.gradleProperty("testauto.versionCode").get().toInt()
+        versionName = providers.gradleProperty("testauto.versionName").get()
+
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    buildTypes {
+        release {
+            optimization {
+                enable = true
+                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
+            }
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+    // The voice models (see VoiceModels below; assets/voice in the APK): the one for telling the
+    // spoken language is read in place, so stored uncompressed.
+    androidResources {
+        noCompress += "onnx"
+    }
+    // ONNX Runtime's native library for ARM only, which head units and phones are: the x86 builds
+    // would add some 30 MB. On an x86 emulator voice input listens in one language (see LanguageId).
+    packaging {
+        jniLibs {
+            // -Ptestauto.x86=true keeps them, to run on an x86 emulator.
+            if (providers.gradleProperty("testauto.x86").orNull != "true") {
+                excludes += setOf("lib/x86/**", "lib/x86_64/**")
+            }
+        }
+    }
 }
 
-/*
- * The model that tells speech from noise (VoiceInput's VoiceActivity): Silero VAD (MIT), 2 MB.
- * Downloaded once like the one above, from a pinned release, and checked against its SHA-256.
- */
-val vadVersion = "v6.3"
-val vadSha256 = "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31"
-// The version is in the name: a new one is not taken for the one kept.
-val vadSource = File(modelCache, "silero_vad-$vadVersion.onnx")
-val vadModel = File(modelAssets, "voice/vad.onnx")
-fun sha256(file: File) = MessageDigest.getInstance("SHA-256")
-    .digest(file.readBytes()).joinToString("") { "%02x".format(it) }
-if (!vadSource.isFile) {
-    val url = "https://raw.githubusercontent.com/snakers4/silero-vad/$vadVersion/src/silero_vad/data/silero_vad.onnx"
-    logger.lifecycle("Downloading $url")
-    vadSource.parentFile.mkdirs()
-    val part = File(vadSource.path + ".part")
-    uri(url).toURL().openStream().use { input -> part.outputStream().use { output -> input.copyTo(output) } }
-    check(sha256(part) == vadSha256) { "Unexpected checksum for the voice activity model" }
-    check(part.renameTo(vadSource)) { "Could not move $part to $vadSource" }
+dependencies {
+    implementation(libs.androidx.appcompat)
+    implementation(libs.androidx.activity)
+    implementation(libs.androidx.lifecycle.common)
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.material)
+    implementation(libs.androidx.recyclerview)
+    implementation(libs.androidx.media)
+    implementation(libs.androidx.car.app)
+    implementation(libs.zxing.core)
+    implementation(libs.androidx.palette)
+    implementation(libs.onnxruntime.android)
+    implementation(libs.grpc.binder)
+    implementation(libs.grpc.stub)
+    testImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.junit)
+    androidTestImplementation(libs.androidx.test.runner)
 }
-if (!vadModel.isFile || vadModel.length() != vadSource.length()) {
-    vadModel.parentFile.mkdirs()
-    vadSource.copyTo(vadModel, overwrite = true)
-    logger.lifecycle("Wrote $vadModel")
+
+/**
+ * APKs that ship inside this app as assets: the :carstub template for "Install as app" (see
+ * CarAppPackages) and the :aahook module (see SpoofModule). Building or releasing :app builds both.
+ */
+val bundledModules = listOf("aahook", "carstub")
+
+abstract class CopyBundledApks : DefaultTask() {
+    /** One APK output directory per entry of [names], in the same order. */
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val apkDirs: ListProperty<Directory>
+
+    @get:Input
+    abstract val names: ListProperty<String>
+
+    @get:OutputDirectory
+    abstract val outDir: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val out = outDir.get().asFile.apply { deleteRecursively(); mkdirs() }
+        names.get().zip(apkDirs.get()).forEach { (name, dir) ->
+            val apk = dir.asFile.listFiles { f -> f.extension == "apk" }!!.single()
+            apk.copyTo(File(out, "$name.apk"))
+        }
+    }
+}
+
+val bundledApkDirs = bundledModules.map { name ->
+    val config = configurations.create("${name}Apk") {
+        isCanBeConsumed = false
+        isCanBeResolved = true
+    }
+    dependencies.add(config.name, dependencies.project(mapOf("path" to ":$name", "configuration" to "bundledApk")))
+    layout.dir(config.elements.map { it.single().asFile })
+}
+
+val copyBundledApks = tasks.register<CopyBundledApks>("copyBundledApks") {
+    names.set(bundledModules)
+    bundledApkDirs.forEach { apkDirs.add(it) }
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(copyBundledApks, CopyBundledApks::outDir)
+    }
 }
 
 /**
@@ -153,115 +209,100 @@ object OnnxEmbed {
     }
 }
 
-android {
-    namespace = "de.marcely.testauto"
-    compileSdk {
-        version = release(37)
-    }
-
-    defaultConfig {
-        applicationId = "de.marcely.testauto"
-        minSdk = 28
-        targetSdk = 37
-        versionCode = providers.gradleProperty("testauto.versionCode").get().toInt()
-        versionName = providers.gradleProperty("testauto.versionName").get()
-
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-    }
-
-    buildTypes {
-        release {
-            optimization {
-                enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
-            }
-        }
-    }
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
-    }
-    // The model for telling the spoken language (made above; assets/voice in the APK): read in
-    // place, so stored uncompressed.
-    sourceSets["main"].assets.srcDir(modelAssets)
-    androidResources {
-        noCompress += "onnx"
-    }
-    // ONNX Runtime's native library for ARM only, which head units and phones are: the x86 builds
-    // would add some 30 MB. On an x86 emulator voice input listens in one language (see LanguageId).
-    packaging {
-        jniLibs {
-            // -Ptestauto.x86=true keeps them, to run on an x86 emulator.
-            if (providers.gradleProperty("testauto.x86").orNull != "true") {
-                excludes += setOf("lib/x86/**", "lib/x86_64/**")
-            }
-        }
-    }
-}
-
-dependencies {
-    implementation(libs.androidx.appcompat)
-    implementation(libs.androidx.activity)
-    implementation(libs.androidx.lifecycle.common)
-    implementation(libs.androidx.core.ktx)
-    implementation(libs.material)
-    implementation(libs.androidx.recyclerview)
-    implementation(libs.androidx.media)
-    implementation(libs.androidx.car.app)
-    implementation(libs.zxing.core)
-    implementation(libs.androidx.palette)
-    implementation(libs.onnxruntime.android)
-    implementation(libs.grpc.binder)
-    implementation(libs.grpc.stub)
-    testImplementation(libs.junit)
-    androidTestImplementation(libs.androidx.junit)
-    androidTestImplementation(libs.androidx.test.runner)
-}
-
 /**
- * APKs that ship inside this app as assets: the :carstub template for "Install as app" (see
- * CarAppPackages) and the :aahook module (see SpoofModule). Building or releasing :app builds both.
+ * The models voice input runs on the phone, as assets:
+ *
+ * - The one that tells which of the chosen languages is spoken (VoiceInput's LanguageId):
+ *   SpeechBrain's VoxLingua107 ECAPA-TDNN (Apache-2.0), as converted to ONNX for Kesha Voice Kit. It
+ *   comes as a graph and its weights apart (ONNX "external data"), which ONNX Runtime can't read
+ *   from inside an APK; so the weights are put into the graph here.
+ * - The one that tells speech from noise (VoiceInput's VoiceActivity): Silero VAD (MIT), 2 MB.
+ *
+ * Too large for git, so downloaded once and kept in model-cache, ignored by git. Each is of a pinned
+ * revision and checked against its SHA-256, also when it is there already.
  */
-val bundledModules = listOf("aahook", "carstub")
-
-abstract class CopyBundledApks : DefaultTask() {
-    /** One APK output directory per entry of [names], in the same order. */
-    @get:InputFiles
-    @get:PathSensitive(PathSensitivity.RELATIVE)
-    abstract val apkDirs: ListProperty<Directory>
-
+abstract class VoiceModels : DefaultTask() {
+    /** Where each file is downloaded from, by its name in [cache]. */
     @get:Input
-    abstract val names: ListProperty<String>
+    abstract val urls: MapProperty<String, String>
+
+    /** The SHA-256 of each. */
+    @get:Input
+    abstract val checksums: MapProperty<String, String>
+
+    /** Outside the build folder, so that a clean build doesn't download them again. */
+    @get:Internal
+    abstract val cache: DirectoryProperty
 
     @get:OutputDirectory
     abstract val outDir: DirectoryProperty
 
     @TaskAction
-    fun copy() {
-        val out = outDir.get().asFile.apply { deleteRecursively(); mkdirs() }
-        names.get().zip(apkDirs.get()).forEach { (name, dir) ->
-            val apk = dir.asFile.listFiles { f -> f.extension == "apk" }!!.single()
-            apk.copyTo(File(out, "$name.apk"))
+    fun make() {
+        val voice = File(outDir.get().asFile, "voice").apply { mkdirs() }
+        File(voice, "lang-id.onnx").writeBytes(OnnxEmbed.embed(
+            fetch(LANGUAGE_GRAPH).readBytes(), fetch(LANGUAGE_WEIGHTS).readBytes()))
+        fetch(VAD).copyTo(File(voice, "vad.onnx"), overwrite = true)
+    }
+
+    private fun fetch(name: String): File {
+        val file = File(cache.get().asFile, name)
+        val checksum = checksums.get().getValue(name)
+        if (file.isFile && sha256(file) == checksum) return file
+        val url = urls.get().getValue(name)
+        logger.lifecycle("Downloading $url")
+        file.parentFile.mkdirs()
+        // Into a part file first: a download cut short is not taken for the whole file next time.
+        val part = File(file.path + ".part")
+        val connection = URI(url).toURL().openConnection().apply {
+            connectTimeout = 30_000
+            readTimeout = 60_000
         }
+        connection.getInputStream().use { input -> part.outputStream().use { output -> input.copyTo(output) } }
+        check(sha256(part) == checksum) { "Unexpected checksum for $name" }
+        part.copyTo(file, overwrite = true)
+        part.delete()
+        return file
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(1 shl 16)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    companion object {
+        const val LANGUAGE_GRAPH = "lang-id-ecapa.onnx"
+        const val LANGUAGE_WEIGHTS = "lang-id-ecapa.onnx.data"
+        // The version is in the name: a new one is not taken for the one kept.
+        const val VAD = "silero_vad-v6.3.onnx"
     }
 }
 
-val bundledApkDirs = bundledModules.map { name ->
-    val config = configurations.create("${name}Apk") {
-        isCanBeConsumed = false
-        isCanBeResolved = true
-    }
-    dependencies.add(config.name, dependencies.project(mapOf("path" to ":$name", "configuration" to "bundledApk")))
-    layout.dir(config.elements.map { it.single().asFile })
-}
-
-val copyBundledApks = tasks.register<CopyBundledApks>("copyBundledApks") {
-    names.set(bundledModules)
-    bundledApkDirs.forEach { apkDirs.add(it) }
+val voiceModels = tasks.register<VoiceModels>("voiceModels") {
+    val language = "https://huggingface.co/aoiandroid/SpeechBrain-coreml/resolve/3b2760ebce584c5f2af0872e8b8b1e39b612bd91"
+    urls.set(mapOf(
+        VoiceModels.LANGUAGE_GRAPH to "$language/${VoiceModels.LANGUAGE_GRAPH}",
+        VoiceModels.LANGUAGE_WEIGHTS to "$language/${VoiceModels.LANGUAGE_WEIGHTS}",
+        VoiceModels.VAD to "https://raw.githubusercontent.com/snakers4/silero-vad/v6.3/src/silero_vad/data/silero_vad.onnx",
+    ))
+    checksums.set(mapOf(
+        VoiceModels.LANGUAGE_GRAPH to "4af3b6a5b4165f78715fe363ed6b7650d5f77ed0a6e2966c500eadc46252a288",
+        VoiceModels.LANGUAGE_WEIGHTS to "78fefd776536f4a686bcf705dedb8e9a497b924a2107a949b42a24b2b90174a2",
+        VoiceModels.VAD to "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31",
+    ))
+    cache.set(layout.projectDirectory.dir("model-cache"))
 }
 
 androidComponents {
     onVariants { variant ->
-        variant.sources.assets?.addGeneratedSourceDirectory(copyBundledApks, CopyBundledApks::outDir)
+        variant.sources.assets?.addGeneratedSourceDirectory(voiceModels, VoiceModels::outDir)
     }
 }

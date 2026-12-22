@@ -100,8 +100,8 @@ object PhoneBook {
         val people = byName(entries)
         val fingerprint = people.toString().hashCode()
         val prefs = prefs(ctx)
-        if (prefs.contains(KEY_STORED) && prefs.getInt(KEY_STORED, 0) == fingerprint && isStored(ctx)) return
         try {
+            if (prefs.contains(KEY_STORED) && prefs.getInt(KEY_STORED, 0) == fingerprint && isStored(ctx)) return
             prefs.edit().remove(KEY_STORED).apply()
             remove(ctx)
             var operations = ArrayList<ContentProviderOperation>()

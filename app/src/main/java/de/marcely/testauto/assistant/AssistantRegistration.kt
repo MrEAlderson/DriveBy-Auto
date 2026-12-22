@@ -4,6 +4,7 @@ import android.app.role.RoleManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import de.marcely.testauto.install.AndroidAutoInstaller
@@ -49,6 +50,8 @@ object AssistantRegistration {
 
     /** The system's own question for the user, where root can't do it. Null where there is none. */
     fun roleRequest(ctx: Context): Intent? {
+        // Android 9 knows no roles; there the user chooses in the system's settings.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
         if (AndroidAutoInstaller.isInstalled(ctx)) return null
         val roles = ctx.getSystemService(RoleManager::class.java) ?: return null
         if (!roles.isRoleAvailable(RoleManager.ROLE_ASSISTANT) || roles.isRoleHeld(RoleManager.ROLE_ASSISTANT)) return null

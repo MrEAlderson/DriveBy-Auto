@@ -6,20 +6,16 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Handler
-import android.os.Looper
 import android.util.Log
 import android.view.Display
 import de.marcely.testauto.ui.CarRail
 import de.marcely.testauto.apps.MediaApp
 import de.marcely.testauto.assistant.actions.PhoneActions
 import de.marcely.testauto.util.RootShell
+import de.marcely.testauto.util.onMainWithin
 import de.marcely.testauto.headunit.HeadUnits
 import de.marcely.testauto.voice.VoiceCommand
 import de.marcely.testauto.voice.VoiceRedirect
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Carries out what the assistant has a car screen start: Maps with a destination, a player, ...
@@ -31,7 +27,7 @@ object CarIntents {
     private const val TAG = "CarIntents"
     private const val MAPS_HOST = "maps.google.com"
     private const val ROOT_TIMEOUT_S = 10L
-    private const val REDIRECT_WAIT_S = 5L
+    private const val REDIRECT_WAIT_MS = 5_000L
     private val DISPLAY = Regex("""Display #(\d+)|Display\{#(\d+)|mDisplayId=(\d+)""")
 
     /** What [intent] asks for, as a command a car screen of ours can carry out; null if none. */
@@ -151,20 +147,8 @@ object CarIntents {
         return onMain { VoiceRedirect.open(context, command, apps) }
     }
 
-    private fun onMain(action: () -> Boolean): Boolean {
-        val result = AtomicBoolean()
-        val done = CountDownLatch(1)
-        Handler(Looper.getMainLooper()).post {
-            try {
-                result.set(action())
-            } catch (e: Exception) {
-                Log.w(TAG, "can't carry it out", e)
-            } finally {
-                done.countDown()
-            }
-        }
-        return done.await(REDIRECT_WAIT_S, TimeUnit.SECONDS) && result.get()
-    }
+    /** Not done late, if the main thread is held up: the next way is taken by then. */
+    private fun onMain(action: () -> Boolean): Boolean = onMainWithin(REDIRECT_WAIT_MS) { action() } == true
 
     /**
      * The apps that can open [intent], most map-like first: the standard `geo:` app, other `geo:`

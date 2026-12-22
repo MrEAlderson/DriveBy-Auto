@@ -7,6 +7,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.Uri
+import android.os.SystemClock
 import dalvik.system.PathClassLoader
 import de.marcely.testauto.projection.CarProjection
 import java.io.File
@@ -112,26 +113,37 @@ data class MediaApp(
 
         /** Whether a service's class is there, per installed APK: looking means opening it. */
         private val shipped = ConcurrentHashMap<String, Boolean>()
+        /** The same, kept for the next start: by service, with the APKs it was looked for in. */
+        private const val PREFS_SHIPPED = "car_services"
 
         /**
          * Whether [service] exists at all. Some builds declare a car service, switched off, whose
          * class they leave out (YouTube Music does): switched on and bound, it crashes the app.
          * One that is declared switched on is taken at its word.
          */
-        private fun ships(service: ServiceInfo): Boolean {
+        private fun ships(ctx: Context, service: ServiceInfo): Boolean {
             if (service.enabled) return true
             val info = service.applicationInfo
-            return shipped.getOrPut("${service.name}@${info.sourceDir}") {
+            val apks = listOf(info.sourceDir) + info.splitSourceDirs.orEmpty()
+            // Another one after each update of the app.
+            val build = apks.joinToString("|") { "$it@${File(it).lastModified()}" }
+            return shipped.getOrPut("${service.name}@$build") {
+                val kept = ctx.getSharedPreferences(PREFS_SHIPPED, Context.MODE_PRIVATE)
+                val key = "${service.packageName}/${service.name}"
+                when (kept.getString(key, null)) {
+                    "$build=true" -> return@getOrPut true
+                    "$build=false" -> return@getOrPut false
+                }
+                fun keep(there: Boolean) = there.also { kept.edit().putString(key, "$build=$there").apply() }
                 try {
                     // Read from the APKs directly: a context for the other package would tie this
                     // process to it, and Android would kill it whenever that app changes.
-                    val apks = listOf(info.sourceDir) + info.splitSourceDirs.orEmpty()
                     // Loading a class runs none of its code.
                     PathClassLoader(apks.joinToString(File.pathSeparator), Context::class.java.classLoader)
                         .loadClass(service.name)
-                    true
+                    keep(true)
                 } catch (_: ClassNotFoundException) {
-                    false
+                    keep(false)
                 } catch (e: Throwable) {
                     // Can't tell: as declared.
                     android.util.Log.w("MediaApp", "can't look for ${service.name}", e)
@@ -150,13 +162,35 @@ data class MediaApp(
                 .mapNotNull { ri ->
                     val si = ri.serviceInfo ?: return@mapNotNull null
                     if (!si.exported || si.packageName == ctx.packageName || si.packageName in HIDDEN) return@mapNotNull null
-                    if (!ships(si)) return@mapNotNull null
+                    if (!ships(ctx, si)) return@mapNotNull null
                     val cats = ri.filter?.categoriesIterator()?.asSequence()?.toList().orEmpty()
                     val category = cats.firstOrNull { it.startsWith(CATEGORY_PREFIX) && it != CATEGORY_FEATURE_CLUSTER }
                         ?: (CATEGORY_PREFIX + "OTHER")
                     CarService(si.packageName, si.name, category)
                 }
                 .filter { declared.has(it.packageName, USES_TEMPLATE) }
+        }
+
+        private class Discovery(val packages: Int, val templated: Boolean, val at: Long, val apps: List<MediaApp>)
+
+        private val discovering = Any()
+        private var discovery: Discovery? = null
+        private const val RECENT_MS = 60_000L
+
+        /**
+         * [discover] for where somebody is waiting: what was found within the last minute, unless an
+         * app has been installed, updated, removed or switched parts of itself on or off since.
+         */
+        fun discoverRecent(ctx: Context): List<MediaApp> = synchronized(discovering) {
+            val known = discovery
+            val now = SystemClock.elapsedRealtime()
+            val templated = CarRail.Settings.templatedMedia(ctx)
+            // Null: nothing changed since. Asked before looking, so that no change is missed.
+            val changes = ctx.packageManager.getChangedPackages(known?.packages ?: 0)
+            if (known != null && changes == null && known.templated == templated && now - known.at < RECENT_MS) return known.apps
+            val apps = discover(ctx)
+            discovery = Discovery(changes?.sequenceNumber ?: known?.packages ?: 0, templated, now, apps)
+            apps
         }
 
         /** Every app on the device Android Auto would show: media, templated car apps, messengers, and Maps. */

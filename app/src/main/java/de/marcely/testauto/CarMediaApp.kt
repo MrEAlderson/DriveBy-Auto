@@ -24,6 +24,7 @@ import de.marcely.testauto.setup.SystemCheck
 import de.marcely.testauto.ui.ArtLoader
 import de.marcely.testauto.ui.CarRail
 import de.marcely.testauto.util.CrashLog
+import de.marcely.testauto.util.backgroundThread
 
 /**
  * Once per app start (from the launcher or any shortcut): checks that the AA Spoof module matches
@@ -52,7 +53,9 @@ class CarMediaApp : Application() {
                 // sidebar: not both at once.
                 Handler(Looper.getMainLooper()).postDelayed({ syncShortcuts() }, SHORTCUT_SYNC_DELAY_MS)
                 Assistants.prepare(this@CarMediaApp, report = false)
-                Thread { de.marcely.testauto.assistant.AssistantRegistration.ensure(this@CarMediaApp) }.start()
+                backgroundThread("assistant-registration") {
+                    de.marcely.testauto.assistant.AssistantRegistration.ensure(this@CarMediaApp)
+                }
             }
             override fun onActivityCreated(activity: Activity, state: Bundle?) {}
             override fun onActivityStarted(activity: Activity) {}

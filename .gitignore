@@ -40,8 +40,8 @@ google-services.json
 /carstub/release/
 mapping.txt
 
-# Downloaded and made by the build, too large for git (see app/build.gradle.kts): the model for
-# telling the spoken language
+# Downloaded by the build, too large for git (see app/build.gradle.kts): the models for voice input.
+# model-assets is what earlier builds made of them.
 /app/model-cache/
 /app/model-assets/
 

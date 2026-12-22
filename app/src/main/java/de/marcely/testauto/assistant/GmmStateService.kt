@@ -4,6 +4,7 @@ import android.app.Service
 import android.content.Intent
 import android.os.IBinder
 import io.grpc.MethodDescriptor.MethodType
+import io.grpc.Server
 import io.grpc.ServerServiceDefinition
 import io.grpc.Status
 import io.grpc.binder.AndroidComponentAddress
@@ -21,6 +22,7 @@ import io.grpc.stub.ServerCalls
  */
 class GmmStateService : Service() {
     private val receiver = IBinderReceiver()
+    private var server: Server? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -31,7 +33,7 @@ class GmmStateService : Service() {
                 observer.onCompleted()
             },
         ).build()
-        BinderServerBuilder.forAddress(AndroidComponentAddress.forContext(this), receiver)
+        server = BinderServerBuilder.forAddress(AndroidComponentAddress.forContext(this), receiver)
             .securityPolicy(ServerSecurityPolicy.newBuilder().servicePolicy(SERVICE, object : SecurityPolicy() {
                 // Only the Google app is told anything.
                 override fun checkAuthorization(uid: Int) =
@@ -43,6 +45,12 @@ class GmmStateService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = receiver.get()
+
+    override fun onDestroy() {
+        server?.let(::shutDownGently)
+        server = null
+        super.onDestroy()
+    }
 
     private companion object {
         const val SERVICE = MapState.SERVICE

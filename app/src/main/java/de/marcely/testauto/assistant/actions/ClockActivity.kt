@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.AlarmClock
 import android.util.Log
+import de.marcely.testauto.util.backgroundThread
 
 /**
  * The clock app of a device that has none, such as a head unit: Gemini only offers alarms and
@@ -20,7 +21,7 @@ class ClockActivity : Activity() {
         super.onCreate(state)
         val app = applicationContext
         val asked = Intent(intent)
-        Thread({ PhoneActions.carryOut(app, asked) }, "clock-action").start()
+        backgroundThread("clock-action") { PhoneActions.carryOut(app, asked) }
         finish()
     }
 

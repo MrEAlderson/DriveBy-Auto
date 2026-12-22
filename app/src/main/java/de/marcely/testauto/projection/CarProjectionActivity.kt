@@ -48,6 +48,8 @@ import de.marcely.testauto.R
 import de.marcely.testauto.setup.SetupProblem
 import de.marcely.testauto.ui.StartupSplash
 import de.marcely.testauto.carapp.ModuleScope
+import de.marcely.testauto.util.receiveSafely
+import de.marcely.testauto.util.startSafely
 
 /**
  * Hosts Google Maps' real Android Auto car screen inside this app. A [SurfaceView] provides the
@@ -133,7 +135,7 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener, de.m
 
     /** Maps' text field gained or lost focus: the phone's keyboard follows. */
     private val keyboardRequests = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
+        override fun onReceive(context: Context, intent: Intent) = receiveSafely {
             // As for the voice search: from Android 14 on the sender can be told.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
                 sentFromPackage != mapsPackage
@@ -144,7 +146,7 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener, de.m
 
     /** :aahook asks which changes to the buttons of the copy of Maps shown here are wanted. */
     private val buttonQuestions = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
+        override fun onReceive(context: Context, intent: Intent) = receiveSafely {
             if (!isOrderedBroadcast || intent.getStringExtra(EXTRA_MAPS_PACKAGE) != mapsPackage) return
             val screen = this@CarProjectionActivity
             getResultExtras(true).apply {
@@ -580,8 +582,9 @@ class CarProjectionActivity : AppCompatActivity(), ProjectionHost.Listener, de.m
         }
     }
 
-    private fun openMaps() =
-        packageManager.getLaunchIntentForPackage(mapsPackage)?.let { startActivity(it) }
+    private fun openMaps() {
+        packageManager.getLaunchIntentForPackage(mapsPackage)?.let { startSafely(it) }
+    }
 
     companion object {
         private const val FIRST_FRAME_MS = 1500L

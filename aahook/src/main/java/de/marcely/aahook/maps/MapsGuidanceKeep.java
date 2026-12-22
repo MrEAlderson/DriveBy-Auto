@@ -34,6 +34,8 @@ public final class MapsGuidanceKeep {
     private static final long CHECK_MS = 5_000;
 
     private static final Handler main = new Handler(Looper.getMainLooper());
+    /** One for all: a method reference is a new object each time, which could not be called off. */
+    private static final Runnable RELEASE_IF_IDLE = MapsGuidanceKeep::releaseIfIdle;
 
     private static boolean installed;
     private static Context maps;
@@ -55,7 +57,7 @@ public final class MapsGuidanceKeep {
                 XposedBridge.hookAllMethods(navigation, "onDestroy", new XC_MethodHook() {
                     @Override protected void afterHookedMethod(MethodHookParam p) {
                         guiding = false;
-                        main.post(MapsGuidanceKeep::releaseIfIdle);
+                        main.post(RELEASE_IF_IDLE);
                     }
                 });
             } catch (Throwable t) {
@@ -78,7 +80,8 @@ public final class MapsGuidanceKeep {
             if (maps.bindService(intent, connection, Context.BIND_AUTO_CREATE)) {
                 holding = connection;
                 XposedBridge.log(TAG + ": holding Maps' navigation provider open");
-                main.postDelayed(MapsGuidanceKeep::releaseIfIdle, CHECK_MS);
+                main.removeCallbacks(RELEASE_IF_IDLE);
+                main.postDelayed(RELEASE_IF_IDLE, CHECK_MS);
             }
         } catch (Throwable t) {
             XposedBridge.log(TAG + ": can't hold Maps' navigation provider: " + t);
@@ -89,8 +92,8 @@ public final class MapsGuidanceKeep {
     private static synchronized void releaseIfIdle() {
         if (holding == null) return;
         if (guiding || HostedApp.projectionHosted()) {
-            main.removeCallbacks(MapsGuidanceKeep::releaseIfIdle);
-            main.postDelayed(MapsGuidanceKeep::releaseIfIdle, CHECK_MS);
+            main.removeCallbacks(RELEASE_IF_IDLE);
+            main.postDelayed(RELEASE_IF_IDLE, CHECK_MS);
             return;
         }
         ServiceConnection connection = holding;

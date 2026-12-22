@@ -4,6 +4,7 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
@@ -24,12 +25,15 @@ internal object VoiceActivity {
     internal class Model(val env: OrtEnvironment, val session: OrtSession)
 
     @Volatile private var model: Model? = null
+    /** No ONNX Runtime for this processor: for good. */
     @Volatile private var broken = false
+    /** Any other failure (memory, say) is tried again after a while. */
+    @Volatile private var retryAt = 0L
     @Volatile private var loading = false
 
     /** Loads it ahead (once). */
     fun warm(context: Context) {
-        if (model != null || broken || loading) return
+        if (model != null || broken || loading || SystemClock.uptimeMillis() < retryAt) return
         loading = true
         val app = context.applicationContext
         Thread({
@@ -46,7 +50,7 @@ internal object VoiceActivity {
                 Log.d(TAG, "Voice activity model loaded")
             } catch (e: Throwable) {
                 Log.w(TAG, "Voice activity model could not be loaded", e)
-                broken = true
+                if (e is LinkageError) broken = true else retryAt = SystemClock.uptimeMillis() + RETRY_AFTER_MS
             } finally {
                 loading = false
             }
@@ -125,4 +129,5 @@ internal object VoiceActivity {
     private const val FRAME = 512
     private const val CONTEXT = 64
     private const val STATE_SIZE = 2 * 128
+    private const val RETRY_AFTER_MS = 30_000L
 }

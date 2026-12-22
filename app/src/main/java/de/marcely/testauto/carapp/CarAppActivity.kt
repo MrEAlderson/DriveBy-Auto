@@ -101,6 +101,7 @@ import de.marcely.testauto.ui.SquareImageView
 import de.marcely.testauto.messaging.CarConversations
 import java.text.DateFormat
 import java.util.Date
+import de.marcely.testauto.util.startSafely
 
 /**
  * Android Auto screen for one Car App Library app (WhatsApp, navigation, POI, charging, IoT…).
@@ -1742,7 +1743,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         } else getString(R.string.cal_failed, app.label, message)
         actions += getString(R.string.retry) to { restartHost() }
         actions += getString(R.string.open_app_plain) to {
-            packageManager.getLaunchIntentForPackage(app.packageName)?.let { startActivity(it) }
+            packageManager.getLaunchIntentForPackage(app.packageName)?.let { startSafely(it) }
         }
         showStatus(text, progress = false, actions = actions)
     }

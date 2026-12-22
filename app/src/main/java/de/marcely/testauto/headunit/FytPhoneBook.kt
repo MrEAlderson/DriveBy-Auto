@@ -36,6 +36,11 @@ internal class FytPhoneBook(
 
     private val thread = HandlerThread("fyt-phone-book").apply { start() }
     private val worker = Handler(thread.looper)
+    /** Apart from [worker], whose waiting work [reset] calls off. */
+    private val rebinding = Handler(thread.looper)
+    /** Guards the binding: nothing is bound any more after [stop]. */
+    private val bindLock = Any()
+    private var stopped = false
 
     // Only touched on the worker.
     private var module: IBinder? = null
@@ -84,15 +89,38 @@ internal class FytPhoneBook(
         override fun onServiceDisconnected(name: ComponentName) {
             worker.post { reset() }
         }
+
+        // The service was updated: this binding never connects again.
+        override fun onBindingDied(name: ComponentName) {
+            worker.post { reset() }
+            synchronized(bindLock) {
+                if (stopped) return
+                runCatching { context.unbindService(this) }
+            }
+            rebinding.removeCallbacksAndMessages(null)
+            rebinding.postDelayed({
+                runCatching { start() }.onFailure { Log.w(TAG, "can't bind the head unit service again", it) }
+            }, REBIND_MS)
+        }
     }
 
     fun start() {
         val intent = Intent(ACTION).setPackage(PACKAGE)
-        if (!context.bindService(intent, connection, Context.BIND_AUTO_CREATE)) Log.w(TAG, "no head unit service")
+        synchronized(bindLock) {
+            if (stopped) return
+            if (context.bindService(intent, connection, Context.BIND_AUTO_CREATE)) return
+            // Android keeps the connection registered all the same.
+            runCatching { context.unbindService(connection) }
+        }
+        Log.w(TAG, "no head unit service")
     }
 
     fun stop() {
-        runCatching { context.unbindService(connection) }
+        synchronized(bindLock) {
+            stopped = true
+            runCatching { context.unbindService(connection) }
+        }
+        rebinding.removeCallbacksAndMessages(null)
         worker.post {
             module?.let { module -> for (update in UPDATES) runCatching { unregister(module, update) } }
             reset()
@@ -282,6 +310,7 @@ internal class FytPhoneBook(
         const val SETTLE_MS = 8_000L
         const val PAUSE_MS = 500L
         const val GIVE_UP_MS = 45_000L
+        const val REBIND_MS = 3_000L
     }
 }
 

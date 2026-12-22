@@ -118,7 +118,8 @@ class NavigationService : Service() {
     }
 
     override fun onDestroy() {
-        subscriptions.keys.toList().forEach(::unsubscribe)
+        // Not by way of toList: it throws if a client that dies just now takes the last one away.
+        for (binder in subscriptions.keys) unsubscribe(binder)
         super.onDestroy()
     }
 

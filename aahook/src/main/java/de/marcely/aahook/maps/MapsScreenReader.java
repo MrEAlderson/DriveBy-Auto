@@ -51,24 +51,35 @@ public final class MapsScreenReader {
     private static boolean sentMph;
     private static long sentAt;
     private static String sentPlace;
-    private static boolean installed;
+    /** The loop runs: another one must not be started. */
+    private static boolean polling;
 
     private MapsScreenReader() { }
 
-    /** Once per process: each further call would start another polling loop. */
+    /** Its screen is read from when our app hosts it ({@link #onHosted}). */
     public static synchronized void install(String packageName) {
-        if (installed) return;
-        installed = true;
-        pkg = packageName;
+        if (pkg == null) pkg = packageName;
+    }
+
+    /** Our app hosts this process' app: called again and again while it does. */
+    public static synchronized void onHosted() {
+        if (pkg == null || polling) return;
+        polling = true;
         main.postDelayed(MapsScreenReader::poll, POLL_MS);
     }
 
+    /** False once our app hosts it no more: its car screen isn't ours then. */
+    private static synchronized boolean goesOn() {
+        if (HostedApp.get() == null) polling = false;
+        return polling;
+    }
+
     private static void poll() {
+        if (!goesOn()) return;
         main.postDelayed(MapsScreenReader::poll, POLL_MS);
         try {
             Context app = AndroidAppHelper.currentApplication();
-            // Only while our app hosts this Maps: then its car screen is ours.
-            if (app == null || HostedApp.get() == null) return;
+            if (app == null) return;
             if (idPlaces == null && !resolveIds(app)) return;
             read(app);
         } catch (Throwable t) {

@@ -17,6 +17,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.appcompat.widget.AppCompatTextView
 import androidx.car.app.model.CarIcon
 import androidx.car.app.model.Row
 import de.marcely.testauto.R
@@ -121,7 +122,7 @@ internal class PlaceCard(private val ctx: Context) {
      * [balanced], one reaching close to the card's edge moves a little towards the picture before
      * it, so that it does not look pushed to the side.
      */
-    private class FittedTitle(context: Context, private val balanced: Boolean) : TextView(context) {
+    private class FittedTitle(context: Context, private val balanced: Boolean) : AppCompatTextView(context) {
         private val full = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, TITLE_SP, resources.displayMetrics)
 
         init {

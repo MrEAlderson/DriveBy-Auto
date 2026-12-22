@@ -25,7 +25,7 @@ internal object CarAppNavigation : ProjectionNavigationSource, CarAppNavigationL
     private var activePackage: String? = null
     private var active = false
     private var trip: Trip? = null
-    private var told: Map<String, Any> = mapOf("active" to false)
+    @Volatile private var told: Map<String, Any> = mapOf("active" to false)
 
     init {
         CarAppNavigationEvents.addListener(this)
