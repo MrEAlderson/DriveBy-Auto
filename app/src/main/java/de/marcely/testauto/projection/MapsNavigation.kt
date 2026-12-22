@@ -129,7 +129,7 @@ internal object MapsNavigation : ProjectionNavigationSource {
                 work()
             } catch (t: Throwable) {
                 Log.w(TAG, "failed", t)
-                error = "Driveby Auto failed: ${t.javaClass.simpleName}"
+                error = "DriveBy Auto failed: ${t.javaClass.simpleName}"
                 runCatching { publish() }
             }
         }
@@ -277,7 +277,7 @@ internal object MapsNavigation : ProjectionNavigationSource {
             // Maps refuses callers it doesn't take for Android Auto (the :aahook module does that),
             // or a newer Maps speaks differently.
             Log.w(TAG, "could not listen to Maps' guidance", t)
-            error = if (t is SecurityException) "Maps doesn't take Driveby Auto for Android Auto (module off?)"
+            error = if (t is SecurityException) "Maps doesn't take DriveBy Auto for Android Auto (module off?)"
                 else "This Maps version answers differently"
             publish()
         }

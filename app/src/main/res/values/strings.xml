@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Car Media</string>
+    <string name="app_name">DriveBy Auto</string>
     <string name="shortcut_label">%1$s Car</string>
     <string name="shortcut_label_long">%1$s (car view)</string>
     <string name="shortcut_app_missing">This app is no longer installed or no longer offers a media library.</string>
@@ -37,7 +37,7 @@
     <string name="next">Next</string>
     <string name="close">Close</string>
     <string name="embed_needs_root">To show this inside the app, allow superuser access for it (in Magisk: Superuser tab)</string>
-    <string name="access_service_label">Car Media session access</string>
+    <string name="access_service_label">DriveBy Auto session access</string>
     <string name="apps">Apps</string>
     <string name="other_apps">Other apps</string>
     <string name="voice">Voice search</string>
@@ -269,7 +269,7 @@
     <string name="setting_phone_actions_notice_title">Show when done</string>
     <string name="setting_phone_actions_notice_body">A short message on the car screen when your phone has set, stopped or sent something. Problems are always shown.</string>
     <string name="setting_phone_actions_link_title">InsaneNotifSync</string>
-    <string name="setting_phone_actions_link_body">Free app that connects DriveBy-Auto to your phone.</string>
+    <string name="setting_phone_actions_link_body">Free app that connects DriveBy Auto to your phone.</string>
     <string name="setting_phone_actions_link_value">GitHub</string>
     <string name="phone_actions_status_checking">Checking InsaneNotifSync…</string>
     <string name="phone_actions_status_missing">⚠ InsaneNotifSync isn\'t installed on this device.</string>
@@ -287,13 +287,13 @@
     <string name="phone_actions_tap_notification">Tap the notification on %1$s to finish</string>
     <string name="phone_actions_no_app">%1$s has no app for this</string>
     <string name="phone_actions_no_permission">Allow sending text messages in InsaneNotifSync on %1$s</string>
-    <string name="phone_actions_turned_off">Alarms, timers and messages are turned off in DriveBy-Auto\'s settings</string>
+    <string name="phone_actions_turned_off">Alarms, timers and messages are turned off in DriveBy Auto\'s settings</string>
     <string name="phone_actions_bridge_disabled">Turn on \"Assistant Actions\" in InsaneNotifSync on this device</string>
     <string name="phone_actions_phone_disabled">Turn on \"Assistant Actions\" in InsaneNotifSync on %1$s</string>
     <string name="phone_actions_not_installed">InsaneNotifSync is needed to reach your phone</string>
     <string name="phone_actions_not_connected">Your phone isn\'t connected in InsaneNotifSync</string>
     <string name="phone_actions_phone_outdated">Update InsaneNotifSync on %1$s</string>
-    <string name="phone_actions_not_trusted">InsaneNotifSync no longer trusts this DriveBy-Auto: turn \"Assistant Actions\" off and on there</string>
+    <string name="phone_actions_not_trusted">InsaneNotifSync no longer trusts this DriveBy Auto: turn \"Assistant Actions\" off and on there</string>
     <string name="phone_actions_timeout">%1$s didn\'t answer</string>
     <string name="phone_actions_failed">That didn\'t work on %1$s</string>
     <string name="setting_voice_style_title">Android Auto voice screen</string>
@@ -340,7 +340,7 @@
     <string name="spoof_install">Install AA Spoof</string>
     <string name="spoof_outdated_title">AA Spoof doesn\'t match this app</string>
     <string name="spoof_outdated">Installed: %1$s, expected: %2$s. Update it, or car screens may not work.</string>
-    <string name="spoof_outdated_toast">The AA Spoof module doesn\'t match this app. Open Car Media to update it.</string>
+    <string name="spoof_outdated_toast">The AA Spoof module doesn\'t match this app. Open DriveBy Auto to update it.</string>
     <string name="spoof_update">Update AA Spoof</string>
     <string name="spoof_activate">Activate (root)</string>
     <string name="spoof_restart">Restart app</string>
@@ -357,13 +357,13 @@
     <string name="replace_confirm">Remove and install</string>
 
     <!-- Why a car screen can't be shown, when the Android Auto setup is the reason -->
-    <string name="problem_aa_missing">%1$s can\'t be shown because Android Auto is missing.\n\nYou chose \"Real Android Auto\", but it isn\'t installed on this phone. Install it (from a store, or from an APK file on Car Media\'s main screen), or use the spoof instead.</string>
-    <string name="problem_aa_stub">%1$s can\'t be shown because Android Auto isn\'t fully installed.\n\nYou chose \"Real Android Auto\", but this phone only has its placeholder (stub). Install the full app (from a store, or from an APK file on Car Media\'s main screen), or use the spoof instead.</string>
-    <string name="problem_module_missing">%1$s can\'t be shown because the AA Spoof module is missing.\n\nYou chose \"Spoof\", which needs this module. It comes with Car Media and needs root with Vector/LSPosed.</string>
-    <string name="problem_module_needed">%1$s didn\'t accept Car Media.\n\nEven with the real Android Auto, some apps only accept it with the AA Spoof module, which isn\'t installed. It comes with Car Media and needs root with Vector/LSPosed.</string>
-    <string name="problem_module_outdated">%1$s can\'t be shown, probably because the AA Spoof module doesn\'t match this app.\n\nVersion %2$s is installed, but it isn\'t the build that comes with Car Media %3$s. Update it, then try again.</string>
-    <string name="problem_module_inactive">%1$s can\'t be shown because the AA Spoof module isn\'t active.\n\nIt is installed, but not running in Car Media. Activate it with root, or enable it in Vector/LSPosed with Car Media in its scope and restart the app.</string>
-    <string name="problem_module_inactive_real">%1$s didn\'t accept Car Media.\n\nEven with the real Android Auto, some apps only accept it with the AA Spoof module, which is installed but not active. Activate it with root, or enable it in Vector/LSPosed with Car Media in its scope and restart the app.</string>
+    <string name="problem_aa_missing">%1$s can\'t be shown because Android Auto is missing.\n\nYou chose \"Real Android Auto\", but it isn\'t installed on this phone. Install it (from a store, or from an APK file on DriveBy Auto\'s main screen), or use the spoof instead.</string>
+    <string name="problem_aa_stub">%1$s can\'t be shown because Android Auto isn\'t fully installed.\n\nYou chose \"Real Android Auto\", but this phone only has its placeholder (stub). Install the full app (from a store, or from an APK file on DriveBy Auto\'s main screen), or use the spoof instead.</string>
+    <string name="problem_module_missing">%1$s can\'t be shown because the AA Spoof module is missing.\n\nYou chose \"Spoof\", which needs this module. It comes with DriveBy Auto and needs root with Vector/LSPosed.</string>
+    <string name="problem_module_needed">%1$s didn\'t accept DriveBy Auto.\n\nEven with the real Android Auto, some apps only accept it with the AA Spoof module, which isn\'t installed. It comes with DriveBy Auto and needs root with Vector/LSPosed.</string>
+    <string name="problem_module_outdated">%1$s can\'t be shown, probably because the AA Spoof module doesn\'t match this app.\n\nVersion %2$s is installed, but it isn\'t the build that comes with DriveBy Auto %3$s. Update it, then try again.</string>
+    <string name="problem_module_inactive">%1$s can\'t be shown because the AA Spoof module isn\'t active.\n\nIt is installed, but not running in DriveBy Auto. Activate it with root, or enable it in Vector/LSPosed with DriveBy Auto in its scope and restart the app.</string>
+    <string name="problem_module_inactive_real">%1$s didn\'t accept DriveBy Auto.\n\nEven with the real Android Auto, some apps only accept it with the AA Spoof module, which is installed but not active. Activate it with root, or enable it in Vector/LSPosed with DriveBy Auto in its scope and restart the app.</string>
     <string name="problem_use_spoof">Use the spoof instead</string>
     <string name="problem_use_real">Use real Android Auto</string>
     <string name="proj_maps_name">Google Maps</string>
@@ -374,19 +374,19 @@
     <string name="gate_check_again">Check again</string>
     <string name="gate_fix_root">Fix with root</string>
     <string name="gate_no_root_title">Root is required</string>
-    <string name="gate_no_root">Car apps can\'t be opened because Car Media found no root access. Root this phone (e.g. with Magisk). If it is rooted already, make sure root isn\'t hidden from Car Media.</string>
+    <string name="gate_no_root">Car apps can\'t be opened because DriveBy Auto found no root access. Root this phone (e.g. with Magisk). If it is rooted already, make sure root isn\'t hidden from DriveBy Auto.</string>
     <string name="gate_denied_title">Root access not granted</string>
-    <string name="gate_denied">Car apps can\'t be opened because Car Media isn\'t allowed to use root. Allow it in your root manager (in Magisk: Superuser tab), then check again.</string>
+    <string name="gate_denied">Car apps can\'t be opened because DriveBy Auto isn\'t allowed to use root. Allow it in your root manager (in Magisk: Superuser tab), then check again.</string>
     <string name="gate_no_vector_title">Vector is missing</string>
     <string name="gate_no_vector">Car apps can\'t be opened because the Vector framework isn\'t installed or isn\'t running. Install the Vector module in your root manager, reboot the phone, then check again.</string>
     <string name="gate_module_missing_title">AA Spoof module is not installed</string>
-    <string name="gate_module_missing">Car apps can\'t be opened without the AA Spoof module. It comes with Car Media.</string>
+    <string name="gate_module_missing">Car apps can\'t be opened without the AA Spoof module. It comes with DriveBy Auto.</string>
     <string name="gate_disabled_title">AA Spoof is disabled in Vector</string>
-    <string name="gate_disabled">Car apps can\'t be opened because the AA Spoof module isn\'t enabled in Vector. Let Car Media fix it, or enable the module in Vector with Car Media in its scope and restart the app.</string>
-    <string name="gate_scope_title">Car Media is not in the module\'s scope</string>
-    <string name="gate_scope">Car apps can\'t be opened because Car Media isn\'t in the scope of the AA Spoof module. Let Car Media fix it, or tick Car Media in the module\'s scope in Vector and restart the app.</string>
+    <string name="gate_disabled">Car apps can\'t be opened because the AA Spoof module isn\'t enabled in Vector. Let DriveBy Auto fix it, or enable the module in Vector with DriveBy Auto in its scope and restart the app.</string>
+    <string name="gate_scope_title">DriveBy Auto is not in the module\'s scope</string>
+    <string name="gate_scope">Car apps can\'t be opened because DriveBy Auto isn\'t in the scope of the AA Spoof module. Let DriveBy Auto fix it, or tick DriveBy Auto in the module\'s scope in Vector and restart the app.</string>
     <string name="gate_not_loaded_title">AA Spoof is not active yet</string>
-    <string name="gate_not_loaded">Vector is set up correctly, but the module isn\'t running in Car Media. Restart the app. If this stays, check that Zygisk is on and reboot the phone.</string>
+    <string name="gate_not_loaded">Vector is set up correctly, but the module isn\'t running in DriveBy Auto. Restart the app. If this stays, check that Zygisk is on and reboot the phone.</string>
     <string name="cal_stop_navigation">Stop navigation</string>
 
     <!-- The app switcher's lists -->
@@ -470,5 +470,5 @@
 
     <!-- The permission other apps need to follow Maps' guidance. -->
     <string name="navigation_permission_label">read your route guidance</string>
-    <string name="navigation_permission_description">Lets the app see the turns, roads and destination of the route Maps is guiding you on in Driveby Auto.</string>
+    <string name="navigation_permission_description">Lets the app see the turns, roads and destination of the route Maps is guiding you on in DriveBy Auto.</string>
 </resources>

@@ -24,7 +24,7 @@ public class LaunchActivity extends Activity {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(i);
         } catch (PackageManager.NameNotFoundException | ActivityNotFoundException | NullPointerException e) {
-            Toast.makeText(this, "Car Media (TestAuto) is not installed.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "DriveBy Auto is not installed.", Toast.LENGTH_LONG).show();
         }
         finish();
     }
