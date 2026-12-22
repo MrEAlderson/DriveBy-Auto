@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingHorizontal="24dp"
+    android:paddingTop="12dp">
+
+    <com.google.android.material.progressindicator.LinearProgressIndicator
+        android:id="@+id/update_progress"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp"
+        android:max="100"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/update_message"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textColor="@color/ui_text"
+        android:textSize="14sp" />
+
+    <!-- Head units are wide and low: it scrolls, so that the buttons stay on screen. -->
+    <TextView
+        android:id="@+id/update_notes"
+        style="@style/Ui.Body"
+        android:layout_marginTop="12dp"
+        android:background="@drawable/bg_update_notes"
+        android:maxHeight="160dp"
+        android:padding="12dp"
+        android:scrollbars="vertical"
+        android:visibility="gone" />
+</LinearLayout>

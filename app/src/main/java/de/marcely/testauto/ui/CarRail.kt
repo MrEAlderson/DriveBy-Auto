@@ -492,6 +492,11 @@ class CarRail(
             return lists.isEmpty() || SwitcherLists.ofScreen(lists, address) != null
         }
 
+        private const val KEY_UPDATE_CHECK = "update_check_on_open"
+        /** Ask GitHub for a newer release when the user opens the app. */
+        fun updateCheckOnOpen(ctx: Context) = prefs(ctx).getBoolean(KEY_UPDATE_CHECK, true)
+        fun setUpdateCheckOnOpen(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean(KEY_UPDATE_CHECK, on).apply()
+
         private const val KEY_FOLLOW_PLAYBACK = "follow_playback"
         /** The universal app changes to the media app that starts playing ([PlaybackFollower]). */
         fun followPlayback(ctx: Context) = prefs(ctx).getBoolean(KEY_FOLLOW_PLAYBACK, true)

@@ -23,8 +23,8 @@ android {
         applicationId = "de.marcely.aahook"
         minSdk = 28
         targetSdk = 37
-        versionCode = providers.gradleProperty("testauto.versionCode").get().toInt()
-        versionName = providers.gradleProperty("testauto.versionName").get()
+        versionCode = rootProject.extra["appVersionCode"] as Int
+        versionName = rootProject.extra["appVersionName"] as String
     }
 
     // Encrypted differently on every build, so identical code would yield different APKs.

@@ -7,4 +7,5 @@
     <exclude domain="sharedpref" path="phone_book.xml"/>
     <exclude domain="sharedpref" path="car_services.xml"/>
     <exclude domain="sharedpref" path="maps_navigation.xml"/>
+    <exclude domain="sharedpref" path="update.xml"/>
 </full-backup-content>

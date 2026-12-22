@@ -291,6 +291,15 @@
             android:name=".install.ApkInstaller$ResultReceiver"
             android:exported="false" />
 
+        <!-- Updates of this app itself: the installer's answer, and opening the app again. -->
+        <receiver
+            android:name=".update.UpdateReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <service
             android:name=".SessionAccessService"
             android:exported="false"

@@ -6,6 +6,19 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
+/**
+ * Which processors the APK is for: "arm" (head units and phones), "x86" (emulators) or "all". Only
+ * ONNX Runtime's native library makes the difference, but it takes 60 to 90 MB for each.
+ * -Ptestauto.abi=all runs on anything. The release workflow publishes one APK for ARM and one for x86.
+ */
+val abi = providers.gradleProperty("testauto.abi").getOrElse("arm")
+val excludedAbis = when (abi) {
+    "arm" -> listOf("x86", "x86_64")
+    "x86" -> listOf("armeabi-v7a", "arm64-v8a")
+    "all" -> emptyList()
+    else -> error("testauto.abi must be arm, x86 or all, not $abi")
+}
+
 android {
     namespace = "de.marcely.testauto"
     compileSdk {
@@ -16,8 +29,8 @@ android {
         applicationId = "de.marcely.testauto"
         minSdk = 28
         targetSdk = 37
-        versionCode = providers.gradleProperty("testauto.versionCode").get().toInt()
-        versionName = providers.gradleProperty("testauto.versionName").get()
+        versionCode = rootProject.extra["appVersionCode"] as Int
+        versionName = rootProject.extra["appVersionName"] as String
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -28,6 +41,8 @@ android {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
             }
+            // The key of keystore.properties, where there is one (see the root build file).
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
     compileOptions {
@@ -39,14 +54,10 @@ android {
     androidResources {
         noCompress += "onnx"
     }
-    // ONNX Runtime's native library for ARM only, which head units and phones are: the x86 builds
-    // would add some 30 MB. On an x86 emulator voice input listens in one language (see LanguageId).
+    // Without the library for its processor, voice input listens in one language (see LanguageId).
     packaging {
         jniLibs {
-            // -Ptestauto.x86=true keeps them, to run on an x86 emulator.
-            if (providers.gradleProperty("testauto.x86").orNull != "true") {
-                excludes += setOf("lib/x86/**", "lib/x86_64/**")
-            }
+            excludes += excludedAbis.map { "lib/$it/**" }
         }
     }
 }
@@ -66,6 +77,7 @@ dependencies {
     implementation(libs.grpc.binder)
     implementation(libs.grpc.stub)
     testImplementation(libs.junit)
+    testImplementation(libs.json)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.test.runner)
 }

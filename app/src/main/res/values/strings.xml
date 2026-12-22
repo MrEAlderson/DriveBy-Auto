@@ -439,6 +439,35 @@
         <item quantity="other">%1$d apps</item>
     </plurals>
 
+    <!-- Updates of this app -->
+    <string name="settings_section_updates">Updates</string>
+    <string name="setting_update_check_title">Check when I open the app</string>
+    <string name="setting_update_check_body">Asks GitHub for a newer release. Never in the background.</string>
+    <string name="update_installed">Installed version: %1$s</string>
+    <string name="update_check">Check for updates</string>
+    <string name="update_to">Update to %1$s</string>
+    <string name="update_up_to_date">You\'re up to date</string>
+    <string name="update_check_failed">Couldn\'t check. Are you online?</string>
+    <string name="update_title_available">Update available</string>
+    <string name="update_title_downloading">Downloading update</string>
+    <string name="update_title_installing">Installing update</string>
+    <string name="update_title_permission">One more step</string>
+    <string name="update_title_failed">Update failed</string>
+    <string name="update_versions">Version %1$s → %2$s</string>
+    <string name="update_percent">%1$d %%</string>
+    <string name="update_installing_body">The app closes while it is being replaced.</string>
+    <string name="update_permission_body">Android needs your permission before this app can install updates. Allow it in the settings, come back and tap Install.</string>
+    <string name="update_now">Update now</string>
+    <string name="update_install">Install</string>
+    <string name="update_retry">Try again</string>
+    <string name="update_open_settings">Open settings</string>
+    <string name="update_problem_download">The download failed. Check your internet connection and try again.</string>
+    <string name="update_problem_space">There is not enough free storage.</string>
+    <string name="update_problem_install">The update could not be installed.</string>
+    <string name="update_problem_conflict">The update doesn\'t fit the installed app (for example a differently signed build).</string>
+    <string name="update_problem_blocked">The system blocked the installation.</string>
+    <string name="update_problem_installer">Android\'s installer could not be opened.</string>
+
     <!-- The permission other apps need to follow Maps' guidance. -->
     <string name="navigation_permission_label">read your route guidance</string>
     <string name="navigation_permission_description">Lets the app see the turns, roads and destination of the route Maps is guiding you on in Driveby Auto.</string>

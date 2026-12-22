@@ -21,7 +21,11 @@ onnxruntime = "1.32.0"
 # gRPC over binder: how the Google app talks to a car host (assistant/).
 grpc = "1.74.0"
 
+# Android's own JSON classes are only stubs in unit tests.
+json = "20250517"
+
 [libraries]
+json = { group = "org.json", name = "json", version.ref = "json" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }

@@ -41,9 +41,13 @@ object ApkInstaller {
 
     /**
      * Commits a session of the system installer once [fill] has written into it. One that fails
-     * on the way is abandoned: left alone it would stay, with what was written.
+     * on the way is abandoned: left alone it would stay, with what was written. [receiver] is told
+     * what becomes of it.
      */
-    fun commit(context: Context, params: PackageInstaller.SessionParams, fill: (PackageInstaller.Session) -> Unit) {
+    fun commit(
+        context: Context, params: PackageInstaller.SessionParams,
+        receiver: Class<out BroadcastReceiver> = ResultReceiver::class.java, fill: (PackageInstaller.Session) -> Unit,
+    ) {
         val app = context.applicationContext
         val installer = app.packageManager.packageInstaller
         val id = installer.createSession(params)
@@ -51,7 +55,7 @@ object ApkInstaller {
         try {
             installer.openSession(id).use { session ->
                 fill(session)
-                val pi = PendingIntent.getBroadcast(app, id, Intent(app, ResultReceiver::class.java),
+                val pi = PendingIntent.getBroadcast(app, id, Intent(app, receiver),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
                 session.commit(pi.intentSender)
                 committed = true

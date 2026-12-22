@@ -589,6 +589,74 @@
             </com.google.android.material.card.MaterialCardView>
 
             <TextView
+                style="@style/Ui.Section"
+                android:text="@string/settings_section_updates" />
+
+            <com.google.android.material.card.MaterialCardView style="@style/Ui.Card">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:divider="@drawable/ui_divider"
+                    android:orientation="vertical"
+                    android:showDividers="middle">
+
+                    <include
+                        android:id="@+id/set_update_check"
+                        layout="@layout/item_setting" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="@dimen/ui_card_padding">
+
+                        <TextView
+                            android:id="@+id/update_installed"
+                            style="@style/Ui.Body" />
+
+                        <TextView
+                            android:id="@+id/update_outcome"
+                            style="@style/Ui.Title"
+                            android:layout_marginTop="4dp"
+                            android:accessibilityLiveRegion="polite"
+                            android:textSize="14sp"
+                            android:visibility="gone" />
+
+                        <Button
+                            android:id="@+id/btn_update_show"
+                            style="@style/Ui.Button"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:visibility="gone" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <Button
+                                android:id="@+id/btn_update_check"
+                                style="@style/Ui.Button.Tonal"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/update_check" />
+
+                            <ProgressBar
+                                android:id="@+id/update_checking"
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:layout_marginStart="12dp"
+                                android:visibility="gone" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <TextView
                 style="@style/Ui.Body"
                 android:layout_marginHorizontal="8dp"
                 android:gravity="center"

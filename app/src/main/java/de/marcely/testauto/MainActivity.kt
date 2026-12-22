@@ -24,6 +24,7 @@ import android.widget.RadioGroup
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.PopupMenu
@@ -55,6 +56,10 @@ import de.marcely.testauto.setup.SpoofModule
 import de.marcely.testauto.setup.SystemCheck
 import de.marcely.testauto.ui.ArtLoader
 import de.marcely.testauto.ui.CarRail
+import de.marcely.testauto.update.UpdateDialog
+import de.marcely.testauto.update.UpdatePhase
+import de.marcely.testauto.update.UpdateUiState
+import de.marcely.testauto.update.UpdateViewModel
 import de.marcely.testauto.util.backgroundThread
 import de.marcely.testauto.util.launchSafely
 import de.marcely.testauto.util.startSafely
@@ -77,6 +82,8 @@ class MainActivity : AppCompatActivity() {
     private val adapter = AppAdapter()
     /** For trying voice input from the settings, as the car screens listen. */
     private val voiceTest = VoiceInput(this)
+    private val updates: UpdateViewModel by viewModels { UpdateViewModel.Factory }
+    private val updateDialog by lazy { UpdateDialog(this, updates) }
     private lateinit var accessCard: View
     private lateinit var aaCard: View
     private lateinit var aaBody: TextView
@@ -257,6 +264,8 @@ class MainActivity : AppCompatActivity() {
 
         // ── Media player ───────────────────────────────────────────────────
         setupQuickButtonsRow()
+
+        setupUpdates()
 
         // ── Other UI ───────────────────────────────────────────────────────
         showSwitcherOptions()
@@ -860,6 +869,36 @@ class MainActivity : AppCompatActivity() {
             if (changed == 0) getString(R.string.quick_row_none) else getString(R.string.quick_row_changed, changed)
     }
 
+    // ── Updates ────────────────────────────────────────────────────────────
+
+    private fun setupUpdates() {
+        setting(R.id.set_update_check, R.drawable.ic_update, R.string.setting_update_check_title,
+            R.string.setting_update_check_body, CarRail.Settings.updateCheckOnOpen(this)) {
+            CarRail.Settings.setUpdateCheckOnOpen(this, it)
+        }
+        findViewById<View>(R.id.btn_update_check).setOnClickListener { updates.checkNow() }
+        findViewById<View>(R.id.btn_update_show).setOnClickListener { updates.showDialog() }
+        updates.onChange = ::showUpdates
+        showUpdates(updates.state)
+    }
+
+    /** The card in the settings, and the dialog of an update that was found. */
+    private fun showUpdates(state: UpdateUiState) {
+        val checking = state.phase == UpdatePhase.CHECKING
+        findViewById<TextView>(R.id.update_installed).text = getString(R.string.update_installed, state.currentVersion)
+        findViewById<Button>(R.id.btn_update_show).apply {
+            isVisible = state.release != null && !checking
+            text = getString(R.string.update_to, state.release?.version.orEmpty())
+        }
+        findViewById<View>(R.id.btn_update_check).isEnabled = !checking && !state.isBusy
+        findViewById<View>(R.id.update_checking).isVisible = checking
+        findViewById<TextView>(R.id.update_outcome).apply {
+            isVisible = state.phase == UpdatePhase.UP_TO_DATE || state.phase == UpdatePhase.CHECK_FAILED
+            setText(if (state.phase == UpdatePhase.CHECK_FAILED) R.string.update_check_failed else R.string.update_up_to_date)
+        }
+        updateDialog.show(state)
+    }
+
     // ── App switcher ───────────────────────────────────────────────────────
 
     /** What only matters with the app switcher on. */
@@ -1019,6 +1058,15 @@ class MainActivity : AppCompatActivity() {
             addDataScheme("package")
         })
         refresh()
+        // Only when the user opened the app from a launcher, not when something else brought it up.
+        if (intent?.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER)) updates.checkOnOpen()
+    }
+
+    override fun onDestroy() {
+        // Built again, the screen opens the dialog anew.
+        updates.onChange = null
+        updateDialog.close()
+        super.onDestroy()
     }
 
     override fun onStop() {
@@ -1036,6 +1084,7 @@ class MainActivity : AppCompatActivity() {
         showPhoneActionsTarget()
         // On the way back from the switcher lists.
         showSwitcherOptions()
+        updates.onReturn()
         checkSetup()
     }
 
