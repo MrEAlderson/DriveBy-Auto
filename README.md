@@ -7,14 +7,13 @@
 An app that brings Android Auto's apps to your device, as normal apps.<br />
 Tap Google Maps, Spotify or WhatsApp and it opens, with the interface it has in the car.
 
+[![Latest release](https://img.shields.io/github/v/release/MrEAlderson/DriveBy-Auto?label=release)](https://github.com/MrEAlderson/DriveBy-Auto/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/MrEAlderson/DriveBy-Auto/total)](https://github.com/MrEAlderson/DriveBy-Auto/releases)
 [![Android 9 or newer](https://img.shields.io/badge/Android-9%2B-3DDC84?logo=android&logoColor=white)](#requirements)
-[![Root required](https://img.shields.io/badge/root-required-orange)](#requirements)
-[![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 [Download](https://github.com/MrEAlderson/DriveBy-Auto/releases) · [Features](#features) · [Setup](#setup)
 
 <a href="https://cdn.jsdelivr.net/gh/MrEAlderson/DriveBy-Auto@master/docs/video.mp4"><img src="docs/screenshots/video.webp" alt="Play the video: Google Maps navigating in its car interface" /></a><br />
-<sub>Watch the video (1 minute, with sound)</sub>
 
 </div>
 
