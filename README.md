@@ -4,7 +4,7 @@
 
 # DriveBy Auto
 
-An app that brings Android Auto's apps to your headunit, as normal apps.<br />
+An app that brings Android Auto's apps to your device, as normal apps.<br />
 Tap Google Maps, Spotify or WhatsApp and it opens, with the interface it has in the car.
 
 [![Android 9 or newer](https://img.shields.io/badge/Android-9%2B-3DDC84?logo=android&logoColor=white)](#requirements)
@@ -13,14 +13,14 @@ Tap Google Maps, Spotify or WhatsApp and it opens, with the interface it has in 
 
 [Download](https://github.com/MrEAlderson/DriveBy-Auto/releases) · [Features](#features) · [Setup](#setup)
 
-<a href="docs/screenshots/navigation.webp"><img src="docs/screenshots/navigation.webp" alt="Google Maps navigating along the Thames in its car interface" /></a>
+<a href="https://cdn.jsdelivr.net/gh/MrEAlderson/DriveBy-Auto@master/docs/video.mp4"><img src="docs/screenshots/video.webp" alt="Play the video: Google Maps navigating in its car interface" /></a><br />
+<sub>Watch the video (1 minute, with sound)</sub>
 
 </div>
 
 ## It's just an app
 * You install it like any other app. No new firmware, no dongle, no extra launcher. It only needs [root](#requirements)
-* Everything runs on the headunit itself. No phone and no cable, and Android Auto doesn't have to be installed either
-* Car apps can get an icon of their own on your home screen, right next to your other apps
+* Everything runs on the device itself. No phone projection and no cable needed, and not even Android Auto has to be installed either
 
 <table>
   <tr>
