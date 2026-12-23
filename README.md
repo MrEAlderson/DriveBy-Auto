@@ -4,8 +4,8 @@
 
 # DriveBy Auto
 
-Android Auto's apps, right on your headunit. No phone and no Android Auto needed.<br />
-Google Maps, Spotify, WhatsApp and more, with the interface they have in the car.
+An app that brings Android Auto's apps to your headunit, as normal apps.<br />
+Tap Google Maps, Spotify or WhatsApp and it opens, with the interface it has in the car.
 
 [![Android 9 or newer](https://img.shields.io/badge/Android-9%2B-3DDC84?logo=android&logoColor=white)](#requirements)
 [![Root required](https://img.shields.io/badge/root-required-orange)](#requirements)
@@ -17,7 +17,16 @@ Google Maps, Spotify, WhatsApp and more, with the interface they have in the car
 
 </div>
 
+## It's just an app
+* You install it like any other app. No new firmware, no dongle, no extra launcher. It only needs [root](#requirements)
+* Everything runs on the headunit itself. No phone and no cable, and Android Auto doesn't have to be installed either
+* Car apps can get an icon of their own on your home screen, right next to your other apps
+
 <table>
+  <tr>
+    <td width="50%" align="center"><a href="docs/screenshots/home.webp"><img alt="A home screen with Maps and Spotify in their car version next to normal apps" src="docs/screenshots/preview/home.webp" /></a><br />Open them from your home screen</td>
+    <td width="50%" align="center"><a href="docs/screenshots/side-by-side.webp"><img alt="Spotify and a running navigation next to each other in a launcher" src="docs/screenshots/preview/side-by-side.webp" /></a><br />Or side by side in a car launcher</td>
+  </tr>
   <tr>
     <td width="50%" align="center"><a href="docs/screenshots/player.webp"><img alt="Spotify's player with large buttons" src="docs/screenshots/preview/player.webp" /></a><br />Your music, made for the car</td>
     <td width="50%" align="center"><a href="docs/screenshots/switcher.webp"><img alt="The app switcher on top of a running navigation" src="docs/screenshots/preview/switcher.webp" /></a><br />Switch apps from anywhere</td>
@@ -49,6 +58,7 @@ Google Maps, Spotify, WhatsApp and more, with the interface they have in the car
 
 ### Made for your screen
 * Adapts to wide, small and upright screens
+* Works inside car launchers that show several apps next to each other
 * Install a car app as an app of its own, or use the universal app that reopens what you used last
 * Group apps into lists, so that music only switches to music
 * Reorder the player's buttons by dragging them
@@ -77,7 +87,7 @@ Google Maps, Spotify, WhatsApp and more, with the interface they have in the car
 * For the assistant: the Google app and Gemini, signed in
 
 ## Setup
-1. Install the [latest release](https://github.com/MrEAlderson/DriveBy-Auto/releases/latest). **FYT / DUDU headunit? Take the `arm` file**
+1. Download and install the APK of the [latest release](https://github.com/MrEAlderson/DriveBy-Auto/releases/latest). **FYT / DUDU headunit? Take the `arm` file**
 2. Open it and allow root access
 3. Let it install and activate **AA Spoof**. This included module makes apps believe that they are talking to Android Auto
 4. Tap an app to open it. Its menu puts it on your home screen or installs it as an app
