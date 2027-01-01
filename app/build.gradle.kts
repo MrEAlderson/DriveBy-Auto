@@ -49,6 +49,8 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+    // A text that isn't translated yet is shown in English, which is no reason to fail a release.
+    lint { warning += "MissingTranslation" }
     // The voice models (see VoiceModels below; assets/voice in the APK): the one for telling the
     // spoken language is read in place, so stored uncompressed.
     androidResources {

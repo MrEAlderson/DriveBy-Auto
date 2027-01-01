@@ -34,6 +34,7 @@ import androidx.car.app.navigation.INavigationManager
 import androidx.car.app.navigation.model.Trip
 import androidx.car.app.serialization.Bundleable
 import androidx.car.app.versioning.CarAppApiLevels
+import de.marcely.testauto.R
 import de.marcely.testauto.setup.SpoofBridge
 
 /**
@@ -77,6 +78,8 @@ class CarAppHost(
      */
     @Volatile private var screen: Context? = context
     private var target: Listener? = listener
+    /** For texts, which are also needed without the screen. */
+    private val texts: Context = context.applicationContext
 
     private val main = Handler(Looper.getMainLooper())
     private val microphone: CarMicrophone = CarMicrophone(
@@ -151,7 +154,7 @@ class CarAppHost(
         try {
             entry.binder.linkToDeath(lentDied, 0)
         } catch (e: Exception) {
-            target?.onFailure("${component.packageName} closed its car screen", false)
+            target?.onFailure(why(R.string.cal_error_closed), false)
             return
         }
         lentNow = entry
@@ -163,13 +166,13 @@ class CarAppHost(
     /** A service that crashes while being created never connects, so no callback would tell us. */
     private val connectTimeout = Runnable {
         stop()
-        target?.onFailure("${component.packageName} did not start its car screen", false)
+        target?.onFailure(why(R.string.cal_error_not_started), false)
     }
 
     /** An app that throws while checking the handshake never answers it (the calls are one-way). */
     private val startTimeout = Runnable {
         stop()
-        target?.onFailure("${component.packageName} did not answer the car connection", false)
+        target?.onFailure(why(R.string.cal_error_no_answer), false)
     }
 
     /** After a binding has died: a named one, so that [stop] can call it off. */
@@ -272,7 +275,7 @@ class CarAppHost(
             // declares a car service its build doesn't contain): give up instead of looping.
             if (!ready && ++deathsBeforeReady >= MAX_STARTUP_DEATHS) {
                 stop()
-                target?.onFailure("${component.packageName} stopped while starting its car screen", false)
+                target?.onFailure(why(R.string.cal_error_stopped), false)
                 return
             }
             val wasReady = ready
@@ -295,7 +298,7 @@ class CarAppHost(
             stop()
             if (wasReady) target?.onConnectionLost()
             else if (++deathsBeforeReady >= MAX_STARTUP_DEATHS) {
-                target?.onFailure("${component.packageName} stopped while starting its car screen", false)
+                target?.onFailure(why(R.string.cal_error_stopped), false)
                 return
             }
             // The screen is as much on show for the new connection as it was for this one.
@@ -305,7 +308,7 @@ class CarAppHost(
 
         override fun onNullBinding(name: ComponentName) {
             stop()
-            target?.onFailure("${component.packageName} refused the car connection", false)
+            target?.onFailure(why(R.string.cal_error_refused), false)
         }
     }
 
@@ -315,7 +318,7 @@ class CarAppHost(
             val ours = CarAppApiLevels.getLatest()
             val level = minOf(info?.latestCarAppApiLevel ?: ours, ours)
             if (info != null && level < info.minCarAppApiLevel) {
-                fail("This app needs car API level ${info.minCarAppApiLevel}; this host supports $ours.", false)
+                fail(texts.getString(R.string.cal_error_api_level, info.minCarAppApiLevel, ours), false)
                 return@call
             }
             val ctx = screen ?: return@call
@@ -480,6 +483,9 @@ class CarAppHost(
 
         override fun getInterfaceVersion() = IOnDoneCallback.VERSION
     }
+
+    /** What went wrong with the app, for the user to read. */
+    private fun why(text: Int): String = texts.getString(text, component.packageName)
 
     private fun fail(message: String, unknownHost: Boolean, asked: Int = generation) = main.post {
         if (asked != generation) return@post

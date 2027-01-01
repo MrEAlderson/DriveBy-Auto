@@ -67,6 +67,7 @@ import androidx.core.view.doOnPreDraw
 import androidx.core.view.isVisible
 import com.google.android.material.button.MaterialButton
 import de.marcely.testauto.ui.ArtLoader
+import de.marcely.testauto.ui.ButtonRow
 import de.marcely.testauto.ui.CarBanner
 import de.marcely.testauto.ui.CarMotion
 import de.marcely.testauto.apps.LaunchRules
@@ -125,7 +126,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
     private lateinit var fabHost: FrameLayout
     private lateinit var statusBox: View
     private lateinit var statusText: TextView
-    private lateinit var statusActions: LinearLayout
+    private lateinit var statusActions: ButtonRow
     private val notice by lazy { CarBanner(findViewById(R.id.banner)) }
 
     private var current: TemplateWrapper? = null
@@ -530,7 +531,7 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
                 maxLines = 2
                 maxWidth = px(360)
                 setTextColor(getColor(R.color.car_text))
-            }, android.widget.LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(16); marginEnd = px(24) })
+            }, android.widget.LinearLayout.LayoutParams(-2, -2, 1f).apply { marginStart = px(16); marginEnd = px(24) })
             addView(pillButton(getString(R.string.cal_listening_stop)) { host.stopMicrophone() })
         }
         overlayHost.addView(card, FrameLayout.LayoutParams(-2, -2,
@@ -1829,17 +1830,9 @@ class CarAppActivity : AppCompatActivity(), CarAppHost.Listener, TemplateRendere
         statusText.text = text
         findViewById<View>(R.id.status_progress).isVisible = progress
         statusActions.removeAllViews()
-        val d = resources.displayMetrics.density
-        // More than two don't fit side by side on a narrow screen.
-        val stacked = actions.size > 2
-        statusActions.orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-        statusActions.gravity = android.view.Gravity.CENTER_HORIZONTAL
+        statusActions.stacked = actions.size > 2
         actions.forEachIndexed { i, (label, action) ->
-            statusActions.addView(pillButton(label, primary = i == 0) { action() },
-                LinearLayout.LayoutParams(-2, -2).apply {
-                    if (i > 0 && stacked) topMargin = (4 * d).toInt()
-                    else if (i > 0) marginStart = (12 * d).toInt()
-                })
+            statusActions.addView(pillButton(label, primary = i == 0) { action() })
         }
     }
 

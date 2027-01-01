@@ -1235,6 +1235,21 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    /** What kind of car app [category] stands for; its own name where there is no word of ours for it. */
+    private fun categoryName(ctx: Context, category: String): String {
+        val name = category.substringAfterLast('.')
+        val text = when (name) {
+            "NAVIGATION" -> R.string.switcher_kind_navigation
+            "MEDIA" -> R.string.switcher_kind_media
+            "MESSAGING" -> R.string.switcher_kind_messaging
+            "CALLING" -> R.string.car_app_calling
+            "WEATHER" -> R.string.car_app_weather
+            "OTHER" -> R.string.car_app_other
+            else -> return name.lowercase().replaceFirstChar { it.uppercase() }
+        }
+        return ctx.getString(text)
+    }
+
     private inner class AppAdapter : RecyclerView.Adapter<AppAdapter.Holder>() {
         inner class Holder(v: View) : RecyclerView.ViewHolder(v) {
             val icon: ImageView = v.findViewById(R.id.app_icon)
@@ -1256,8 +1271,7 @@ class MainActivity : AppCompatActivity() {
             h.pkg.text = when {
                 app.projection -> ctx.getString(R.string.proj_subtitle)
                 app.messaging  -> ctx.getString(R.string.car_app_subtitle, ctx.getString(R.string.messaging))
-                app.isCarApp   -> ctx.getString(R.string.car_app_subtitle,
-                    app.carAppCategory!!.substringAfterLast('.').lowercase().replaceFirstChar { it.uppercase() })
+                app.isCarApp   -> ctx.getString(R.string.car_app_subtitle, categoryName(ctx, app.carAppCategory!!))
                 app.isNav      -> ctx.getString(R.string.nav_subtitle)
                 else           -> app.packageName
             }

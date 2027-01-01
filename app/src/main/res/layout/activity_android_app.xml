@@ -46,40 +46,45 @@
                     android:visibility="gone" />
 
                 <!-- The app was closed, or couldn't be shown. -->
-                <LinearLayout
+                <ScrollView
                     android:id="@+id/message_box"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="center"
-                    android:gravity="center"
-                    android:orientation="vertical"
-                    android:padding="24dp"
                     android:visibility="gone">
 
-                    <TextView
-                        android:id="@+id/message_text"
+                    <LinearLayout
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:gravity="center"
-                        android:maxWidth="560dp"
-                        android:textColor="@color/car_text"
-                        android:textSize="20sp" />
+                        android:orientation="vertical"
+                        android:padding="24dp">
 
-                    <Button
-                        android:id="@+id/message_action"
-                        style="@style/CarPillButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="20dp" />
+                        <TextView
+                            android:id="@+id/message_text"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:maxWidth="560dp"
+                            android:textColor="@color/car_text"
+                            android:textSize="20sp" />
 
-                    <Button
-                        android:id="@+id/message_action2"
-                        style="@style/CarPillButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="@string/open_app_plain" />
-                </LinearLayout>
+                        <Button
+                            android:id="@+id/message_action"
+                            style="@style/CarPillButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="20dp" />
+
+                        <Button
+                            android:id="@+id/message_action2"
+                            style="@style/CarPillButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="@string/open_app_plain" />
+                    </LinearLayout>
+                </ScrollView>
             </FrameLayout>
 
             <LinearLayout

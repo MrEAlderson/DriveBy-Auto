@@ -1,6 +1,7 @@
 package de.marcely.testauto.apps
 
 import android.content.Context
+import android.content.res.Configuration
 import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONException
@@ -8,6 +9,7 @@ import org.json.JSONObject
 import de.marcely.testauto.R
 import de.marcely.testauto.ui.CarRail
 import de.marcely.testauto.ui.LiveSettings
+import java.util.Locale
 
 /**
  * The lists the app switcher is divided into. From an app's screen it offers the apps of that
@@ -41,13 +43,33 @@ object SwitcherLists {
             List(array.length()) { i ->
                 val list = array.getJSONObject(i)
                 val ids = list.getJSONArray("apps")
-                AppList(list.getString("name"), List(ids.length()) { ids.getString(it) }.toSet(),
+                AppList(inOurLanguage(ctx, list.getString("name")), List(ids.length()) { ids.getString(it) }.toSet(),
                     list.optBoolean("ordered"))
             }
         } catch (e: JSONException) {
             android.util.Log.w("SwitcherLists", "can't read the lists", e)
             emptyList()
         }
+    }
+
+    /**
+     * The languages the app is translated to: a list keeps the name it was saved with, which is in
+     * the language of back then.
+     */
+    private val LANGUAGES = listOf("en", "de", "es", "fr", "it", "ko", "pl", "ru", "tr", "uk", "vi")
+
+    /** "List %1$d" in each of [LANGUAGES]. */
+    private var defaultNames: List<String>? = null
+
+    /** [name], or if it is "List n" in another language, what that is in the one of now. */
+    private fun inOurLanguage(ctx: Context, name: String): String {
+        val number = name.takeLastWhile { it.isDigit() }.toIntOrNull() ?: return name
+        val patterns = defaultNames ?: LANGUAGES.map { language ->
+            val config = Configuration(ctx.resources.configuration).apply { setLocale(Locale.forLanguageTag(language)) }
+            ctx.createConfigurationContext(config).getString(R.string.switcher_list_default_name)
+        }.also { defaultNames = it }
+        return if (patterns.any { it.format(Locale.ROOT, number) == name })
+            ctx.getString(R.string.switcher_list_default_name, number) else name
     }
 
     /** Whether [list] is still called "List n", as it was made: a name that says nothing. */

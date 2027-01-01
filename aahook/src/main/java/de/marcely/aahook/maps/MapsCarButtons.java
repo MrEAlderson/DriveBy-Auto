@@ -254,7 +254,7 @@ public final class MapsCarButtons {
             holder.setClipChildren(false);
 
             FrameLayout face = new FrameLayout(ctx);
-            face.setContentDescription("Switch app");
+            face.setContentDescription(Words.switchApp(ctx));
             face.setOnClickListener(v -> {
                 Context maps = HostedApp.get();
                 if (maps != null) {
@@ -323,7 +323,7 @@ public final class MapsCarButtons {
             entry.setOrientation(LinearLayout.VERTICAL);
 
             TextView title = new TextView(ctx);
-            title.setText("Compass");
+            title.setText(Words.compass(ctx));
             title.setTextSize(TypedValue.COMPLEX_UNIT_PX, heading.getTextSize());
             title.setTextColor(heading.getCurrentTextColor());
             title.setTypeface(heading.getTypeface());
@@ -339,7 +339,7 @@ public final class MapsCarButtons {
             outline.setStroke(Math.round(2 * density),
                     (heading.getCurrentTextColor() & 0x00FFFFFF) | 0x55000000);
             button.setBackground(outline);
-            button.setContentDescription("Compass");
+            button.setContentDescription(title.getText());
             // The compass makes the click sound itself.
             button.setSoundEffectsEnabled(false);
             button.setOnClickListener(v -> compass.performClick());

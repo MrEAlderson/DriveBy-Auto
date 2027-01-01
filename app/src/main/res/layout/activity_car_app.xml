@@ -48,59 +48,65 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
 
-        <LinearLayout
+        <!-- Scrolls: the text is longer in some languages, and the buttons have to stay in reach. -->
+        <ScrollView
             android:id="@+id/status_box"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:background="?attr/carPanelColor"
             android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:orientation="vertical"
-            android:padding="32dp">
-
-            <!-- Opens the app drawer, like the icon in the app's own screens. -->
-            <FrameLayout
-                android:id="@+id/status_app"
-                android:layout_width="88dp"
-                android:layout_height="88dp"
-                android:background="@drawable/bg_round_button">
-
-                <de.marcely.testauto.ui.SquareImageView
-                    xmlns:app="http://schemas.android.com/apk/res-auto"
-                    android:id="@+id/status_icon"
-                    android:layout_width="72dp"
-                    android:layout_height="72dp"
-                    android:layout_gravity="center"
-                    android:importantForAccessibility="no"
-                    android:scaleType="centerCrop"
-                    app:circle="true" />
-            </FrameLayout>
-
-            <ProgressBar
-                android:id="@+id/status_progress"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:layout_marginTop="16dp"
-                android:indeterminateTint="@color/car_text" />
-
-            <TextView
-                android:id="@+id/status_text"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:gravity="center"
-                android:maxWidth="600dp"
-                android:textColor="@color/car_text"
-                android:textSize="20sp" />
+            android:fillViewport="true"
+            android:focusable="true">
 
             <LinearLayout
-                android:id="@+id/status_actions"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
-                android:orientation="horizontal" />
-        </LinearLayout>
+                android:gravity="center"
+                android:orientation="vertical"
+                android:padding="32dp">
+
+                <!-- Opens the app drawer, like the icon in the app's own screens. -->
+                <FrameLayout
+                    android:id="@+id/status_app"
+                    android:layout_width="88dp"
+                    android:layout_height="88dp"
+                    android:background="@drawable/bg_round_button">
+
+                    <de.marcely.testauto.ui.SquareImageView
+                        xmlns:app="http://schemas.android.com/apk/res-auto"
+                        android:id="@+id/status_icon"
+                        android:layout_width="72dp"
+                        android:layout_height="72dp"
+                        android:layout_gravity="center"
+                        android:importantForAccessibility="no"
+                        android:scaleType="centerCrop"
+                        app:circle="true" />
+                </FrameLayout>
+
+                <ProgressBar
+                    android:id="@+id/status_progress"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="16dp"
+                    android:indeterminateTint="@color/car_text" />
+
+                <TextView
+                    android:id="@+id/status_text"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:gravity="center"
+                    android:maxWidth="600dp"
+                    android:textColor="@color/car_text"
+                    android:textSize="20sp" />
+
+                <de.marcely.testauto.ui.ButtonRow
+                    android:id="@+id/status_actions"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="20dp" />
+            </LinearLayout>
+        </ScrollView>
 
         <!-- While the app starts, as in the media library. -->
         <include layout="@layout/view_startup" />

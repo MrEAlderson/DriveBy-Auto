@@ -291,46 +291,52 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent" />
 
-                <LinearLayout
+                <!-- Scrolls: the text is longer in some languages, and the buttons have to stay in reach. -->
+                <ScrollView
                     android:id="@+id/message_box"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="center"
-                    android:gravity="center"
-                    android:orientation="vertical"
-                    android:padding="24dp"
                     android:visibility="gone">
 
-                    <TextView
-                        android:id="@+id/message_text"
+                    <LinearLayout
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:gravity="center"
-                        android:maxWidth="560dp"
-                        android:textColor="@color/car_text"
-                        android:textSize="20sp" />
+                        android:orientation="vertical"
+                        android:padding="24dp">
 
-                    <Button
-                        android:id="@+id/message_action"
-                        style="@style/CarPillButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="20dp" />
+                        <TextView
+                            android:id="@+id/message_text"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:maxWidth="560dp"
+                            android:textColor="@color/car_text"
+                            android:textSize="20sp" />
 
-                    <Button
-                        android:id="@+id/message_action2"
-                        style="@style/CarPillButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp" />
+                        <Button
+                            android:id="@+id/message_action"
+                            style="@style/CarPillButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="20dp" />
 
-                    <Button
-                        android:id="@+id/message_action3"
-                        style="@style/CarPillButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp" />
-                </LinearLayout>
+                        <Button
+                            android:id="@+id/message_action2"
+                            style="@style/CarPillButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp" />
+
+                        <Button
+                            android:id="@+id/message_action3"
+                            style="@style/CarPillButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp" />
+                    </LinearLayout>
+                </ScrollView>
             </FrameLayout>
 
             <!--

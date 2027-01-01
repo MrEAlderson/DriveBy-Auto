@@ -171,6 +171,10 @@ class QuickButtonsDemoView(context: Context, attrs: AttributeSet? = null) : View
         })
         paint.color = context.getColor(R.color.ui_text2)
         paint.textSize = 14f
+        // Longer in some languages than there is room for.
+        val room = WIDTH - 16f
+        val needed = paint.measureText(text)
+        if (needed > room) paint.textSize *= room / needed
         paint.textAlign = Paint.Align.CENTER
         canvas.drawText(text, WIDTH / 2, PANEL_HEIGHT + 24f, paint)
     }

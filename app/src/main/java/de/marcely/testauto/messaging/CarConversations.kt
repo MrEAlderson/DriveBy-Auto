@@ -21,6 +21,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import com.google.android.material.button.MaterialButton
 import de.marcely.testauto.R
+import de.marcely.testauto.ui.ButtonRow
 import de.marcely.testauto.ui.SquareImageView
 import java.text.DateFormat
 import java.util.Date
@@ -135,15 +136,11 @@ class CarConversations(
         val scroll = ScrollView(activity).apply { addView(list) }
         view.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        val actions = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
+        val actions = ButtonRow(activity).apply {
             setPadding(px(24), px(8), px(24), px(16))
             if (c.canReply) addView(pill(activity.getString(R.string.msg_reply), true, R.drawable.ic_reply) { reply(c) })
-            addView(pill(activity.getString(R.string.msg_read_aloud), false, R.drawable.ic_volume) { readAloud(c) },
-                LinearLayout.LayoutParams(-2, -2).apply { if (c.canReply) marginStart = px(12) })
-            addView(pill(activity.getString(R.string.msg_mark_read), false, R.drawable.ic_done_all) { c.markRead(); close() },
-                LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(12) })
+            addView(pill(activity.getString(R.string.msg_read_aloud), false, R.drawable.ic_volume) { readAloud(c) })
+            addView(pill(activity.getString(R.string.msg_mark_read), false, R.drawable.ic_done_all) { c.markRead(); close() })
         }
         view.addView(actions, LinearLayout.LayoutParams(-1, -2))
 

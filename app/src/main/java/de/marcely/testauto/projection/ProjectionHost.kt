@@ -19,6 +19,7 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
+import de.marcely.testauto.R
 import kotlin.math.roundToInt
 
 /**
@@ -150,7 +151,7 @@ class ProjectionHost(
                 report { onConnectionLost() }
             }
             override fun onNullBinding(name: ComponentName) {
-                error("Maps refused the connection")
+                error(context.getString(R.string.proj_refused))
             }
         }
         connection = conn
