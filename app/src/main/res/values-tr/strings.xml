@@ -95,7 +95,7 @@
     <string name="navigation_app_choose">Varsayılan navigasyon uygulaması</string>
     <string name="navigation_app_none">Araç ekranı olan bir navigasyon uygulaması yüklü değil.</string>
     <string name="setting_voice_commands_title">Araç uygulamalarında asistan komutları</string>
-    <string name="setting_voice_commands_body">Bir sesli asistan bir şey çaldığında veya yol tarifi başlattığında, telefon uygulaması açılmak yerine bunu ekrandaki araç uygulaması yapar. Root gerektirir. NotifSync’ten paylaşılan hedefler bu olmadan da gelir.</string>
+    <string name="setting_voice_commands_body">Bir sesli asistan bir şey çaldığında veya yol tarifi başlattığında, telefon uygulaması açılmak yerine bunu ekrandaki araç uygulaması yapar. Bir hedef istendiğinde araç uygulaması ekranda değilse açılır. Root gerektirir. NotifSync’ten paylaşılan hedefler bu olmadan da gelir.</string>
     <string name="setting_voice_assistants_title">Diğer asistan uygulamaları</string>
     <string name="setting_voice_assistants_body">Asistan olarak kayıtlı uygulamalar zaten dahildir. Varsa diğerlerini ekleyin.</string>
     <string name="voice_commands_setup_failed">Sesli asistanlar ayarlanamadı. AA Spoof modülünü ve root’u kontrol edin.</string>

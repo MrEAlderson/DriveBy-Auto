@@ -2,6 +2,7 @@ package de.marcely.aahook.assistant;
 
 import android.app.Activity;
 import android.app.Instrumentation;
+import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
@@ -17,8 +18,8 @@ import de.marcely.aahook.AndroidAutoSpoof;
 
 /**
  * Voice assistants play and navigate by opening the app for it, over whatever is on screen.
- * Before such a start goes out, we ask our app whether a car screen on show does it instead;
- * only if it says so is the start dropped. Our app listens to assistants alone, and only while
+ * Before such a start goes out, we ask our app whether a car screen on show does it instead, or
+ * which one to open for it; only if it names one is the start dropped. Our app listens to assistants alone, and only while
  * the user wants it to, so in any other app nothing changes.
  */
 public final class VoiceCommands {
@@ -32,6 +33,7 @@ public final class VoiceCommands {
     private static final String EXTRA_SINCE = "since";
     private static final String RESULT_HANDLED = "handled";
     private static final String RESULT_COVERED = "covered";
+    private static final String RESULT_START = "start";
 
     private static final String PLAY_FROM_SEARCH = "android.media.action.MEDIA_PLAY_FROM_SEARCH";
     private static final String NAVIGATE = "androidx.car.app.action.NAVIGATE";
@@ -114,7 +116,23 @@ public final class VoiceCommands {
         if (PLAY_FROM_SEARCH.equals(action)) return intent;
         if (!Intent.ACTION_VIEW.equals(action) && !NAVIGATE.equals(action)) return null;
         String scheme = intent.getScheme();
-        return "geo".equalsIgnoreCase(scheme) || "google.navigation".equalsIgnoreCase(scheme) ? intent : null;
+        return "geo".equalsIgnoreCase(scheme) || "google.navigation".equalsIgnoreCase(scheme)
+                || isMapsLink(intent) ? intent : null;
+    }
+
+    /**
+     * Whether [intent] has Maps take the driver somewhere by a link to its website, as Gemini also
+     * says it: https://maps.google.com/?q=Somewhere. Other pages of it are only for looking at a
+     * place, unless they name a destination; and what is meant for a browser stays there.
+     */
+    private static boolean isMapsLink(Intent intent) {
+        Uri link = intent.getData();
+        if (link == null || !"https".equals(link.getScheme()) || !"maps.google.com".equals(link.getHost())) return false;
+        String target = intent.getComponent() != null ? intent.getComponent().getPackageName() : intent.getPackage();
+        if (target != null && !target.contains(".maps")) return false;
+        String path = link.getPath();
+        boolean root = path == null || path.isEmpty() || "/".equals(path);
+        return root && link.getQueryParameter("q") != null || link.getQueryParameter("daddr") != null;
     }
 
     /** Whether our app does what [intent] asks for, so that it must not be started. */
@@ -132,7 +150,14 @@ public final class VoiceCommands {
             request.putString(EXTRA_INTENT, command.toUri(Intent.URI_INTENT_SCHEME));
             request.putLong(EXTRA_SINCE, started > 0 ? since : 0);
             Bundle answer = context.getContentResolver().call(PROVIDER, METHOD, null, request);
-            if (answer == null || !answer.getBoolean(RESULT_HANDLED)) return false;
+            if (answer == null) return false;
+            if (!answer.getBoolean(RESULT_HANDLED)) {
+                PendingIntent start = answer.getParcelable(RESULT_START);
+                if (start == null) return false;
+                AssistantBridge.openOurs(context, start);
+                XposedBridge.log(TAG + ": a car screen opens for " + command.getAction());
+                return true;
+            }
             XposedBridge.log(TAG + ": a car screen took over " + command.getAction());
             if (answer.getBoolean(RESULT_COVERED)) stepAside();
             return true;

@@ -95,7 +95,7 @@
     <string name="navigation_app_choose">기본 내비게이션 앱</string>
     <string name="navigation_app_none">차량 화면이 있는 내비게이션 앱이 설치되어 있지 않습니다.</string>
     <string name="setting_voice_commands_title">차량 앱에서 어시스턴트 명령 실행</string>
-    <string name="setting_voice_commands_body">음성 어시스턴트가 재생하거나 길안내를 시작하면 휴대전화 앱이 열리는 대신 화면에 있는 차량 앱이 실행합니다. 루트가 필요합니다. NotifSync에서 공유한 목적지는 이 설정 없이도 전달됩니다.</string>
+    <string name="setting_voice_commands_body">음성 어시스턴트가 재생하거나 길안내를 시작하면 휴대전화 앱이 열리는 대신 화면에 있는 차량 앱이 실행합니다. 목적지의 경우 차량 앱이 화면에 없으면 차량 앱이 열립니다. 루트가 필요합니다. NotifSync에서 공유한 목적지는 이 설정 없이도 전달됩니다.</string>
     <string name="setting_voice_assistants_title">다른 어시스턴트 앱</string>
     <string name="setting_voice_assistants_body">어시스턴트로 등록된 앱은 이미 포함되어 있습니다. 그 밖의 앱을 추가하세요.</string>
     <string name="voice_commands_setup_failed">음성 어시스턴트를 설정할 수 없습니다. AA Spoof 모듈과 루트를 확인하세요.</string>

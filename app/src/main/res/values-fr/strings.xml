@@ -95,7 +95,7 @@
     <string name="navigation_app_choose">Application de navigation par défaut</string>
     <string name="navigation_app_none">Aucune application de navigation avec écran voiture n’est installée.</string>
     <string name="setting_voice_commands_title">Commandes de l’assistant dans les applications voiture</string>
-    <string name="setting_voice_commands_body">Quand un assistant vocal lance une lecture ou une navigation, l’application voiture affichée s’en charge, au lieu que celle du téléphone s’ouvre. Nécessite le root. Les destinations partagées depuis NotifSync arrivent sans cela.</string>
+    <string name="setting_voice_commands_body">Quand un assistant vocal lance une lecture ou une navigation, l’application voiture affichée s’en charge, au lieu que celle du téléphone s’ouvre. Pour une destination, l’application voiture s’ouvre si elle n’est pas affichée. Nécessite le root. Les destinations partagées depuis NotifSync arrivent sans cela.</string>
     <string name="setting_voice_assistants_title">Autres applications d’assistant</string>
     <string name="setting_voice_assistants_body">Les applications enregistrées comme assistants sont déjà incluses. Ajoutez-en d’autres.</string>
     <string name="voice_commands_setup_failed">Impossible de configurer les assistants vocaux. Vérifiez le module AA Spoof et le root.</string>

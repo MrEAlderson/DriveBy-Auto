@@ -95,7 +95,7 @@
     <string name="navigation_app_choose">Навігатор за умовчанням</string>
     <string name="navigation_app_none">Не встановлено жодного навігатора з автомобільним екраном.</string>
     <string name="setting_voice_commands_title">Команди асистента в автододатках</string>
-    <string name="setting_voice_commands_body">Коли голосовий асистент вмикає музику або прокладає маршрут, це робить автододаток на екрані, а додаток на телефоні не відкривається. Потрібен root. Місця, надіслані з NotifSync, надходять і без цього.</string>
+    <string name="setting_voice_commands_body">Коли голосовий асистент вмикає музику або прокладає маршрут, це робить автододаток на екрані, а додаток на телефоні не відкривається. Якщо вказано місце призначення, а автододатка немає на екрані, він відкриється. Потрібен root. Місця, надіслані з NotifSync, надходять і без цього.</string>
     <string name="setting_voice_assistants_title">Інші асистенти</string>
     <string name="setting_voice_assistants_body">Додатки, зареєстровані як асистенти, уже враховано. Додайте інші, якщо потрібно.</string>
     <string name="voice_commands_setup_failed">Не вдалося налаштувати голосових асистентів. Перевірте модуль AA Spoof і root.</string>

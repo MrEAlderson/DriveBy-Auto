@@ -95,7 +95,7 @@
     <string name="navigation_app_choose">Standard-Navigations-App</string>
     <string name="navigation_app_none">Keine Navigations-App mit Auto-Ansicht installiert.</string>
     <string name="setting_voice_commands_title">Assistentenbefehle in Auto-Apps</string>
-    <string name="setting_voice_commands_body">Wenn ein Sprachassistent etwas abspielt oder navigiert, übernimmt das die angezeigte Auto-App, statt dass sich die Handy-App öffnet. Benötigt Root. Von NotifSync geteilte Ziele kommen auch ohne das an.</string>
+    <string name="setting_voice_commands_body">Wenn ein Sprachassistent etwas abspielt oder navigiert, übernimmt das die angezeigte Auto-App, statt dass sich die Handy-App öffnet. Bei einem Ziel öffnet sich die Auto-App, falls sie nicht angezeigt wird. Benötigt Root. Von NotifSync geteilte Ziele kommen auch ohne das an.</string>
     <string name="setting_voice_assistants_title">Andere Assistenten-Apps</string>
     <string name="setting_voice_assistants_body">Als Assistent registrierte Apps sind schon dabei. Füge weitere hinzu.</string>
     <string name="voice_commands_setup_failed">Die Sprachassistenten konnten nicht eingerichtet werden. Prüfe das Modul AA Spoof und Root.</string>

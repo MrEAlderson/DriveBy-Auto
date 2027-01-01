@@ -1,6 +1,7 @@
 package de.marcely.testauto.voice
 
 import android.content.Context
+import android.content.Intent
 import android.util.Log
 import de.marcely.testauto.ui.CarRail
 import de.marcely.testauto.apps.AppCopies
@@ -90,12 +91,12 @@ object VoiceRedirect {
     }
 
     /**
-     * Opens a car screen of ours for [command] where none is on show to take it: the named app's,
-     * else for a destination the standard navigation app's (or Maps'). Main thread.
+     * The app whose car screen is opened for [command] where none is on show to take it: the named
+     * one, else for a destination the standard navigation app (or Maps).
      */
-    fun open(ctx: Context, command: VoiceCommand, apps: List<MediaApp>): Boolean {
+    private fun toOpen(ctx: Context, command: VoiceCommand, apps: List<MediaApp>): MediaApp? {
         val named = named(command, apps)
-        val target = when (command) {
+        return when (command) {
             is VoiceCommand.Navigate, is VoiceCommand.Show -> {
                 val maps = Navigation.among(apps).filter { fits(command, it) }
                 named?.let { pkg -> maps.filter { means(ctx, pkg, it) }.maxByOrNull { it.packageName == pkg } }
@@ -106,7 +107,32 @@ object VoiceRedirect {
             is VoiceCommand.Play -> named?.let { pkg -> apps.firstOrNull { it.packageName == pkg && isMedia(it) } }
             // Nothing to stop or mute in a screen that was not there.
             is VoiceCommand.Control -> null
-        } ?: return false
+        }
+    }
+
+    /**
+     * For an assistant that opens the car screen in our place, as it may from where we may not:
+     * what to start for the destination in [command], which is kept for that screen. Null if this
+     * is no destination, or is meant for an app without a car screen. Main thread.
+     */
+    fun screenToOpen(ctx: Context, command: VoiceCommand, apps: List<MediaApp>): Intent? {
+        val destination = when (command) {
+            is VoiceCommand.Navigate -> command.destination
+            is VoiceCommand.Show -> command.link
+            is VoiceCommand.Play, is VoiceCommand.Control -> return null
+        }
+        val target = toOpen(ctx, command, apps) ?: return null
+        // Asked for by name, another navigation app is not swapped for the standard one.
+        command.packageName?.let { if (!means(ctx, it, target)) return null }
+        Log.i(TAG, "${command.javaClass.simpleName} is to open ${target.packageName}'s car screen")
+        CarScreens.dropWaiting()
+        Navigation.send(target.packageName, destination)
+        return Shortcuts.launchIntent(ctx, target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    /** Opens a car screen of ours for [command] where none is on show to take it. Main thread. */
+    fun open(ctx: Context, command: VoiceCommand, apps: List<MediaApp>): Boolean {
+        val target = toOpen(ctx, command, apps) ?: return false
         val player = if (command is VoiceCommand.Play) {
             MediaApp.classicMedia(ctx, target.packageName) ?: return false
         } else null
@@ -119,7 +145,7 @@ object VoiceRedirect {
             is VoiceCommand.Control -> Unit
         }
         try {
-            ctx.startActivity(Shortcuts.launchIntent(ctx, target).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            ctx.startActivity(Shortcuts.launchIntent(ctx, target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (e: Exception) {
             Log.w(TAG, "can't open ${target.packageName}'s car screen", e)
             return false

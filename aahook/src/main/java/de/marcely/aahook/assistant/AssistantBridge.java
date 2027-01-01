@@ -181,19 +181,25 @@ public final class AssistantBridge {
                     Bundle answer = ctx.getContentResolver().call(OUR_SESSION, "hotword", null, null);
                     android.app.PendingIntent start = answer == null ? null : answer.getParcelable("start");
                     if (start == null) return;
-                    Bundle options = null;
-                    if (android.os.Build.VERSION.SDK_INT >= 34) {
-                        // The Google app, as the assistant, may open screens from the background: let ours use that.
-                        options = android.app.ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(
-                                android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle();
-                    }
-                    start.send(ctx, 0, null, null, null, null, options);
+                    openOurs(ctx, start);
                     p.setResult(null);
                 } catch (Throwable t) {
                     XposedBridge.log("AAHook: hotword to our assistant: " + t);
                 }
             }
         });
+    }
+
+    /** Opens the screen of our app that [start] is for, from inside an assistant. */
+    static void openOurs(android.content.Context ctx, android.app.PendingIntent start)
+            throws android.app.PendingIntent.CanceledException {
+        Bundle options = null;
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            // An assistant may open screens, the phone's even from the background: let ours use that.
+            options = android.app.ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(
+                    android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle();
+        }
+        start.send(ctx, 0, null, null, null, null, options);
     }
 
     private static final String GEARHEAD_MIC = "com.google.android.projection.gearhead.provider";

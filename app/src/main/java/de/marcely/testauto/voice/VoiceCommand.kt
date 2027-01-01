@@ -1,6 +1,7 @@
 package de.marcely.testauto.voice
 
 import de.marcely.testauto.assistant.Wire
+import java.net.URLDecoder
 import java.net.URLEncoder
 import java.util.Base64
 
@@ -61,6 +62,31 @@ sealed class VoiceCommand {
             0
         }
 
+        /** Gemini also says where to go as a link to Maps' website: `https://maps.google.com/?q=Somewhere&...` */
+        private val MAPS_LINK = Regex("""https://maps\.google\.com(?:/[^?#]*)?\?([^#]*).*""")
+
+        /**
+         * The command in such a link; null if it is none or names no place. Said by the assistant's
+         * "navigate to", it starts guidance, as with its `google.navigation:` links; with several
+         * places, the assistant is still asking which one it should be.
+         */
+        private fun mapsLink(link: String, packageName: String?): VoiceCommand? {
+            val parameters = MAPS_LINK.matchEntire(link)?.groupValues?.get(1)?.split('&') ?: return null
+            val value = listOf("q=", "daddr=").firstNotNullOfOrNull { name ->
+                parameters.firstOrNull { it.startsWith(name) }?.substringAfter('=')
+            } ?: return null
+            val place = try {
+                URLDecoder.decode(value, "UTF-8")
+            } catch (_: IllegalArgumentException) {
+                return null
+            }
+            return when {
+                place.isBlank() -> null
+                placesIn(link) > 1 -> Show(link, packageName)
+                else -> Navigate("google.navigation:q=" + encode(place), packageName)
+            }
+        }
+
         /** Actions that ask the navigation app something: its spoken answer is the point of them. */
         private val QUESTIONS = Regex("eta|help|traffic_report|(query|time|distance)_.*")
 
@@ -100,7 +126,7 @@ sealed class VoiceCommand {
             action == ACTION_VIEW && data != null && data.startsWith(CONTROL_SCHEME) -> Control(data, packageName)
             action == ACTION_VIEW && data != null && mapsAction(data) != null -> Control(mapsAction(data)!!, packageName)
             (action == ACTION_VIEW || action == ACTION_NAVIGATE) && data != null ->
-                destination(data)?.let { Navigate(it, packageName) }
+                destination(data)?.let { Navigate(it, packageName) } ?: mapsLink(data, packageName)
             else -> null
         }
 

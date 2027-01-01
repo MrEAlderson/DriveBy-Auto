@@ -95,7 +95,7 @@
     <string name="navigation_app_choose">App di navigazione predefinita</string>
     <string name="navigation_app_none">Nessuna app di navigazione con schermata per auto installata.</string>
     <string name="setting_voice_commands_title">Comandi dell’assistente nelle app per auto</string>
-    <string name="setting_voice_commands_body">Quando un assistente vocale riproduce qualcosa o avvia la navigazione, se ne occupa l’app per auto sullo schermo, invece di aprire quella del telefono. Richiede il root. Le destinazioni condivise da NotifSync arrivano anche senza.</string>
+    <string name="setting_voice_commands_body">Quando un assistente vocale riproduce qualcosa o avvia la navigazione, se ne occupa l’app per auto sullo schermo, invece di aprire quella del telefono. Per una destinazione, l’app per auto si apre se non è sullo schermo. Richiede il root. Le destinazioni condivise da NotifSync arrivano anche senza.</string>
     <string name="setting_voice_assistants_title">Altre app di assistenti</string>
     <string name="setting_voice_assistants_body">Le app registrate come assistenti sono già incluse. Aggiungine altre.</string>
     <string name="voice_commands_setup_failed">Impossibile configurare gli assistenti vocali. Controlla il modulo AA Spoof e il root.</string>

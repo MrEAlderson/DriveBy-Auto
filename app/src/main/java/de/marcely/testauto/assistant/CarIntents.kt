@@ -33,23 +33,14 @@ object CarIntents {
     /** What [intent] asks for, as a command a car screen of ours can carry out; null if none. */
     fun command(intent: Intent): VoiceCommand? {
         val named = intent.component?.packageName ?: intent.`package`
-        // Gemini also says where to go as a Maps link: https://maps.google.com/?q=Somewhere&...
         val data = intent.data
-        val place = data?.takeIf { it.scheme == "https" && it.host == MAPS_HOST }?.let(::mapsQuery)
-        if (place != null) {
+        if (data?.scheme == "https" && data.host == MAPS_HOST) {
             val places = VoiceCommand.placesIn(intent.dataString.orEmpty())
             Log.i(TAG, "a link to $places places, saying ${data.queryParameterNames}")
-            // The assistant is still asking which one it should be.
-            if (places > 1) return VoiceCommand.Show(intent.dataString!!, named)
         }
-        // Said by the assistant's "navigate to": guidance starts, as with its google.navigation links.
-        if (place != null) return VoiceCommand.Navigate("google.navigation:q=" + Uri.encode(place), named)
         val command = VoiceCommand.of(intent.action, intent.dataString, named) { key -> intent.getStringExtra(key) }
         return if (command is VoiceCommand.Control) command.copy(link = VoiceCommand.quietly(command.link)) else command
     }
-
-    private fun mapsQuery(link: Uri): String? =
-        (link.getQueryParameter("q") ?: link.getQueryParameter("daddr"))?.takeIf { it.isNotBlank() }
 
     /** Carries out [intent]; [since] is when the assistant came up over the car screens. Not on the main thread. */
     fun carryOut(context: Context, intent: Intent, since: Long) {

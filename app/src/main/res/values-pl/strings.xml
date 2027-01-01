@@ -95,7 +95,7 @@
     <string name="navigation_app_choose">Domyślna nawigacja</string>
     <string name="navigation_app_none">Nie zainstalowano żadnej nawigacji z ekranem samochodowym.</string>
     <string name="setting_voice_commands_title">Polecenia asystenta w aplikacjach samochodowych</string>
-    <string name="setting_voice_commands_body">Gdy asystent głosowy coś odtwarza lub uruchamia nawigację, robi to aplikacja samochodowa na ekranie, zamiast otwierać się aplikacja w telefonie. Wymaga roota. Cele podróży udostępnione z NotifSync docierają bez tego.</string>
+    <string name="setting_voice_commands_body">Gdy asystent głosowy coś odtwarza lub uruchamia nawigację, robi to aplikacja samochodowa na ekranie, zamiast otwierać się aplikacja w telefonie. W przypadku celu podróży aplikacja samochodowa otworzy się, jeśli nie ma jej na ekranie. Wymaga roota. Cele podróży udostępnione z NotifSync docierają bez tego.</string>
     <string name="setting_voice_assistants_title">Inne aplikacje asystentów</string>
     <string name="setting_voice_assistants_body">Aplikacje zarejestrowane jako asystenci są już uwzględnione. Dodaj pozostałe.</string>
     <string name="voice_commands_setup_failed">Nie udało się skonfigurować asystentów głosowych. Sprawdź moduł AA Spoof i roota.</string>

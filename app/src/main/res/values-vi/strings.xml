@@ -95,7 +95,7 @@
     <string name="navigation_app_choose">Ứng dụng chỉ đường mặc định</string>
     <string name="navigation_app_none">Chưa cài đặt ứng dụng chỉ đường nào có màn hình ô tô.</string>
     <string name="setting_voice_commands_title">Lệnh trợ lý trong ứng dụng ô tô</string>
-    <string name="setting_voice_commands_body">Khi trợ lý giọng nói phát nội dung hoặc chỉ đường, ứng dụng ô tô trên màn hình sẽ thực hiện thay vì mở ứng dụng trên điện thoại. Cần root. Điểm đến được chia sẻ từ NotifSync vẫn đến mà không cần tính năng này.</string>
+    <string name="setting_voice_commands_body">Khi trợ lý giọng nói phát nội dung hoặc chỉ đường, ứng dụng ô tô trên màn hình sẽ thực hiện thay vì mở ứng dụng trên điện thoại. Với điểm đến, ứng dụng ô tô sẽ mở ra nếu chưa có trên màn hình. Cần root. Điểm đến được chia sẻ từ NotifSync vẫn đến mà không cần tính năng này.</string>
     <string name="setting_voice_assistants_title">Ứng dụng trợ lý khác</string>
     <string name="setting_voice_assistants_body">Các ứng dụng đã đăng ký làm trợ lý đều có sẵn. Hãy thêm ứng dụng khác nếu có.</string>
     <string name="voice_commands_setup_failed">Không thể thiết lập trợ lý giọng nói. Hãy kiểm tra mô-đun AA Spoof và root.</string>

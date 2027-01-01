@@ -43,6 +43,24 @@ class VoiceCommandTest {
     }
 
     @Test
+    fun readsWhereAMapsLinkLeads() {
+        fun of(link: String) = VoiceCommand.of("android.intent.action.VIEW", link, null) { null }
+        fun to(place: String) = VoiceCommand.Navigate("google.navigation:q=$place", null)
+        assertEquals(to("Main%20Street%201%20%26%202"), of("https://maps.google.com/?entry=sar&q=Main+Street%201+%26+2&notts=1"))
+        assertEquals(to("M%C3%BCnchen"), of("https://maps.google.com?q=M%C3%BCnchen#top"))
+        assertEquals(to("52.5%2C13.4"), of("https://maps.google.com/maps?saddr=home&daddr=52.5,13.4"))
+        for (link in listOf("https://maps.google.com/", "https://maps.google.com/?q=", "https://maps.google.com/?q=%zz",
+            "https://maps.google.com.evil.example/?q=x", "https://example.com/?q=x")) assertNull(link, of(link))
+    }
+
+    @Test
+    fun showsSeveralPlacesToChooseFrom() {
+        val two = "ClMSURonCiUweDQ3YTg1MWJkZmJkZmU3N2I6MHg3YTNjNzgxNDk1YmNmY2FhGiYKJDB4NDdhODUxYmRmY2U2NzNmZjoweDZkMGEyOWRlYWVjZDEzZQ"
+        val link = "https://maps.google.com/?entry=sar&notts=1&q=Station&gmm=$two"
+        assertEquals(VoiceCommand.Show(link, null), VoiceCommand.of("android.intent.action.VIEW", link, null) { null })
+    }
+
+    @Test
     fun leavesTheTalkingToTheAssistant() {
         assertEquals("geo.action:?act=exit_navigation&notts=1", VoiceCommand.quietly("geo.action:?act=exit_navigation"))
         for (link in listOf("geo.action:?act=eta", "geo.action:?act=time_to_next_turn", "geo.action:?act=mute&notts=0", "geo.action:")) {

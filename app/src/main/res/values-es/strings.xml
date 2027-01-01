@@ -95,7 +95,7 @@
     <string name="navigation_app_choose">Aplicación de navegación predeterminada</string>
     <string name="navigation_app_none">No hay ninguna aplicación de navegación con pantalla de coche instalada.</string>
     <string name="setting_voice_commands_title">Comandos del asistente en aplicaciones de coche</string>
-    <string name="setting_voice_commands_body">Cuando un asistente de voz reproduce algo o navega, lo hace la aplicación de coche en pantalla en lugar de abrirse la del teléfono. Necesita root. Los destinos compartidos desde NotifSync llegan sin esto.</string>
+    <string name="setting_voice_commands_body">Cuando un asistente de voz reproduce algo o navega, lo hace la aplicación de coche en pantalla en lugar de abrirse la del teléfono. Si se trata de un destino, la aplicación de coche se abre si no está en pantalla. Necesita root. Los destinos compartidos desde NotifSync llegan sin esto.</string>
     <string name="setting_voice_assistants_title">Otras aplicaciones de asistente</string>
     <string name="setting_voice_assistants_body">Las aplicaciones registradas como asistentes ya están incluidas. Añade las que falten.</string>
     <string name="voice_commands_setup_failed">No se han podido configurar los asistentes de voz. Revisa el módulo AA Spoof y el root.</string>
